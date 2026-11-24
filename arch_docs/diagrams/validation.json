@@ -1,0 +1,30 @@
+{
+  "project": "SeasonPlan.vpp",
+  "sha256": "b0a12784e0d03e7da4a6d39265ee32da3ecce61d9b453c5022c1fb2290d04da5",
+  "diagramCount": 23,
+  "errors": [],
+  "warnings": [],
+  "checks": [
+    "native separate-process reopen",
+    "native SVG and PNG exports",
+    "diagram coverage",
+    "source-backed classifier member counts",
+    "unpopulated abstraction classifiers",
+    "real modules only",
+    "registered note text",
+    "model/shape endpoint identity",
+    "perimeter endpoints (except sequence lifeline messages)",
+    "saved graph bounds",
+    "complete schema column and PK/nullable inventory",
+    "native caption side",
+    "exact operation links and signatures",
+    "communication message saved bounds",
+    "composite FK column mappings",
+    "interaction operand membership and native navigation",
+    "routes avoid unrelated workflow nodes"
+  ],
+  "notPerformed": [
+    "full desktop mouse/drag automation",
+    "application runtime tests (no production code changed)"
+  ]
+}
