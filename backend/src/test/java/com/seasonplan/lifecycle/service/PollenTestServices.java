@@ -16,6 +16,6 @@ final class PollenTestServices {
     static PollenService create(SeasonQueries seasons, PollenTreeClient client, Supplier<NotificationOutbox> outbox,
                                 CommandTransaction transactions, AuditTrail audit, Clock clock) {
         return new PollenService(seasons, client, outbox, transactions, audit, clock,
-                new InMemoryPollenIntentRepository(), new SpringRemoteCommandBoundary());
+                new InMemoryPollenIntentRepository(), new SpringRemoteCommandBoundary(), new com.seasonplan.pollen.adapter.out.fake.EducationalPollenWarningPolicy(), com.seasonplan.season.api.EmergencyRestrictions.unconfigured(), evidence -> { });
     }
 }

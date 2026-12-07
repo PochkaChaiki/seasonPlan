@@ -19,6 +19,13 @@ public final class IncidentResponsePolicy {
     public static void requireIncidentPlan(UUID planId, MagicIncident incident) {
         if (!incident.seasonPlanId().equals(planId)) reject("incident", "incident belongs to another plan");
     }
+    public static void requireCorrectionPlan(UUID planId, CorrectionAction correction) {
+        if (!correction.seasonPlanId().equals(planId)) reject("correction", "correction belongs to another plan");
+    }
+    public static void requireMetricCorrectionScope(UUID planId, UUID incidentId, CorrectionAction correction) {
+        requireCorrectionPlan(planId, correction);
+        if (!Objects.equals(incidentId, correction.incidentId())) reject("correction", "correction belongs to a different incident scope");
+    }
     public static void requireResolvable(UUID id, List<CorrectionAction> actions) {
         if (actions.stream().anyMatch(action -> id.equals(action.incidentId()) && !action.terminal())) reject("correctionActions", "linked correction actions are incomplete");
     }

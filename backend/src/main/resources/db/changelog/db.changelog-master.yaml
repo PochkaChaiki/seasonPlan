@@ -30,3 +30,84 @@ databaseChangeLog:
 
   - include:
       file: db/changelog/changes/018-consumption-operation-evidence.sql
+
+  - include:
+      file: db/changelog/changes/019-work-participation.sql
+
+  - include:
+      file: db/changelog/changes/020-work-replacement.sql
+
+  - include:
+      file: db/changelog/changes/021-work-execution.sql
+
+  - include:
+      file: db/changelog/changes/022-work-evidence-subject.sql
+
+  - include:
+      file: db/changelog/changes/023-work-provisioning.sql
+
+  - include:
+      file: db/changelog/changes/024-work-assignment-history.sql
+
+  - include:
+      file: db/changelog/changes/025-work-execution-participants.sql
+
+  - include:
+      file: db/changelog/changes/026-work-execution-snapshot-seal.sql
+
+  - include:
+      file: db/changelog/changes/027-ritual-start-operations.sql
+
+  - include:
+      file: db/changelog/changes/028-ritual-protocol-actor.sql
+
+  - include:
+      file: db/changelog/changes/029-measurement-evidence.sql
+
+  - include:
+      file: db/changelog/changes/030-response-history.sql
+
+  - include:
+      file: db/changelog/changes/031-operation-evidence-seals.sql
+
+  - include:
+      file: db/changelog/changes/032-season-reports.sql
+
+  - include:
+      file: db/changelog/changes/033-calendar-evidence.sql
+
+  - include:
+      file: db/changelog/changes/034-metric-import-jobs.sql
+
+  - include:
+      file: db/changelog/changes/035-deadline-escalation-jobs.sql
+
+  - include:
+      file: db/changelog/changes/036-season-edit-version.sql
+
+  - include:
+      file: db/changelog/changes/037-season-planning-evidence.sql
+
+  - include:
+      file: db/changelog/changes/038-operational-season-receipts.sql
+
+  - include:
+      file: db/changelog/changes/039-pollen-resource-evidence.sql
+
+  - include:
+      file: db/changelog/changes/040-resource-and-season-audit-actions.sql
+
+  - include:
+      file: db/changelog/changes/041-notification-user-delivery.sql
+
+  - include:
+      file: db/changelog/changes/042-audit-search.sql
+
+  - include:
+      file: db/changelog/changes/043-bounded-read-indexes.sql
+
+  - include:
+      file: db/changelog/changes/044-migration-index-measurements.sql
+
+  - include:
+      file: db/changelog/changes/045-current-approval-evidence.sql

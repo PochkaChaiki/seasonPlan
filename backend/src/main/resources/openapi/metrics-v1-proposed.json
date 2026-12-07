@@ -1,0 +1,193 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "metrics PROPOSED provider contract",
+    "version": "1-proposed",
+    "description": "PROPOSED; real provider support is unverified. Trusted HTTPS/API-key configuration only. Fetch is outside the season transaction. Retention/replay guarantees and provider capabilities are unverified. No automatic approval of formula/source/system identity. Poll interval60..300 seconds; one page per claim, at most10 claims per scheduler pass."
+  },
+  "security": [
+    {
+      "apiKey": []
+    }
+  ],
+  "paths": {
+    "/api/v1/observations": {
+      "get": {
+        "description": "Read-only page. Every observation source/version must equal envelope; season route and territory are checked locally. Event identity is stable source+eventId; changed payload is conflict, not a new event. Empty pages are allowed. Cursor advances only with committed local import/reactions/audit.",
+        "responses": {
+          "200": {
+            "description": "Validated response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication denied; unavailable, no successful evidence"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Unknown; never authoritative absence or permission to retry a mutation"
+          },
+          "503": {
+            "description": "Unavailable; do not claim success"
+          }
+        },
+        "parameters": [
+          {
+            "name": "seasonPlanId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    },
+    "schemas": {
+      "Observation": {
+        "type": "object",
+        "required": [
+          "territory",
+          "source",
+          "eventId",
+          "sourceVersion",
+          "metric",
+          "unit",
+          "value",
+          "observedAt"
+        ],
+        "properties": {
+          "territory": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sourceVersion": {
+            "type": "string",
+            "minLength": 1
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "temperature",
+              "humidity",
+              "pollen_density",
+              "migration_index"
+            ]
+          },
+          "unit": {
+            "type": "string",
+            "description": "Match the metric: temperature/CELSIUS, humidity/PERCENT, pollen_density/G_PER_M3, or migration_index/INDEX. INDEX is dimensionless; no scale or deviation formula is implied.",
+            "enum": [
+              "CELSIUS",
+              "PERCENT",
+              "G_PER_M3",
+              "INDEX"
+            ]
+          },
+          "value": {
+            "type": "number"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ObservationPage": {
+        "type": "object",
+        "required": [
+          "contractVersion",
+          "source",
+          "sourceVersion",
+          "seasonPlanId",
+          "nextCursor",
+          "observations"
+        ],
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "enum": [
+              "metrics-v1-proposed"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sourceVersion": {
+            "type": "string",
+            "minLength": 1
+          },
+          "seasonPlanId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nextCursor": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "observations": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/Observation"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+    "operation":  "AppendDeployment",
+    "inputSha256":  "2ca35e3bd9c160b1667f4741118ff654b08c78d005777face8758c99a7ff625c",
+    "specSha256":  "17f225ecefc41676ee8a7f9f3a963268d2c9e13ad4db06d715508973709fd703",
+    "outputProject":  "SeasonPlan-with-deployment.vpp",
+    "outputSha256":  "32de0b958b8ae7b617449761e2e4583e44eb7716e79c8d39192817dc6637e3e1",
+    "diagrams":  24,
+    "baselineDiagrams":  23,
+    "reopenedInSeparateProcess":  true,
+    "carriedInventoryCompared":  true
+}

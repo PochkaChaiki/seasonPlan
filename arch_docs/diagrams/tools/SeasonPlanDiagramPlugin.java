@@ -13,6 +13,7 @@ import java.io.File;
 import java.nio.file.Files;
 import java.util.*;
 import javax.swing.SwingUtilities;
+import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.*;
 import javax.xml.transform.dom.DOMSource;
@@ -45,7 +46,8 @@ public class SeasonPlanDiagramPlugin implements VPPlugin, VPPluginCommandLineSup
             if(a.length!=3)throw new IllegalArgumentException("mode|model.xml|output directory required");
             File out=new File(a[2]);out.mkdirs();
             if(a[0].equals("generate")){
-                Document doc=DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(new File(a[1]));
+                Document doc=readSpec(new File(a[1]),"project");
+                projectDiagrams(doc);
                 edt(()->generate(doc));edt(()->{});edt(()->{});
                 edt(()->{for(Map.Entry<IShapeUIModel,Element> entry:finalMessageBounds.entrySet()){IShapeUIModel s=entry.getKey();Element ms=entry.getValue();bounds(s,ms);s.getCaptionUIModel().setBounds(n(ms,"x"),n(ms,"y"),n(ms,"w"),n(ms,"h")-10);} linkDetails(doc);});edt(()->{});
                 edt(()->{if(!app.getProjectManager().saveProjectAs(new File(out,"SeasonPlan.vpp")))throw new IllegalStateException("Native save failed");});
@@ -53,6 +55,31 @@ public class SeasonPlanDiagramPlugin implements VPPlugin, VPPluginCommandLineSup
             else throw new IllegalArgumentException(a[0]);
             Files.writeString(new File(out,a[0]+"-success.txt").toPath(),"OK\n");
         }catch(Throwable t){t.printStackTrace();try{Files.writeString(new File(a[2],"failure.txt").toPath(),t.toString());}catch(Exception ignored){}throw new RuntimeException(t);}
+    }
+    static Document readSpec(File file,String root)throws Exception {
+        // Use the Java 11 parser; VP also bundles an older Xerces that lacks these JAXP properties.
+        DocumentBuilderFactory xml=DocumentBuilderFactory.newDefaultInstance();
+        xml.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING,true);
+        xml.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);
+        xml.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD,"");
+        xml.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA,"");
+        xml.setXIncludeAware(false);
+        xml.setExpandEntityReferences(false);
+        Document doc=xml.newDocumentBuilder().parse(file);
+        if(!root.equals(doc.getDocumentElement().getTagName()))throw new IllegalArgumentException("Expected <"+root+">");
+        return doc;
+    }
+    static java.util.List<Element> projectDiagrams(Document doc){
+        java.util.List<Element> diagrams=kids(doc.getDocumentElement(),"diagram");
+        if(diagrams.isEmpty())throw new IllegalArgumentException("Expected at least one diagram");
+        Set<String> ids=new HashSet<>();
+        for(Element d:diagrams){
+            String key=d.getAttribute("id");
+            if(!key.matches("[A-Za-z0-9][A-Za-z0-9_-]*")||!ids.add(key))throw new IllegalArgumentException("Invalid diagram id: "+key);
+            if(d.getAttribute("name").isBlank())throw new IllegalArgumentException("Expected diagram name: "+key);
+            if(!Set.of("package","class","state","er","activity","sequence","communication").contains(d.getAttribute("kind")))throw new IllegalArgumentException("Unknown diagram kind: "+key);
+        }
+        return diagrams;
     }
     static java.util.List<Element> kids(Element p,String tag){
         java.util.List<Element> result=new ArrayList<>();

@@ -40,6 +40,7 @@ public final class TaskPreparationPolicy {
     public static FairyAssignment assignment(UUID id, MagicTask task, String fairyId, String role, String talent,
                                               AssignmentStatus status, boolean scheduleConflict, Instant now) {
         var errors = new LinkedHashMap<String, List<String>>();
+        if (status == null || status == AssignmentStatus.SUPERSEDED) ValidationSupport.add(errors, "status", "only proposed or confirmed assignments can be created");
         if (fairyId == null || fairyId.isBlank()) ValidationSupport.add(errors, "fairyId", "fairy id is required");
         if (role == null || role.isBlank()) ValidationSupport.add(errors, "role", "role is required");
         if (!compatible(task, talent)) ValidationSupport.add(errors, "talent", "fairy talent must match required task talent");
@@ -53,8 +54,13 @@ public final class TaskPreparationPolicy {
     public static List<String> confirmedParticipants(List<FairyAssignment> assignments) {
         return assignments.stream().filter(a -> a.status() == AssignmentStatus.CONFIRMED).map(FairyAssignment::fairyId).distinct().sorted().toList();
     }
+    public static List<String> changedEligibilityParticipants(MagicTask current, MagicTask proposed, List<FairyAssignment> assignments) {
+        if (current.timeWindow().equals(proposed.timeWindow()) && current.requiredTalent().equals(proposed.requiredTalent())) return List.of();
+        return assignments.stream().filter(assignment -> assignment.status() != AssignmentStatus.SUPERSEDED)
+                .map(FairyAssignment::fairyId).distinct().sorted().toList();
+    }
     public static List<String> participantLocks(String fairyId, AssignmentStatus status) {
-        return status == AssignmentStatus.CONFIRMED && fairyId != null && !fairyId.isBlank() ? List.of(fairyId) : List.of();
+        return fairyId != null && !fairyId.isBlank() ? List.of(fairyId) : List.of();
     }
     public static boolean needsScheduleCheck(AssignmentStatus status) { return status == AssignmentStatus.CONFIRMED; }
     public static boolean scheduleConflict(UUID excludedTask, TimeWindow proposed, List<MagicTask> assignedTasks) {

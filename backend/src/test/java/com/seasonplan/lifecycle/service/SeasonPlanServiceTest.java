@@ -48,7 +48,7 @@ class SeasonPlanServiceTest {
         var service = new SeasonPlanService(plans, null, null, new DirectTestTransaction(), null,
                 new com.seasonplan.reference.application.CalendarValidationService(new com.seasonplan.reference.adapter.out.fake.AllowingNaturalCalendarClient()), java.time.Clock.systemUTC(),
                 () -> { throw new IllegalStateException("secret config value"); },
-                id -> List.of());
+                id -> List.of(), new com.seasonplan.season.adapter.out.fake.EducationalSeasonWindowConflictPolicy(), null, null, true, false);
         assertThatThrownBy(() -> service.createDraft(SeasonPlanTestFixture.validPlanDraft("planner"), ActorRole.FAIRY_PLANNER, "planner"))
                 .isInstanceOfSatisfying(DomainValidationException.class, ex -> {
                     assertThat(ex.fieldErrors()).containsKey("executionRules");
@@ -104,13 +104,13 @@ class SeasonPlanServiceTest {
         var eventsBefore = fixture.reviewEvents();
         var changed = SeasonPlanTestFixture.validPlanDraft("other");
         changed.setSeasonType("SUMMER");
-        assertThatThrownBy(() -> seasonPlans.updateDraft(draft.id(), changed, ActorRole.FAIRY_PLANNER, "other"))
+        assertThatThrownBy(() -> seasonPlans.updateDraft(draft.id(), draft.editVersion(), changed, ActorRole.FAIRY_PLANNER, "other"))
                 .isInstanceOf(AccessDeniedForRoleException.class);
         assertThat(seasonPlans.get(draft.id()).seasonType()).isEqualTo("SPRING");
         assertThat(seasonPlans.get(draft.id()).status()).isEqualTo(SeasonPlanStatus.DRAFT);
         assertThat(fixture.auditLogService().entriesFor(draft.id())).isEqualTo(auditBefore);
         assertThat(fixture.reviewEvents()).isEqualTo(eventsBefore);
-        assertThat(seasonPlans.updateDraft(draft.id(), changed, ActorRole.FAIRY_PLANNER, "owner").seasonType()).isEqualTo("SUMMER");
+        assertThat(seasonPlans.updateDraft(draft.id(), draft.editVersion(), changed, ActorRole.FAIRY_PLANNER, "owner").seasonType()).isEqualTo("SUMMER");
     }
 
     @Test
@@ -137,6 +137,22 @@ class SeasonPlanServiceTest {
         assertThat(fixture.auditLogService().entriesFor(draft.id()))
                 .extracting("action")
                 .contains(AuditAction.SEASON_PLAN_SUBMITTED);
+    }
+
+    @Test
+    void activeConflictScopeBlocksCreateAndEditBeforeSavingMaterial() {
+        var existing = submittedPlan();
+        assertThatThrownBy(() -> seasonPlans.createDraft(SeasonPlanTestFixture.validPlanDraft("other"), ActorRole.FAIRY_PLANNER, "other"))
+                .isInstanceOf(DomainValidationException.class)
+                .satisfies(error -> assertThat(((DomainValidationException) error).fieldErrors()).containsKey("targetTerritories"));
+        var separate = SeasonPlanTestFixture.validPlanDraft("other");
+        separate.setTargetTerritories(List.of("separate"));
+        var draft = seasonPlans.createDraft(separate, ActorRole.FAIRY_PLANNER, "other");
+        assertThatThrownBy(() -> seasonPlans.updateDraft(draft.id(), draft.editVersion(), SeasonPlanTestFixture.validPlanDraft("other"), ActorRole.FAIRY_PLANNER, "other"))
+                .isInstanceOf(DomainValidationException.class)
+                .satisfies(error -> assertThat(((DomainValidationException) error).fieldErrors()).containsKey("targetTerritories"));
+        assertThat(seasonPlans.get(draft.id()).editVersion()).isEqualTo(draft.editVersion());
+        assertThat(seasonPlans.get(existing.id()).status()).isEqualTo(SeasonPlanStatus.SUBMITTED);
     }
 
     @Test
@@ -214,7 +230,7 @@ class SeasonPlanServiceTest {
         assertThatThrownBy(() -> seasonPlans.approve(submitted.id(), "approved", ActorRole.CHIEF_GUARDIAN, "guardian-1"))
                 .isInstanceOf(DomainValidationException.class);
         assertThat(seasonPlans.get(submitted.id()).status()).isEqualTo(SeasonPlanStatus.SUBMITTED);
-        assertThat(fixture.reviewEvents()).isEmpty();
+        assertThat(fixture.reviewEvents()).extracting(NotificationOutbox.Event::type).containsExactly("SEASON_PLAN_SUBMITTED");
         assertThat(fixture.auditLogService().entriesFor(submitted.id())).extracting("action")
                 .doesNotContain(AuditAction.SEASON_PLAN_APPROVED);
     }
@@ -278,16 +294,16 @@ class SeasonPlanServiceTest {
     }
 
     @Test
-    void rejectedReservationWithoutAuthorityReturnsPlanWithProviderReason() {
+    void rejectedLookupWithoutAppliedReviewEvidenceBlocksApprovalWithoutReturning() {
         SeasonPlan submitted = submittedPlan();
         PollenReservation reservation = pollenReservations.requestReservation(submitted.id(), 100, ActorRole.POLLEN_GUARDIAN, "pollen-1");
         pollenReservations.rejectReservation(reservation.id(), "not enough stock", ActorRole.POLLEN_GUARDIAN, "pollen-1");
         seasonPlans.verify(submitted.id(), ActorRole.CHIEF_GUARDIAN, "guardian-1");
-        SeasonPlan result = seasonPlans.approve(submitted.id(), "approve", ActorRole.CHIEF_GUARDIAN, "guardian-1");
-        assertThat(result.status()).isEqualTo(SeasonPlanStatus.DRAFT);
-        assertThat(result.approvalComment()).contains("not enough stock");
-        assertThat(fixture.auditLogService().entriesFor(submitted.id())).extracting("action").contains(AuditAction.SEASON_PLAN_RETURNED);
-        assertThat(fixture.reviewEvents()).anyMatch(event -> event.type().equals("SEASON_PLAN_RETURNED"));
+        assertThatThrownBy(() -> seasonPlans.approve(submitted.id(), "approve", ActorRole.CHIEF_GUARDIAN, "guardian-1"))
+                .isInstanceOf(DomainValidationException.class);
+        assertThat(seasonPlans.get(submitted.id()).status()).isEqualTo(SeasonPlanStatus.VERIFIED);
+        assertThat(fixture.auditLogService().entriesFor(submitted.id())).extracting("action").doesNotContain(AuditAction.SEASON_PLAN_RETURNED);
+        assertThat(fixture.reviewEvents()).noneMatch(event -> event.type().equals("SEASON_PLAN_RETURNED"));
     }
 
     @Test

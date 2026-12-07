@@ -39,6 +39,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(controllers = {AuthController.class, AdminUserController.class})
 @Import(SecurityConfiguration.class)
 class AdministrationSecurityContractTest {
+    @MockBean com.seasonplan.identity.api.UserReferenceQueries activeAccounts;
+
+    @org.junit.jupiter.api.BeforeEach
+    void stubActiveSessionDirectory() {
+        org.mockito.Mockito.when(activeAccounts.findActiveUser(org.mockito.ArgumentMatchers.any(java.util.UUID.class))).thenAnswer(request ->
+                java.util.Optional.of(new com.seasonplan.identity.api.UserReferenceQueries.UserReference(request.getArgument(0), "Test Account")));
+    }
+
     private static final LocalUserDetails ADMIN = new LocalUserDetails(UUID.fromString("00000000-0000-0000-0000-000000000001"),
             "admin", "Administrator", "{noop}password", true, true, Set.of());
 

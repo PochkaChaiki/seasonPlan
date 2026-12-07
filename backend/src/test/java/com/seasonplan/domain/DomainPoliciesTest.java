@@ -122,7 +122,7 @@ class DomainPoliciesTest {
         assertEligibility(() -> com.seasonplan.reporting.domain.ReportPolicy.requireGenerationState(status),
                 Set.of(SeasonPlanStatus.ACTIVE, SeasonPlanStatus.CORRECTION, SeasonPlanStatus.EMERGENCY, SeasonPlanStatus.COMPLETED).contains(status));
         assertEligibility(() -> com.seasonplan.reporting.domain.ReportPolicy.requireApprovalState(status),
-                Set.of(SeasonPlanStatus.ACTIVE, SeasonPlanStatus.COMPLETED).contains(status));
+                Set.of(SeasonPlanStatus.ACTIVE, SeasonPlanStatus.CORRECTION, SeasonPlanStatus.COMPLETED).contains(status));
         assertEligibility(() -> com.seasonplan.reporting.domain.ReportPolicy.requireArchiveState(status), status == SeasonPlanStatus.COMPLETED);
         assertEligibility(() -> com.seasonplan.ritual.domain.RitualPolicy.requireStartStatus(status), status == SeasonPlanStatus.RITUAL_READY);
     }
@@ -169,7 +169,7 @@ class DomainPoliciesTest {
         return new com.seasonplan.season.api.SeasonFacts(plan.id(), plan.seasonType(), plan.targetTerritories(), plan.timeWindows(),
                 plan.naturalPhenomenonParameters(), plan.targetClimateMetrics(), plan.status(), plan.approvalComment(),
                 plan.readinessChecklist().stream().map(item -> new com.seasonplan.season.api.SeasonFacts.ChecklistFact(item.key(), item.complete())).toList(),
-                plan.createdBy(), plan.updatedBy(), plan.createdAt(), plan.updatedAt(), plan.approvalConditions(), plan.executionRules(), plan.materialRevision());
+                plan.createdBy(), plan.updatedBy(), plan.createdAt(), plan.updatedAt(), plan.approvalConditions(), plan.executionRules(), plan.materialRevision(), plan.editVersion(), plan.schedule());
     }
 
     private static SeasonPlan plan(String territory) {

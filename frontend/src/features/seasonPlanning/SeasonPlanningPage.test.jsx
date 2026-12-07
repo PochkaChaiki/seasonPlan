@@ -1,3 +1,4 @@
+import { lifecycleApi } from '../../api/lifecycleApi.js';
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -132,6 +133,24 @@ describe('SeasonPlanningPage', () => {
     expect(await screen.findByText('Loaded plan plan-spring')).toBeInTheDocument();
     expect(screen.getByLabelText('season-type')).toHaveValue('SPRING');
     expect(screen.getByDisplayValue('Northern Forest')).toBeInTheDocument();
+  });
+
+  it('sends the token of the loaded form even after another GET fetches a newer snapshot', async () => {
+    const user = userEvent.setup();
+    const draft = { id: 'draft', status: 'DRAFT', targetTerritories: ['Original'] };
+    const fetch = mockPlanList([draft])
+      .mockResolvedValueOnce(Response.json(draft, { headers: { ETag: '"original"' } }))
+      .mockResolvedValueOnce(Response.json({ ...draft, targetTerritories: ['Newer'] }, { headers: { ETag: '"newer"' } }))
+      .mockResolvedValueOnce(Response.json({ code: 'PLAN_EDIT_TOKEN_STALE', message: 'Reload before editing' }, { status: 412 }));
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Load selected plan' }));
+    expect(await screen.findByDisplayValue('Original')).toBeInTheDocument();
+    await lifecycleApi.getPlan('draft');
+    await user.click(screen.getByRole('button', { name: 'Обновить текущий черновик' }));
+    expect(await screen.findByText('Reload before editing')).toBeInTheDocument();
+    const patch = fetch.mock.calls.find(([, options]) => options.method === 'PATCH')[1];
+    expect(patch.headers['If-Match']).toBe('"original"');
+    expect(JSON.parse(patch.body).targetTerritories).toEqual(['Original']);
   });
 
   it('hides planning and existing-plan blocks from the talent coordinator observer role', async () => {

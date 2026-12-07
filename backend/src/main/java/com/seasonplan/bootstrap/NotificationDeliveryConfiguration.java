@@ -1,6 +1,13 @@
 package com.seasonplan.bootstrap;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.seasonplan.identity.api.RecipientDirectory;
+import com.seasonplan.identity.api.UserReferenceQueries;
+import com.seasonplan.notification.api.NotificationInboxQueries;
+import com.seasonplan.notification.api.NotificationRecipientDirectory;
+import com.seasonplan.notification.application.NotificationInboxService;
+import com.seasonplan.notification.application.port.NotificationInboxRepository;
+import com.seasonplan.workflows.application.IdentityNotificationRecipientDirectory;
 import com.seasonplan.notification.api.NotificationDeliveryGateway;
 import com.seasonplan.notification.api.NotificationRecipientResolver;
 import com.seasonplan.notification.adapter.out.mail.ConfiguredNotificationRecipientResolver;
@@ -41,9 +48,19 @@ public class NotificationDeliveryConfiguration {
     }
 
     @Bean
+    NotificationRecipientDirectory notificationRecipientDirectory(RecipientDirectory roles, UserReferenceQueries users) {
+        return new IdentityNotificationRecipientDirectory(roles, users);
+    }
+
+    @Bean
+    NotificationInboxQueries notificationInboxQueries(NotificationInboxRepository inbox, NotificationRecipientDirectory recipients) {
+        return new NotificationInboxService(inbox, recipients);
+    }
+
+    @Bean
     JdbcNotificationDeliveryWorker notificationDeliveryWorker(JdbcTemplate jdbc, ObjectMapper mapper,
-            NotificationDeliveryGateway gateway, PlatformTransactionManager manager, Clock clock) {
-        return new JdbcNotificationDeliveryWorker(jdbc, mapper, gateway, manager, clock);
+            NotificationDeliveryGateway gateway, NotificationRecipientDirectory recipients, PlatformTransactionManager manager, Clock clock) {
+        return new JdbcNotificationDeliveryWorker(jdbc, mapper, gateway, recipients, manager, clock);
     }
 
     public static JavaMailSenderImpl createSmtpSender(SmtpSettings settings) {

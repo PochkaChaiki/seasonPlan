@@ -27,7 +27,7 @@ class SeasonPlanReviewValidationTest {
     private final SeasonPlanRepository plans = mock(SeasonPlanRepository.class);
     private final SeasonPlanService planning = new SeasonPlanService(plans, null, null,
             new DirectTestTransaction(), null, new com.seasonplan.reference.application.CalendarValidationService(new AllowingNaturalCalendarClient()), Clock.systemUTC(), TestExecutionRules::snapshot,
-            id -> java.util.List.of());
+            id -> java.util.List.of(), new com.seasonplan.season.adapter.out.fake.EducationalSeasonWindowConflictPolicy(), null, null, true, false);
     private final LocalDateTime start = LocalDateTime.parse("2026-03-01T09:00:00");
     private final SeasonPlan plan = plan(UUID.randomUUID(), SeasonPlanStatus.SUBMITTED, "North", start, start.plusHours(3));
 

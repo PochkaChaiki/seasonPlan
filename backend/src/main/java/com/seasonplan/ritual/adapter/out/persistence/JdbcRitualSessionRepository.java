@@ -55,7 +55,7 @@ public class JdbcRitualSessionRepository implements RitualSessionRepository {
         }
         for (int i = current.events().size(); i < session.events().size(); i++) {
             RitualSession.Event event = session.events().get(i);
-            jdbc.update("insert into ritual_session_events(session_id, position, occurred_at, event_type, payload) values (?, ?, ?, ?, ?)", session.id(), i, ExecutionJdbcSupport.timestamp(event.occurredAt()), event.type(), event.payload());
+            jdbc.update("insert into ritual_session_events(session_id, position, occurred_at, event_type, payload, actor_id) values (?, ?, ?, ?, ?, ?)", session.id(), i, ExecutionJdbcSupport.timestamp(event.occurredAt()), event.type(), event.payload(), event.actorId());
         }
         if (!session.inProgress()) {
             jdbc.update("update ritual_sessions set result = ?, completed_at = ?, failure_code = ?, failure_message = ?, validation_status = ? where id = ?", session.result().name(), ExecutionJdbcSupport.timestamp(session.completedAt()), session.failureCode(), session.failureMessage(), session.result() == RitualSession.Result.SUCCESS ? "VALID" : "INVALID", session.id());
@@ -73,7 +73,7 @@ public class JdbcRitualSessionRepository implements RitualSessionRepository {
         if (existing.size() > supplied.size()) return false;
         for (int i = 0; i < existing.size(); i++) {
             RitualSession.Event a = existing.get(i), b = supplied.get(i);
-            if (!a.type().equals(b.type()) || !a.payload().equals(b.payload()) || !ExecutionJdbcSupport.sameTime(a.occurredAt(), b.occurredAt())) return false;
+            if (!Objects.equals(a.actorId(), b.actorId()) || !a.type().equals(b.type()) || !a.payload().equals(b.payload()) || !ExecutionJdbcSupport.sameTime(a.occurredAt(), b.occurredAt())) return false;
         }
         return true;
     }
@@ -81,7 +81,7 @@ public class JdbcRitualSessionRepository implements RitualSessionRepository {
         if (!rs.getBoolean("canonical")) throw new com.seasonplan.shared.application.LegacyExecutionMetadataException("ritual_sessions");
         UUID id = rs.getObject("id", UUID.class);
         List<RitualSession.Participant> participants = jdbc.query("select * from ritual_session_participants where session_id = ? order by position", (r, n) -> new RitualSession.Participant(r.getString("fairy_id"), r.getString("role"), ExecutionJdbcSupport.instant(r.getTimestamp("confirmed_at"))), id);
-        List<RitualSession.Event> events = jdbc.query("select * from ritual_session_events where session_id = ? order by position", (r, n) -> new RitualSession.Event(ExecutionJdbcSupport.instant(r.getTimestamp("occurred_at")), r.getString("event_type"), r.getString("payload")), id);
+        List<RitualSession.Event> events = jdbc.query("select * from ritual_session_events where session_id = ? order by position", (r, n) -> new RitualSession.Event(ExecutionJdbcSupport.instant(r.getTimestamp("occurred_at")), r.getString("event_type"), r.getString("payload"), r.getString("actor_id")), id);
         String result = rs.getString("result");
         return new RitualSession(id, rs.getObject("season_plan_id", UUID.class), rs.getInt("attempt"), rs.getString("starter"), ExecutionJdbcSupport.instant(rs.getTimestamp("started_at")), ExecutionJdbcSupport.instant(rs.getTimestamp("completed_at")), participants, events, result == null ? null : RitualSession.Result.valueOf(result), rs.getString("failure_code"), rs.getString("failure_message"));
     }

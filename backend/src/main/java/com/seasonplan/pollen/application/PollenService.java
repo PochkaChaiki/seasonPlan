@@ -2,7 +2,10 @@ package com.seasonplan.pollen.application;
 
 import com.seasonplan.pollen.domain.*;
 import com.seasonplan.pollen.domain.PollenIntent.*;
-import com.seasonplan.pollen.api.PollenCommandPendingException;
+import com.seasonplan.pollen.api.*;
+import com.seasonplan.pollen.api.PollenResources.*;
+import com.seasonplan.season.api.EmergencyRestrictions;
+import com.seasonplan.season.api.SeasonFacts;
 import com.seasonplan.pollen.application.port.*;
 import com.seasonplan.season.api.CommandTransaction;
 import com.seasonplan.season.api.SeasonQueries;
@@ -28,12 +31,19 @@ public class PollenService {
     private final Clock clock;
     private final PollenIntentRepository intents;
     private final RemoteCommandBoundary boundary;
+    private final PollenConsumptionWarningPolicy warningPolicy;
+    private final EmergencyRestrictions restrictions;
+    private final com.seasonplan.season.api.ReservationRejection rejections;
+    private static final String CAPACITY_DEFICIT_PREFIX = "capacity:";
 
     public PollenService(SeasonQueries seasons, PollenTreeClient client, Supplier<NotificationOutbox> outbox,
-                         CommandTransaction transactions, AuditTrail audit, Clock clock,
-                         PollenIntentRepository intents, RemoteCommandBoundary boundary) {
+                         CommandTransaction transactions, AuditTrail audit, Clock clock, PollenIntentRepository intents,
+                         RemoteCommandBoundary boundary, PollenConsumptionWarningPolicy warningPolicy, EmergencyRestrictions restrictions,
+                         com.seasonplan.season.api.ReservationRejection rejections) {
+        this.rejections = Objects.requireNonNull(rejections);
         this.seasons = seasons; this.client = client; this.outbox = outbox; this.transactions = transactions;
         this.audit = audit; this.clock = clock; this.intents = Objects.requireNonNull(intents); this.boundary = Objects.requireNonNull(boundary);
+        this.warningPolicy = Objects.requireNonNull(warningPolicy); this.restrictions = Objects.requireNonNull(restrictions);
     }
 
     public PollenReservation requestReservation(UUID planId, int amount, ActorRole role, String actorId) {
@@ -43,18 +53,18 @@ public class PollenService {
         LifecycleAccessPolicy.require(role, LifecyclePermission.REQUEST_POLLEN);
         PollenConsumptionPolicy.requirePositive(amount, "requestedAmount");
         boundary.requireOutsideTransaction();
-        return execute(prepare(Kind.REQUEST, planId, requestId, null, amount, null, actorId));
+        return execute(prepare(Kind.REQUEST, planId, requestId, null, amount, null, role, actorId));
     }
     public PollenReservation confirmReservation(UUID id, int amount, String comment, ActorRole role, String actorId) {
         LifecycleAccessPolicy.require(role, LifecyclePermission.CONFIRM_POLLEN);
         PollenConsumptionPolicy.requirePositive(amount, "confirmedAmount");
         boundary.requireOutsideTransaction();
-        return decision(Kind.CONFIRM, id, amount, comment, actorId);
+        return decision(Kind.CONFIRM, id, amount, comment, role, actorId);
     }
     public PollenReservation rejectReservation(UUID id, String comment, ActorRole role, String actorId) {
         LifecycleAccessPolicy.require(role, LifecyclePermission.REJECT_POLLEN);
         boundary.requireOutsideTransaction();
-        return decision(Kind.REJECT, id, null, comment, actorId);
+        return decision(Kind.REJECT, id, null, comment, role, actorId);
     }
     public PollenReservation reconcileOperation(UUID operationId, ActorRole role, String actorId) {
         LifecycleAccessPolicy.require(role, LifecyclePermission.REQUEST_POLLEN);
@@ -62,16 +72,16 @@ public class PollenService {
         var intent = intents.find(operationId).orElseThrow(() -> new NotFoundException("pollen operation not found"));
         return execute(new PollenIntentRepository.Claim(false, intent));
     }
-    private PollenReservation decision(Kind kind, UUID id, Integer amount, String comment, String actorId) {
+    private PollenReservation decision(Kind kind, UUID id, Integer amount, String comment, ActorRole role, String actorId) {
         ReservationBinding binding = intents.binding(id).orElseGet(() -> {
             get(id); // Preserve missing-resource semantics. A GET must never invent a revision binding.
             throw new DomainValidationException(Map.of("pollenReservation", List.of("legacy or unbound reservation; request resources for the current revision")));
         });
-        return execute(prepare(kind, binding.planId(), id, id, amount, comment, actorId));
+        return execute(prepare(kind, binding.planId(), id, id, amount, comment, role, actorId));
     }
 
     private PollenIntentRepository.Claim prepare(Kind kind, UUID planId, UUID suppliedKey, UUID reservationId,
-                                                Integer amount, String comment, String actorId) {
+                                                Integer amount, String comment, ActorRole role, String actorId) {
         return transactions.execute(planId, () -> {
             var plan = seasons.get(planId);
             UUID key = suppliedKey != null ? suppliedKey : eventId("legacy-request:" + planId + ":" + plan.materialRevision() + ":" + amount + ":" + actorId);
@@ -86,11 +96,79 @@ public class PollenService {
             PollenIntentPolicy.requireMutable(plan.status());
             if (kind != Kind.REQUEST) PollenIntentPolicy.requireBinding(intents.binding(reservationId).orElseThrow(), plan.materialRevision());
             requireSettled(planId);
+            if (reservationId != null && intents.superseded(reservationId)) invalidAmendment("reservation was superseded");
+            restrict(plan, kind, reservationId, role, actorId);
             var intent = new PollenIntent(operationId, payload, State.DISPATCHED, null, null, clock.instant().truncatedTo(ChronoUnit.MICROS));
             var claim = intents.insert(intent);
             claim.value().payload().requireSameInput(payload);
             return claim;
         });
+    }
+
+    Amended amend(Amend command, PollenAmendmentPolicy policy, CurrentActor actor) {
+        var role = LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.REQUEST_POLLEN);
+        var actorId = actor.userId().toString();
+        boundary.requireOutsideTransaction();
+        var claim = transactions.execute(command.planId(), () -> {
+            var plan = seasons.get(command.planId());
+            var operationId = eventId("pollen-operation:AMEND:" + command.operationId());
+            var prior = intents.find(operationId);
+            if (prior.isPresent()) {
+                var p = prior.get().payload();
+                p.requireSameInput(new Payload(Kind.AMEND, command.planId(), plan.materialRevision(), command.operationId(), p.providerKey(),
+                        command.reservationId(), command.requestedAmount(), command.reason(), actorId, p.amendment()));
+                return new PollenIntentRepository.Claim(false, prior.get());
+            }
+            PollenIntentPolicy.requireMutable(plan.status());
+            requireSettled(plan.id());
+            var binding = intents.binding(command.reservationId()).filter(b -> b.planId().equals(plan.id())).orElseThrow(
+                    () -> new NotFoundException("bound pollen reservation not found"));
+            PollenIntentPolicy.requireBinding(binding, plan.materialRevision());
+            if (intents.superseded(command.reservationId())) invalidAmendment("reservation was superseded");
+            var provider = client.amendmentClient().orElseThrow(() -> new PollenPolicyUnavailableException("pollen-amendment-capability-v1"));
+            var capabilities = provider.capabilities();
+            if (capabilities == null || capabilities.modes().isEmpty()) throw new PollenPolicyUnavailableException("pollen-amendment-capability-v1");
+            var agreement = get(command.reservationId());
+            if (!plan.id().equals(agreement.seasonPlanId()) || !command.reservationId().equals(agreement.id())
+                    || agreement.status() != PollenReservationStatus.PENDING || agreement.requestedAmount() == command.requestedAmount())
+                invalidAmendment("only a changed volume for a current pending agreement can be amended");
+            var decision = policy.decide(command, plan, facts(agreement), capabilities.modes(), actor);
+            if (decision == null) throw new PollenPolicyUnavailableException("pollen-amendment-policy-v1");
+            if (!decision.allowed()) throw new AccessDeniedForRoleException("Pollen amendment not permitted");
+            if (!capabilities.modes().contains(decision.mode())) throw new PollenPolicyUnavailableException("pollen-amendment-capability-v1");
+            restrict(plan, Kind.AMEND, agreement.id(), role, actorId);
+            var payload = new Payload(Kind.AMEND, plan.id(), plan.materialRevision(), command.operationId(), UUID.randomUUID(),
+                    agreement.id(), command.requestedAmount(), command.reason(), actorId,
+                    new Amendment(decision.mode(), agreement.requestedAmount(), decision.policyVersion(), capabilities.version()));
+            var result = intents.insert(new PollenIntent(operationId, payload, State.DISPATCHED, null, null, clock.instant().truncatedTo(ChronoUnit.MICROS)));
+            result.value().payload().requireSameInput(payload);
+            return result;
+        });
+        var amended = execute(claim);
+        return new Amended(operation(command.planId(), claim.value().id()), facts(amended));
+    }
+    private static void invalidAmendment(String reason) {
+        throw new DomainValidationException(Map.of("reservation", List.of(reason)));
+    }
+    private void restrict(SeasonFacts plan, Kind kind, UUID reservationId, ActorRole role, String actorId) {
+        var operation = switch (kind) {
+            case REQUEST -> EmergencyRestrictions.Operation.POLLEN_REQUEST;
+            case CONFIRM -> EmergencyRestrictions.Operation.POLLEN_CONFIRM;
+            case REJECT -> EmergencyRestrictions.Operation.POLLEN_REJECT;
+            case AMEND -> EmergencyRestrictions.Operation.POLLEN_AMEND;
+        };
+        restrictions.requireAllowed(plan, new EmergencyRestrictions.Attempt(operation, reservationId, null), Set.of(role), actorId);
+    }
+    private PollenReservation dispatchAmendment(Payload p) {
+        var provider = client.amendmentClient().orElseThrow();
+        return validatedAmendment(p, provider.amend(new PollenAmendmentClient.Request(p.providerKey(), p.planId(), p.reservationId(),
+                p.amendment().previousGrams(), p.amount(), p.comment(), p.actorId(), p.amendment().mode(), p.amendment().capabilityVersion())));
+    }
+    private PollenReservation validatedAmendment(Payload p, PollenAmendmentClient.Receipt receipt) {
+        if (receipt == null || !p.providerKey().equals(receipt.providerOperationId()) || !p.reservationId().equals(receipt.originalReservationId())
+                || p.amendment().mode() != receipt.mode() || !p.amendment().capabilityVersion().equals(receipt.capabilitiesVersion()))
+            invalidAmendment("provider amendment receipt does not match the operation");
+        return receipt.agreement().snapshot();
     }
 
     private PollenReservation execute(PollenIntentRepository.Claim claim) {
@@ -102,16 +180,16 @@ public class PollenService {
                     case REQUEST -> client.requestReservation(p.planId(), p.providerKey(), p.amount(), p.actorId());
                     case CONFIRM -> client.confirmReservation(p.reservationId(), p.amount(), p.comment(), p.actorId());
                     case REJECT -> client.rejectReservation(p.reservationId(), p.comment(), p.actorId());
+                    case AMEND -> dispatchAmendment(p);
                 };
                 intent = remember(intent, ReservationReceipt.copyOf(result));
             } catch (PollenProviderRejectedException denial) {
-                PollenIntent rejected = intent.denied(denial.fieldErrors().keySet().stream().findFirst().orElse("pollenReservation"));
+                String field = denial.fieldErrors().keySet().stream().findFirst().orElse("pollenReservation");
+                PollenIntent rejected = intent.denied(denial.capacityDeficit() ? CAPACITY_DEFICIT_PREFIX + field : field);
                 transactions.execute(intent.payload().planId(), () -> { intents.update(rejected); return null; });
+                if (denial.capacityDeficit()) notifyCapacityDeficit(rejected);
                 throw denial;
-            } catch (NotFoundException missing) {
-                PollenIntent rejected = intent.denied("notFound");
-                transactions.execute(intent.payload().planId(), () -> { intents.update(rejected); return null; });
-                throw missing;
+
             } catch (RuntimeException uncertain) {
                 markUnknown(intent);
                 throw new PollenCommandPendingException(intent.id());
@@ -135,11 +213,33 @@ public class PollenService {
                 }
                 case OBSOLETE -> PollenIntentPolicy.obsolete();
                 case DENIED -> {
+                    if (intent.denialField().startsWith(CAPACITY_DEFICIT_PREFIX)) {
+                        notifyCapacityDeficit(intent);
+                        throw PollenProviderRejectedException.insufficientCapacity(intent.denialField().substring(CAPACITY_DEFICIT_PREFIX.length()));
+                    }
                     if ("notFound".equals(intent.denialField())) throw new NotFoundException("Pollen Tree resource not found");
                     throw new PollenProviderRejectedException(Map.of(intent.denialField(), List.of("Pollen Tree rejected the operation")));
                 }
             }
         }
+    }
+    private void notifyCapacityDeficit(PollenIntent denied) {
+        // The provider denial commits first. If local notification fails, replay must not redispatch the provider operation.
+        var payload = denied.payload();
+        transactions.execute(payload.planId(), () -> {
+            var plan = seasons.get(payload.planId());
+            String key = "pollen-capacity-deficit:" + denied.id();
+            String subject = payload.reservationId() == null ? denied.id().toString() : payload.reservationId().toString();
+            var entry = audit.appendOnceForObject(eventId(key), plan.id(), subject, AuditAction.POLLEN_CAPACITY_DEFICIT,
+                    payload.actorId(), "Pollen Tree denied " + payload.kind() + " for insufficient capacity; requested grams=" + payload.amount());
+            var recipients = new java.util.HashSet<String>();
+            recipients.add(plan.createdBy());
+            recipients.add(payload.actorId());
+            outbox.get().enqueue(new NotificationOutbox.Event(key, plan.id(), entry.action().name(), recipients,
+                    Set.of(NotificationOutbox.Channel.IN_APP, NotificationOutbox.Channel.EMAIL),
+                    "Pollen Tree rejected the requested volume due to insufficient capacity", entry.createdAt()));
+            return null;
+        });
     }
     private PollenIntent remember(PollenIntent original, ReservationReceipt receipt) {
         return transactions.execute(original.payload().planId(), () -> {
@@ -158,6 +258,8 @@ public class PollenService {
     private Optional<PollenReservation> reconcile(PollenIntent intent) {
         Payload p = intent.payload();
         if (p.kind() == Kind.REQUEST) return client.lookupRequest(p.providerKey());
+        if (p.kind() == Kind.AMEND) return client.amendmentClient().flatMap(provider -> provider.lookup(p.providerKey()))
+                .map(receipt -> validatedAmendment(p, receipt));
         return client.findById(p.reservationId()).filter(value ->
                 value.seasonPlanId().equals(p.planId()) && Objects.equals(value.comment(), p.comment()) && Objects.equals(value.confirmedBy(), p.actorId())
                 && (p.kind() == Kind.CONFIRM && value.status() == PollenReservationStatus.CONFIRMED && Objects.equals(value.confirmedAmount(), p.amount())
@@ -169,11 +271,22 @@ public class PollenService {
             if (current.nextStep() != Step.APPLY) return current;
             var plan = seasons.get(current.payload().planId());
             var applied = current.applied(plan.materialRevision(), PollenIntentPolicy.terminal(plan.status()));
-            if (current.payload().kind() == Kind.REQUEST)
+            if (current.payload().kind() == Kind.REQUEST || current.payload().kind() == Kind.AMEND
+                    && current.payload().amendment().mode() == AmendmentMode.ATOMIC_PENDING_REPLACEMENT)
                 intents.bind(new ReservationBinding(current.receipt().id(), current.payload().planId(), current.payload().materialRevision(), current.id()));
             current.auditAction().ifPresent(action -> audit.appendOnce(eventId("pollen-audit:" + current.id()), plan.id(), action,
-                    current.payload().actorId(), "reservationId=" + current.receipt().id() + "; materialRevision=" + current.payload().materialRevision() + "; " + Objects.toString(current.payload().comment(), "")));
+                    current.payload().actorId(), "reservationId=" + current.receipt().id() + "; materialRevision=" + current.payload().materialRevision() + "; " + Objects.toString(current.payload().comment(), "")
+                            + (current.payload().amendment() == null ? "" : "; policy=" + current.payload().amendment().policyVersion() + "; capability=" + current.payload().amendment().capabilityVersion())));
             intents.update(applied);
+            if (applied.state() == State.APPLIED && current.matchesExplicitRejection()) {
+                intents.latestBinding(plan.id(), plan.materialRevision())
+                        .filter(binding -> binding.reservationId().equals(current.receipt().id()) && !intents.superseded(binding.reservationId())
+                                && !intents.hasOtherPossibleFunding(plan.id(), plan.materialRevision(), binding.reservationId()))
+                        .flatMap(binding -> intents.find(binding.requestOperationId()))
+                        .ifPresent(request -> rejections.returnForRejection(new com.seasonplan.season.api.ReservationRejection.Evidence(
+                                plan.id(), plan.materialRevision(), current.receipt().id(), current.id(), request.createdAt(),
+                                current.createdAt(), current.payload().actorId(), current.receipt().comment())));
+            }
             return applied;
         });
     }
@@ -182,7 +295,30 @@ public class PollenService {
     public Long bindingRevision(UUID reservationId, UUID planId) {
         return intents.binding(reservationId).filter(binding -> binding.planId().equals(planId)).map(ReservationBinding::materialRevision).orElse(null);
     }
-    public boolean unresolved(UUID planId) { return intents.hasUnresolved(planId) || intents.unresolvedConsumption(planId).isPresent(); }
+    Optional<UUID> unresolvedId(UUID planId) { return intents.unresolvedOperation(planId).or(() -> intents.unresolvedConsumption(planId)); }
+    public boolean unresolved(UUID planId) { return unresolvedId(planId).isPresent(); }
+    ReservationFacts facts(PollenReservation value) {
+        return new ReservationFacts(value.id(), value.seasonPlanId(), value.requestedAmount(), value.confirmedAmount(), value.status(),
+                value.comment(), value.confirmedBy(), bindingRevision(value.id(), value.seasonPlanId()), unresolved(value.seasonPlanId()));
+    }
+    Optional<Clearance> cancellationClearance(UUID planId) {
+        requireSettled(planId);
+        return client.cancellationClearance(planId).map(value -> {
+            if (!planId.equals(value.planId())) throw new PollenTreeUnavailableException("Cancellation clearance identity mismatch");
+            return new Clearance(value.providerVersion(), value.receiptId(), value.clear());
+        });
+    }
+    Operation operation(UUID planId, UUID id) {
+        return intents.find(id).filter(i -> i.payload().planId().equals(planId)).map(i -> {
+            var p = i.payload();
+            var a = p.amendment();
+            return new Operation(id, planId, p.materialRevision(), OperationKind.valueOf(p.kind().name()), OperationState.valueOf(i.state().name()),
+                    i.createdAt(), i.receipt() == null ? p.reservationId() : i.receipt().id(), a == null ? null : a.policyVersion(), a == null ? null : a.capabilityVersion());
+        }).or(() -> intents.findConsumption(id).filter(i -> i.planId().equals(planId)).map(i ->
+                new Operation(id, planId, i.materialRevision(), OperationKind.CONSUME, OperationState.valueOf(i.state().name()), i.createdAt(),
+                        i.receipt() == null ? i.expectedReservationId() : i.receipt().reservationId(), i.warningPolicyVersion(), null)))
+                .orElseThrow(() -> new NotFoundException("pollen operation not found"));
+    }
     public PollenReservation get(UUID id) { return client.findById(id).orElseThrow(() -> new NotFoundException("pollen reservation not found: " + id)); }
     public Optional<PollenReservation> findLatestBySeasonPlanId(UUID id) { return client.findLatestBySeasonPlanId(id); }
     public Optional<PollenReservation> findAuthoritativeConfirmedBySeasonPlanId(UUID id) { return client.findAuthoritativeConfirmedBySeasonPlanId(id); }
@@ -207,6 +343,7 @@ public class PollenService {
             existing.get().requireSame(planId, amount, actorId);
             return completeConsumption(existing.get(), notifications);
         }
+        var policyVersion = requireWarningVersion(warningPolicy.version());
         // Historical keys must not be reinterpreted as fresh provider nonces. Unsupported lookup fails closed.
         var lookup = client.lookupConsumption(planId, clientEventId);
         var historical = lookup != null && lookup.status() == PollenTreeClient.EventLookupStatus.ACCEPTED ? lookup.receipt() : null;
@@ -220,7 +357,7 @@ public class PollenService {
             PollenConsumptionPolicy.requireConsumptionState(plan.status());
             requireSettled(planId);
             var intent = new ConsumptionIntent(id, planId, plan.materialRevision(), clientEventId, amount, actorId, expected,
-                    ConsumptionIntent.State.DISPATCHED, null, clock.instant().truncatedTo(ChronoUnit.MICROS));
+                    ConsumptionIntent.State.DISPATCHED, null, clock.instant().truncatedTo(ChronoUnit.MICROS), policyVersion);
             if (lookup == null || lookup.status() != PollenTreeClient.EventLookupStatus.ABSENT && lookup.status() != PollenTreeClient.EventLookupStatus.ACCEPTED) intent = intent.uncertain();
             else if (lookup.status() == PollenTreeClient.EventLookupStatus.ACCEPTED) intent = intent.received(lookup.receipt());
             return intents.insertConsumption(intent);
@@ -281,8 +418,12 @@ public class PollenService {
             var result = current.apply(plan.materialRevision(), PollenConsumptionPolicy.eligible(plan.status()));
             if (result.state() == ConsumptionIntent.State.APPLIED) {
                 var r = current.receipt();
-                var summary = new PollenTreeClient.Summary(r.reservationId(), r.confirmedGrams(), r.actualGrams(), r.version());
-                for (var warning : PollenConsumptionPolicy.warnings(r.snapshot())) notify(notifications, current.planId(), current.clientKey(), summary, warning);
+                var version = requireWarningVersion(current.warningPolicyVersion() == null
+                        ? warningPolicy.versionForLegacyApplication() : current.warningPolicyVersion());
+                var notices = List.copyOf(warningPolicy.warnings(version, r.snapshot()));
+                if (notices.stream().map(PollenConsumptionWarningPolicy.Notice::key).distinct().count() != notices.size())
+                    throw new PollenPolicyUnavailableException("pollen-consumption-warning-v1");
+                for (var notice : notices) notify(notifications, current.planId(), current.clientKey(), r.reservationId(), notice);
                 audit.appendOnce(eventId("pollen-consumption:" + current.planId() + ":" + current.clientKey()), current.planId(),
                         AuditAction.POLLEN_CONSUMPTION_RECORDED, current.actorId(), current.clientKey().toString());
             }
@@ -293,9 +434,13 @@ public class PollenService {
         return applied.receipt().snapshot();
     }
     private UUID eventId(String key) { return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)); }
-    private void notify(NotificationOutbox notifications, UUID planId, UUID eventId, PollenTreeClient.Summary summary, PollenConsumptionPolicy.Warning warning) {
-        notifications.enqueue(new NotificationOutbox.Event("pollen:" + summary.reservationId() + ":" + warning.threshold() + ":" + eventId,
-                planId, "POLLEN_" + warning.threshold(), PollenConsumptionPolicy.recipients(warning), Set.of(NotificationOutbox.Channel.IN_APP, NotificationOutbox.Channel.EMAIL),
-                "Расход пыльцы: " + summary.actualGrams() + " / " + summary.confirmedGrams() + " g", clock.instant()));
+    private static String requireWarningVersion(String version) {
+        if (version == null || version.isBlank() || version.length() > 200) throw new PollenPolicyUnavailableException("pollen-consumption-warning-v1");
+        return version;
+    }
+    private void notify(NotificationOutbox notifications, UUID planId, UUID eventId, UUID reservationId, PollenConsumptionWarningPolicy.Notice warning) {
+        notifications.enqueue(new NotificationOutbox.Event("pollen:" + reservationId + ":" + warning.key() + ":" + eventId,
+                planId, "POLLEN_" + warning.key(), warning.recipients(), Set.of(NotificationOutbox.Channel.IN_APP, NotificationOutbox.Channel.EMAIL),
+                warning.message(), clock.instant()));
     }
 }

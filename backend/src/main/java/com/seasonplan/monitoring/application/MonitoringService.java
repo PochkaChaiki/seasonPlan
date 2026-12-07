@@ -67,7 +67,7 @@ public class MonitoringService {
         var reaction = MetricReactionPolicy.evaluate(metric, rule.version(), rule.owner(), rule.responseTime(), clock.instant());
         reactions.react(planId, metric.id(), reaction, actorId);
         metrics.save(metric);
-        audit.append(planId, AuditAction.CLIMATE_METRIC_RECORDED, actorId, metric.id().toString());
+        audit.appendForObject(planId, metric.id().toString(), AuditAction.CLIMATE_METRIC_RECORDED, actorId, metric.id().toString());
         return metric;
     }
 }

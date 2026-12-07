@@ -4,6 +4,7 @@ import com.seasonplan.monitoring.domain.ClimateMetric;
 import com.seasonplan.monitoring.domain.MetricReactionPolicy;
 import com.seasonplan.response.api.MetricReactions;
 import com.seasonplan.response.application.MetricReactionService;
+import com.seasonplan.response.domain.CorrectionAction;
 import com.seasonplan.season.application.SeasonLifecycleService;
 import com.seasonplan.season.domain.SeasonPlanStatus;
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,53 @@ class MetricReactionServiceTest {
         assertThat(f.actions.get(first.correctionId()).incidentId()).isEqualTo(first.incidentId());
         assertThat(f.audit.entriesFor(f.plan.id())).hasSize(3);
     }
+    @Test void foreignCorrectionCannotAuthorizeMetricTransition() {
+        var f = new ExecutionTestFixture(SeasonPlanStatus.ACTIVE);
+        String key = "policy-key-collision";
+        var foreign = CorrectionAction.open(UUID.randomUUID(), UUID.randomUUID(), null, key,
+                "another season's correction", "owner", f.now.plusSeconds(300));
+        f.correctionPort.save(foreign);
+        var incident = new MetricReactions.IncidentSpec(MetricReactions.IncidentType.CLIMATE, MetricReactions.Severity.MEDIUM,
+                "deviation", "observed impact");
+        var action = new MetricReactions.CorrectionSpec(key, "mitigate", "owner", f.now.plusSeconds(300));
+        var alert = new MetricReactions.AlertSpec("METRIC_INCIDENT", Set.of("owner"), "incident");
+        var trigger = new MetricReactions.CorrectionTrigger(f.plan.materialRevision(), "target-v1", "assessment-v1");
+        var reaction = new MetricReactions.Reaction(incident, action, alert, null);
+        assertThatThrownBy(() -> f.metricReactions.react(f.plan.id(), UUID.randomUUID(), reaction, trigger, "balancer"))
+                .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+        assertThat(f.plans.findById(f.plan.id()).orElseThrow().status()).isEqualTo(SeasonPlanStatus.ACTIVE);
+        assertThat(f.audit.entriesFor(f.plan.id())).noneMatch(e -> e.action() == com.seasonplan.audit.api.AuditAction.SEASON_OPERATIONAL_DECISION);
+    }
+
+    @Test void deviationRequiresAnAutomaticCorrectiveAction() {
+        var empty = new MetricReactions.Reaction(null, null, null, null);
+        assertThatThrownBy(() -> new com.seasonplan.monitoring.application.port.MetricAssessmentPolicy.Assessment(
+                BigDecimal.TEN, BigDecimal.ONE, BigDecimal.valueOf(2), true, false, "target-v1", "policy-v1", empty))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("corrective action");
+    }
+
+    @Test void deviationRequiresAnAutomaticAlertAsWellAsCorrection() {
+        var correction = new MetricReactions.CorrectionSpec("key", "mitigate", "owner", java.time.Instant.EPOCH.plusSeconds(30));
+        var reaction = new MetricReactions.Reaction(null, correction, null, null);
+        assertThatThrownBy(() -> new com.seasonplan.monitoring.application.port.MetricAssessmentPolicy.Assessment(
+                BigDecimal.TEN, BigDecimal.ONE, BigDecimal.valueOf(2), true, false, "target-v1", "policy-v1", reaction))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("alert");
+    }
+
+    @Test void existingSamePlanCorrectionMustBelongToTheReactionIncident() {
+        var f = new ExecutionTestFixture(SeasonPlanStatus.ACTIVE);
+        String key = "same-plan-key";
+        f.correctionPort.save(CorrectionAction.open(UUID.randomUUID(), f.plan.id(), UUID.randomUUID(), key,
+                "unrelated incident", "owner", f.now.plusSeconds(300)));
+        var incident = new MetricReactions.IncidentSpec(MetricReactions.IncidentType.CLIMATE, MetricReactions.Severity.MEDIUM,
+                "deviation", "observed impact");
+        var action = new MetricReactions.CorrectionSpec(key, "mitigate", "owner", f.now.plusSeconds(300));
+        var alert = new MetricReactions.AlertSpec("METRIC_INCIDENT", Set.of("owner"), "incident");
+        assertThatThrownBy(() -> f.metricReactions.react(f.plan.id(), UUID.randomUUID(),
+                new MetricReactions.Reaction(incident, action, alert, null), "balancer"))
+                .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+    }
+
     @Test void normalAndWarningSpecificationsRetainCorrectionOnlyBehavior() {
         var f = new ExecutionTestFixture(SeasonPlanStatus.ACTIVE);
         for (String value : List.of("20", "22")) {

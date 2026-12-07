@@ -10,7 +10,8 @@ public record ReservationBinding(UUID reservationId, UUID planId, long materialR
         if (materialRevision < 0) throw new IllegalArgumentException("material revision must not be negative");
     }
     public void requireRequestEvidence(PollenIntent intent) {
-        if (!requestOperationId.equals(intent.id()) || intent.payload().kind() != PollenIntent.Kind.REQUEST
+        if (!requestOperationId.equals(intent.id()) || (intent.payload().kind() != PollenIntent.Kind.REQUEST && !(intent.payload().kind() == PollenIntent.Kind.AMEND
+                        && intent.payload().amendment().mode() == com.seasonplan.pollen.api.PollenResources.AmendmentMode.ATOMIC_PENDING_REPLACEMENT))
                 || !planId.equals(intent.payload().planId()) || materialRevision != intent.payload().materialRevision()
                 || intent.receipt() == null || !reservationId.equals(intent.receipt().id()))
             throw new IllegalStateException("binding must reference matching accepted request evidence");

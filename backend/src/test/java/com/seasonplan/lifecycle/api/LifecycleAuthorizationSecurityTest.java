@@ -29,6 +29,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(LifecycleController.class)
 @Import({SecurityConfiguration.class, SecurityCurrentActorProvider.class})
 class LifecycleAuthorizationSecurityTest {
+    @MockBean com.seasonplan.identity.api.UserReferenceQueries activeAccounts;
+
+    @org.junit.jupiter.api.BeforeEach
+    void stubActiveSessionDirectory() {
+        org.mockito.Mockito.when(activeAccounts.findActiveUser(org.mockito.ArgumentMatchers.any(java.util.UUID.class))).thenAnswer(request ->
+                java.util.Optional.of(new com.seasonplan.identity.api.UserReferenceQueries.UserReference(request.getArgument(0), "Test Account")));
+    }
+
     @Autowired MockMvc mvc;
     @MockBean UserDetailsService userDetailsService;
     @MockBean SeasonPlanning plans;

@@ -141,8 +141,9 @@ public class FakePollenTreeClient implements PollenTreeClient {
     }
 
     private void requireCapacity(int amount, String field) {
+        com.seasonplan.pollen.domain.PollenConsumptionPolicy.requirePositive(amount, field);
         try { com.seasonplan.pollen.domain.PollenCapacityPolicy.requireAvailable(amount, field, capacity().availableGrams()); }
-        catch (com.seasonplan.shared.domain.DomainValidationException denial) { throw new com.seasonplan.pollen.application.port.PollenProviderRejectedException(denial.fieldErrors()); }
+        catch (DomainValidationException denial) { throw com.seasonplan.pollen.application.port.PollenProviderRejectedException.insufficientCapacity(field); }
     }
 
     private boolean decisionAllowed(PollenReservation value, PollenReservationStatus target, Integer amount, String comment, String actor) {

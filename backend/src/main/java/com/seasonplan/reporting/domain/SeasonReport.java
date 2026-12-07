@@ -18,21 +18,58 @@ import java.util.UUID;
 /** Versioned immutable report content; approval seals exactly the captured sources. */
 public record SeasonReport(UUID id, UUID seasonPlanId, int version, String title, Snapshot snapshot,
                            List<String> blockers, Status status, String createdBy, Instant createdAt,
-                           String approvedBy, Instant approvedAt) {
+                           String approvedBy, Instant approvedAt, KpiEvidence kpiEvidence) {
+    public SeasonReport(UUID id, UUID seasonPlanId, int version, String title, Snapshot snapshot,
+                        List<String> blockers, Status status, String createdBy, Instant createdAt, String approvedBy, Instant approvedAt) {
+        this(id, seasonPlanId, version, title, snapshot, blockers, status, createdBy, createdAt, approvedBy, approvedAt, null);
+    }
     public enum Status { DRAFT, APPROVED }
     /** Completion projection of required work; independent of the legacy preparation task adapter. */
-    public record TaskResult(UUID id, String title, boolean completed) {
-        public TaskResult { Objects.requireNonNull(id); Objects.requireNonNull(title); }
+    public record TaskParticipation(UUID assignmentId, String participantId, String role, Instant confirmedAt) { }
+    public record TaskResult(UUID id, String title, boolean completed,
+                             List<TaskParticipation> participants) {
+        public TaskResult(UUID id, String title, boolean completed) { this(id, title, completed, List.of()); }
+        public TaskResult {
+            Objects.requireNonNull(id);
+            Objects.requireNonNull(title);
+            participants = participants == null ? List.of() : List.copyOf(participants);
+        }
+    }
+    public record RoleKpi(String role, String key, BigDecimal value, String unit) {
+        public RoleKpi {
+            if (role == null || role.isBlank() || key == null || key.isBlank() || value == null || unit == null || unit.isBlank())
+                throw new IllegalArgumentException("valid role, KPI key, value and unit required");
+        }
+    }
+    public record KpiEvidence(String policyVersion, Kpis values) {
+        public KpiEvidence {
+            if (policyVersion == null || policyVersion.isBlank() || values == null)
+                throw new IllegalArgumentException("versioned KPI results required");
+        }
     }
     public record Kpis(BigDecimal pollenVariance, BigDecimal consumptionRatio,
                        Map<MagicIncident.Severity, Long> incidentCounts, BigDecimal meanDeviation,
-                       long criticalDeviationCount, BigDecimal ritualSuccessRate) {
-        public Kpis { incidentCounts = Map.copyOf(incidentCounts); }
+                       long criticalDeviationCount, BigDecimal ritualSuccessRate,
+                       List<RoleKpi> roleKpis) {
+        public Kpis(BigDecimal pollenVariance, BigDecimal consumptionRatio, Map<MagicIncident.Severity, Long> incidentCounts,
+                    BigDecimal meanDeviation, long criticalDeviationCount, BigDecimal ritualSuccessRate) {
+            this(pollenVariance, consumptionRatio, incidentCounts, meanDeviation, criticalDeviationCount, ritualSuccessRate, List.of());
+        }
+        public Kpis {
+            incidentCounts = Map.copyOf(incidentCounts);
+            roleKpis = roleKpis == null ? List.of() : List.copyOf(roleKpis);
+            if (roleKpis.stream().map(kpi -> List.of(kpi.role(), kpi.key())).distinct().count() != roleKpis.size())
+                throw new IllegalArgumentException("duplicate KPI for role");
+        }
     }
     public record Snapshot(String seasonType, String catalogVersion, List<String> territories,
                            Map<String, String> phenomena, Map<String, Double> targets, List<TaskResult> tasks,
                            List<ClimateMetric> metrics, List<MagicIncident> incidents,
-                           List<CorrectionAction> actions, List<RitualSession> rituals, PollenUsage pollen) {
+                           List<CorrectionAction> actions, List<RitualSession> rituals, PollenUsage pollen, long materialRevision) {
+        /** Legacy educational snapshots have no material-revision evidence. */
+        public Snapshot(String seasonType,String catalogVersion,List<String> territories,Map<String,String> phenomena,Map<String,Double> targets,List<TaskResult> tasks,List<ClimateMetric> metrics,List<MagicIncident> incidents,List<CorrectionAction> actions,List<RitualSession> rituals,PollenUsage pollen) {
+            this(seasonType,catalogVersion,territories,phenomena,targets,tasks,metrics,incidents,actions,rituals,pollen,-1);
+        }
         public Snapshot {
             Objects.requireNonNull(seasonType);
             if (catalogVersion == null || catalogVersion.isBlank()) throw new IllegalArgumentException("catalog version required");
@@ -78,6 +115,6 @@ public record SeasonReport(UUID id, UUID seasonPlanId, int version, String title
     }
     public SeasonReport approve(String actorId, Instant now) {
         if (status != Status.DRAFT) throw new IllegalArgumentException("approved reports are immutable");
-        return new SeasonReport(id, seasonPlanId, version, title, snapshot, blockers, Status.APPROVED, createdBy, createdAt, actorId, now);
+        return new SeasonReport(id, seasonPlanId, version, title, snapshot, blockers, Status.APPROVED, createdBy, createdAt, actorId, now, kpiEvidence);
     }
 }

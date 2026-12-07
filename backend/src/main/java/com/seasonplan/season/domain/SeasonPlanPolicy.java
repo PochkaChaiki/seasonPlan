@@ -9,9 +9,23 @@ import java.util.*;
 
 /** Planning and review decisions. All facts are supplied by the use case; this policy performs no I/O. */
 public final class SeasonPlanPolicy {
+    public static boolean canReturnForReservationRejection(SeasonPlan plan, long materialRevision) {
+        return materialRevision == plan.materialRevision()
+                && (plan.status() == SeasonPlanStatus.SUBMITTED || plan.status() == SeasonPlanStatus.VERIFIED);
+    }
+
+    public static boolean currentReservationRejection(com.seasonplan.season.api.ReservationRejection.Evidence evidence,
+                                                      java.time.Instant submission, java.time.Instant lastReturn) {
+        return submission != null && evidence.rejectedOperationAt().isAfter(submission)
+                && (lastReturn == null || evidence.requestedAt().isAfter(lastReturn) && submission.isAfter(lastReturn));
+    }
+
     private SeasonPlanPolicy() { }
     public static List<ChecklistItem> initialReadinessChecklist() { return List.of(new ChecklistItem("calendar-reviewed", false), new ChecklistItem("roles-reviewed", false)); }
     public static Set<String> reviewRecipients(SeasonPlan plan) { return Set.of(plan.createdBy()); }
+    public static void requireTemplateSource(SeasonPlanStatus status) {
+        if (status != SeasonPlanStatus.ARCHIVED) reject("status", "only ARCHIVED plans can be copied as templates");
+    }
     public static void requireVerifiable(SeasonPlan plan) { requireReviewStatus(plan, SeasonPlanStatus.SUBMITTED); }
     public static void requireApprovable(SeasonPlan plan) { requireReviewStatus(plan, SeasonPlanStatus.VERIFIED); }
 
@@ -22,19 +36,24 @@ public final class SeasonPlanPolicy {
         if (plan.targetTerritories().isEmpty()) ValidationSupport.add(errors, "targetTerritories", "at least one target territory is required");
         if (plan.naturalPhenomenonParameters().isEmpty()) ValidationSupport.add(errors, "naturalPhenomenonParameters", "natural phenomenon parameters are required");
         if (plan.targetClimateMetrics().isEmpty()) ValidationSupport.add(errors, "targetClimateMetrics", "target climate metrics are required");
-        for (MetricDefinition metric : MetricDefinition.values()) {
+        for (MetricDefinition metric : MetricDefinition.requiredPlanMetrics()) {
             if (!plan.targetClimateMetrics().containsKey(metric.key())) ValidationSupport.add(errors, "targetClimateMetrics", "target is required for " + metric.key());
         }
         for (var entry : plan.targetClimateMetrics().entrySet()) {
             boolean known = Arrays.stream(MetricDefinition.values()).anyMatch(metric -> metric.key().equals(entry.getKey()));
             if (!known || entry.getValue() == null || !Double.isFinite(entry.getValue())) ValidationSupport.add(errors, "targetClimateMetrics", "metric targets must use catalog keys and finite values");
         }
+        if (plan.schedule() != null) {
+            requireInterval(errors, "schedule.seasonPeriod", plan.schedule().seasonPeriod());
+            requireInterval(errors, "schedule.launchWindow", plan.schedule().launchWindow());
+            requireInterval(errors, "schedule.completionWindow", plan.schedule().completionWindow());
+        }
         for (TimeWindow window : plan.timeWindows()) {
-            if (window.start() == null || window.end() == null || !window.start().isBefore(window.end())) {
+            if (!validInterval(window)) {
                 ValidationSupport.add(errors, "timeWindows", "each time window must have start before end"); break;
             }
         }
-        var sorted = plan.timeWindows().stream().filter(window -> window.start() != null && window.end() != null)
+        var sorted = plan.timeWindows().stream().filter(SeasonPlanPolicy::validInterval)
                 .sorted(Comparator.comparing(TimeWindow::start)).toList();
         for (int index = 1; index < sorted.size(); index++) {
             if (sorted.get(index - 1).overlaps(sorted.get(index))) {
@@ -46,27 +65,46 @@ public final class SeasonPlanPolicy {
         return errors;
     }
 
+    public static boolean sameUntypedMaterial(SeasonPlan current, SeasonPlan proposed) {
+        var material = current.materialSnapshot();
+        return new MaterialParameters(material.seasonType(), material.targetTerritories(), material.timeWindows(),
+                material.naturalPhenomenonParameters(), material.targetClimateMetrics()).equals(proposed.materialSnapshot());
+    }
+
+    private static boolean validInterval(TimeWindow window) {
+        return window != null && window.start() != null && window.end() != null && window.start().isBefore(window.end());
+    }
+
+    private static void requireInterval(Map<String, List<String>> errors, String field, TimeWindow value) {
+        if (!validInterval(value)) ValidationSupport.add(errors, field, "Укажите интервал: начало должно быть раньше окончания");
+    }
+
     public static void requireNoWindowConflict(SeasonPlan plan, List<SeasonPlan> otherPlans) {
+        ValidationSupport.throwIfAny(new LinkedHashMap<>(educationalWindowConflicts(plan.windowCandidate(),
+                otherPlans.stream().map(SeasonPlan::windowCandidate).toList())));
+    }
+
+    public static Map<String, List<String>> educationalWindowConflicts(SeasonWindowCandidate plan, List<SeasonWindowCandidate> otherPlans) {
         var applicable = EnumSet.of(SeasonPlanStatus.SUBMITTED, SeasonPlanStatus.VERIFIED, SeasonPlanStatus.APPROVED,
                 SeasonPlanStatus.RITUAL_READY, SeasonPlanStatus.ACTIVE, SeasonPlanStatus.CORRECTION, SeasonPlanStatus.EMERGENCY);
         var errors = new LinkedHashMap<String, List<String>>();
-        for (SeasonPlan other : otherPlans) {
+        for (SeasonWindowCandidate other : otherPlans) {
             if (plan.id().equals(other.id()) || !applicable.contains(other.status())) continue;
-            for (String territory : plan.targetTerritories()) {
+            for (String territory : plan.material().targetTerritories()) {
                 if (territory == null) continue;
                 String normalized = territory.trim().toLowerCase(Locale.ROOT);
-                boolean shared = other.targetTerritories().stream().filter(Objects::nonNull)
+                boolean shared = other.material().targetTerritories().stream().filter(Objects::nonNull)
                         .anyMatch(value -> value.trim().toLowerCase(Locale.ROOT).equals(normalized));
                 if (!shared) continue;
-                for (TimeWindow window : plan.timeWindows()) {
-                    for (TimeWindow otherWindow : other.timeWindows()) {
+                for (TimeWindow window : plan.material().timeWindows()) {
+                    for (TimeWindow otherWindow : other.material().timeWindows()) {
                         if (window.overlaps(otherWindow)) ValidationSupport.add(errors, "targetTerritories", "territory " + normalized
                                 + " conflicts with plan " + other.id() + " window " + otherWindow);
                     }
                 }
             }
         }
-        ValidationSupport.throwIfAny(errors);
+        return errors;
     }
 
     public static void requireCatalogSeason(SeasonPlan plan, ExecutionRuleSnapshot rules, boolean pinned) {
@@ -83,17 +121,10 @@ public final class SeasonPlanPolicy {
         return latest.orElseThrow();
     }
 
-    public record ResourceDecision(boolean returnForRevision, String comment) { }
 
-    public static ResourceDecision reviewResources(UUID planId, long materialRevision, Reservation latest, Optional<Reservation> confirmed) {
-        if (latest.unresolvedOperation()) throw invalidPollen();
-        if (confirmed.isEmpty()) {
-            if (currentResource(latest, materialRevision) && latest.status() == Status.REJECTED && latest.comment() != null && !latest.comment().isBlank())
-                return new ResourceDecision(true, "Pollen reservation rejected: " + latest.comment());
-            throw invalidPollen();
-        }
-        if (confirmed.get().status() != Status.CONFIRMED || !planId.equals(confirmed.get().seasonPlanId()) || !currentResource(confirmed.get(), materialRevision)) throw invalidPollen();
-        return new ResourceDecision(false, null);
+    public static void requireFundingForApproval(UUID planId, long materialRevision, Reservation latest, Optional<Reservation> confirmed) {
+        if (latest.unresolvedOperation() || confirmed.filter(value -> value.status() == Status.CONFIRMED
+                && planId.equals(value.seasonPlanId()) && currentResource(value, materialRevision)).isEmpty()) throw invalidPollen();
     }
 
     private static boolean currentResource(Reservation value, long revision) {

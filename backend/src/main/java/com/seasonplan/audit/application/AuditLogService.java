@@ -28,6 +28,14 @@ public class AuditLogService implements com.seasonplan.audit.api.AuditTrail {
         return auditLogRepository.append(new AuditLogEntry(eventId, seasonPlanId, action, actorId, clock.instant(), comment));
     }
 
+    public AuditLogEntry appendForObject(UUID seasonPlanId, String objectId, AuditAction action, String actorId, String comment) {
+        return appendOnceForObject(UUID.randomUUID(), seasonPlanId, objectId, action, actorId, comment);
+    }
+
+    public AuditLogEntry appendOnceForObject(UUID eventId, UUID seasonPlanId, String objectId, AuditAction action, String actorId, String comment) {
+        return auditLogRepository.append(new AuditLogEntry(eventId, seasonPlanId, action, actorId, clock.instant(), comment, objectId));
+    }
+
     public List<AuditLogEntry> entriesFor(UUID seasonPlanId) {
         return auditLogRepository.entriesFor(seasonPlanId);
     }

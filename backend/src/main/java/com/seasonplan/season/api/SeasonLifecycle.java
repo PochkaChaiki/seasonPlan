@@ -13,9 +13,22 @@ public interface SeasonLifecycle {
     record ReportEvidence(UUID reportId, UUID seasonPlanId, boolean approved, boolean criticalIncidents) {
         public ReportEvidence { Objects.requireNonNull(reportId); Objects.requireNonNull(seasonPlanId); }
     }
+    record MetricCorrectionEvidence(UUID seasonPlanId, UUID metricId, UUID incidentId, UUID correctionId,
+                                    long targetRevision, String ruleVersion, String assessmentPolicyVersion) {
+        public MetricCorrectionEvidence {
+            Objects.requireNonNull(seasonPlanId); Objects.requireNonNull(metricId);
+            Objects.requireNonNull(incidentId); Objects.requireNonNull(correctionId);
+            if (targetRevision < 0 || ruleVersion == null || ruleVersion.isBlank()
+                    || assessmentPolicyVersion == null || assessmentPolicyVersion.isBlank()) {
+                throw new IllegalArgumentException("versioned metric correction evidence is required");
+            }
+        }
+    }
     void activate(UUID planId, RitualEvidence evidence, String actorId);
     void complete(UUID planId, ReportEvidence evidence, String actorId);
     void archive(UUID planId, ReportEvidence evidence, String actorId);
     /** Called only after the response domain has established a critical incident. */
     void enterEmergency(UUID planId, String actorId);
+    /** Called by response after storing the approved assessment's incident and corrective action. */
+    void enterMetricCorrection(UUID planId, MetricCorrectionEvidence evidence, String actorId);
 }

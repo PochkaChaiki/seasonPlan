@@ -43,4 +43,25 @@ public final class InMemoryPollenIntentRepository implements PollenIntentReposit
     @Override public synchronized Optional<UUID> unresolvedOperation(UUID planId) {
         return intents.values().stream().filter(intent -> intent.payload().planId().equals(planId) && intent.unresolved()).map(PollenIntent::id).findFirst();
     }
+    @Override public synchronized Optional<ReservationBinding> latestBinding(UUID planId, long materialRevision) {
+        var candidates = bindings.values().stream().filter(binding -> binding.planId().equals(planId) && binding.materialRevision() == materialRevision)
+                .filter(binding -> intents.get(binding.requestOperationId()).state() == PollenIntent.State.APPLIED)
+                .sorted(Comparator.comparing((ReservationBinding binding) -> intents.get(binding.requestOperationId()).createdAt()).reversed())
+                .limit(2).toList();
+        if (candidates.isEmpty() || (candidates.size() == 2 && intents.get(candidates.get(0).requestOperationId()).createdAt()
+                .equals(intents.get(candidates.get(1).requestOperationId()).createdAt()))) return Optional.empty();
+        return Optional.of(candidates.get(0));
+    }
+    @Override public synchronized boolean hasOtherPossibleFunding(UUID planId, long materialRevision, UUID rejectedReservationId) {
+        return intents.values().stream().filter(intent -> intent.state() == PollenIntent.State.APPLIED
+                        && intent.payload().planId().equals(planId) && intent.payload().materialRevision() == materialRevision
+                        && intent.receipt().status() == PollenReservationStatus.CONFIRMED && !intent.receipt().id().equals(rejectedReservationId))
+                .map(intent -> bindings.get(intent.receipt().id())).filter(Objects::nonNull)
+                .anyMatch(binding -> binding.materialRevision() == materialRevision && !superseded(binding.reservationId()));
+    }
+    @Override public synchronized boolean superseded(UUID reservationId) {
+        return intents.values().stream().anyMatch(intent -> intent.receipt() != null && intent.payload().kind() == PollenIntent.Kind.AMEND
+                && reservationId.equals(intent.payload().reservationId()) && intent.payload().amendment().mode()
+                == com.seasonplan.pollen.api.PollenResources.AmendmentMode.ATOMIC_PENDING_REPLACEMENT);
+    }
 }

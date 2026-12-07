@@ -6,7 +6,7 @@ import jakarta.mail.internet.InternetAddress;
 
 import java.util.Map;
 
-/** Temporary deployment-configured identity-to-email mapping, replaceable by an identity directory. */
+/** Deployment-configured mapping from application user UUIDs to email addresses. */
 public class ConfiguredNotificationRecipientResolver implements NotificationRecipientResolver {
     private final Map<String, String> recipients;
     public ConfiguredNotificationRecipientResolver(Map<String, String> recipients) { this.recipients = Map.copyOf(recipients); }

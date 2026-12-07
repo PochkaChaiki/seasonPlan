@@ -10,5 +10,6 @@ import java.util.Objects;
 public final class CalendarValidationService implements NaturalCalendarValidation {
     private final NaturalCalendarClient client;
     public CalendarValidationService(NaturalCalendarClient client) { this.client = Objects.requireNonNull(client); }
+    @Override public Assessment assess(CalendarRequest request) { return client.assess(request); }
     @Override public List<String> validate(CalendarRequest request) { return List.copyOf(client.validate(request)); }
 }

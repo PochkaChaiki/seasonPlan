@@ -1,6 +1,6 @@
 # SeasonPlan backend
 
-Java 17, Spring Boot 3.2, Maven and PostgreSQL 14. The backend remains one application and one Maven artifact. The target design is [ARCH.md](../ARCH.md). This refactor does not introduce microservices.
+Java 17, Spring Boot 3.2, Maven and PostgreSQL 14. The backend is one application and one Maven artifact. [ARCH.md §14](../ARCH.md#14-inspected-implementation-and-interface-completion) lists the as-built owner ports, routes, policy gates, tables and diagrams for UC-1–UC-5.
 
 ## Capability packages
 
@@ -40,7 +40,7 @@ A capability uses these layers where needed:
     out/fake/                Explicit educational adapters
 ```
 
-Do not create empty packages for unimplemented features. Not every capability currently has a complete public API. **Capability isolation passed review 8 for the inspected boundary:** owner query/command contracts now hide foreign repositories and mutable aggregates. Public facades copy immutable input/output facts. Workflow implementations collect resource/readiness evidence through public ports; season does not import pollen or ritual. Package separation alone is not release acceptance. See the [refactor decision](../docs/decisions/0006-capability-domains-and-use-case-orchestration.md).
+Do not create empty packages for unimplemented features. Owner query/command contracts hide foreign repositories and mutable aggregates. Public facades copy immutable input/output facts. Workflow implementations collect resource/readiness evidence through public ports; season does not import pollen or ritual. Package separation alone is not release acceptance. See the [refactor decision](../docs/decisions/0006-capability-domains-and-use-case-orchestration.md).
 
 ## Domain decisions and application orchestration
 
@@ -64,17 +64,19 @@ The seasonal requirement table was moved unchanged from the old configuration ad
 
 ## Public interfaces and compatibility
 
-- Controllers use `SeasonPlanning`, `PollenOperations`, `WorkPreparation` and public identity contracts.
+- Controllers use public capability contracts. In addition to the existing plan, resource and preparation routes, the application wires assignment participation/execution, ritual, measurement/import, incident/operations, reporting/export, audit and bounded owner reads. See ARCH.md §14 for installed paths.
 - Audit consumers use `audit.api.AuditTrail`, not an audit repository or concrete implementation.
-- Existing REST paths, JSON shapes and frontend API calls remain compatible. The `/api/v1` paths in ARCH.md remain a proposed API outline, not a breaking route migration in this change.
+- Existing REST paths and success JSON shapes remain. The `/api/v1` paths in ARCH.md are a proposed naming outline, not installed paths. The development proxy strips the browser `/api` prefix.
+- Plan PATCH requires the strong quoted `If-Match` returned as `ETag` with the original plan snapshot. Single-plan GET, creation, copy and successful PATCH return it. Missing, malformed and stale tokens return 428, 400 and 412 respectively. Do not substitute a token from a later GET for the copy of the plan being edited. The edit token is independent of the pollen-bound material revision.
 - The Pollen Tree is the resource authority. The application does not write a local stock balance. The educational fake simulates provider state behind the same external port.
 - Reservation request/confirmation/rejection save immutable pollen intent before remote mutation and a receipt before local audit/application. Provider correlation is generated independently of the caller's requestId. Missing requestId uses a stable application key scoped to actor, plan material revision and amount; send an explicit new UUID for a deliberate new identical request.
 - An uncertain reservation operation returns HTTP 503 with `code=POLLEN_OPERATION_PENDING` and `operationId`. A `POLLEN_GUARDIAN` can call `POST /api/pollen-operations/{operationId}/reconcile` with the normal session and CSRF token after restart or client-key loss. This command only performs safe provider reads and local completion; it never repeats a provider POST or changes the original actor/payload. Exact terminal decision GETs can reconcile decisions. Request lookup is optional: the educational fake supports it, but the unverified REST provider contract does not, so such unknown requests remain blocked. No manual success override is provided.
 - Consumption also uses a durable intent and independently committed receipt (migration 018). It resolves the notification outbox before provider access, rejects ambient transactions, and performs spending without a season lock or database transaction. Local audit, warnings and completion commit together. Known receipts survive local failure; retry returns the original event snapshot without another provider mutation. New spending still requires ACTIVE status and a confirmed agreement. Consumption evidence never creates a reservation funding binding.
 - Consumption preserves the provider's existing `(planId, clientEventId)` identity. Exact historical event lookup can prevent a second spend under a pre-journal key; a changed historical amount is rejected. Existing audit identity and provenance are not rewritten. Conflicting historical actor/audit evidence fails closed. The educational fake supports exact event lookup and authoritative pre-dispatch absence; the proposed REST adapter does not. Therefore the owner does not POST consumption through that unverified adapter. No provider lookup route or exactly-once guarantee is assumed. Absence after a dispatch claim never permits redispatch.
-- `PollenOperations.reconcileConsumption(operationId, role, actorId)` recovers using exact event reads or local completion and preserves the original intent actor. It uses the existing consumption permission. Consumption remains a core-only Java capability; no execution HTTP route or browser recovery screen is claimed. Unknown or quarantined consumption blocks new resource mutations, settled report usage and funding evidence. Accepted mismatched/ineligible receipts remain durable and quarantined; no manual success override or unspecified season recovery is provided.
+- `PollenOperations.reconcileConsumption(operationId, role, actorId)` recovers using exact event reads or local completion and preserves the original intent actor. It uses the existing consumption permission. Authenticated consumption and reconciliation HTTP routes are installed; no new browser recovery screen is included. Unknown or quarantined consumption blocks new resource mutations, settled report usage and funding evidence. Accepted mismatched/ineligible receipts remain durable and quarantined; no manual success override or unspecified season recovery is provided.
 - [Independent review 9](../docs/reviews/architecture-review-pass-9.md) closes AR-03/AR-04 for the integrated implementation: zero HIGH and zero CRITICAL findings in the reviewed safety scope. This is not full feature completion or production-readiness approval.
-- Default/production calendar validation fails closed. The permissive calendar fake is allowed only under `dev`/`test`, with `prod` absent. No real calendar adapter is claimed.
+- Default/production calendar validation fails closed without a configured trusted HTTPS client and approved policy. The permissive calendar fake is allowed only under `dev`/`test`, with `prod` absent. The calendar, metric and Tree OpenAPI 3.0.3 proposals are under `src/main/resources/openapi`; local stub tests do not verify any live provider.
+- Manual and imported observations use approved assessment policies. `migration_index/INDEX` is a dimensionless measurement, not a new required legacy target or an educational score. An explicit approved assessment directive with real incident/correction evidence can enter CORRECTION atomically; no score, caller field or provider payload decides the transition by itself.
 - A critical incident enters `EMERGENCY` in the incident/metric transaction, with its audit record. Diagnostics and mitigation remain available. An existing running ritual can record diagnostic events and explicit failure, but cannot activate a season in emergency. Recovery is not inferred from severity reduction or incident closure.
 
 ## Transactions and persistence
@@ -119,25 +121,22 @@ $env:DOCKER_API_VERSION = '1.44'
 mvn.cmd -f .\backend\pom.xml '-Dapi.version=1.44' clean verify
 ```
 
-The agent also verified the backend using the cached `seasonplan-backend:latest` development image with Temurin 17.0.17, Maven, the Docker socket and PostgreSQL 14 test containers. Native FreeBSD deployment and live external APIs were not verified.
+For the development host's cached Temurin 17 image, run from the repository root in PowerShell with the repository, Maven cache and Docker socket binds:
+
+```powershell
+docker ps --filter 'ancestor=seasonplan-backend:latest'
+docker run --rm --mount 'type=bind,source=X:\projects\seasonPlan,target=/workspace' --mount 'type=bind,source=C:\Users\pochk\.m2,target=/root/.m2' --mount 'type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock' -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal -e DOCKER_API_VERSION=1.44 -w /workspace/backend seasonplan-backend:latest mvn -B '-Dapi.version=1.44' clean verify
+```
+
+Do not run Maven in parallel against the same worktree. The PostgreSQL tests use real PostgreSQL 14 containers. Native FreeBSD deployment and live external APIs are not verified.
 
 Architecture tests check capability locations, framework-free cores, public controller contracts, audit isolation, pollen integration access and selected domain-decision placement. Global source guards reject foreign repository access. `CapabilityDependencyTest` parses Java syntax to check the complete capability graph, including API and fully qualified references, and rejects cycles and foreign implementation/policy access. Root application wiring belongs to bootstrap. Explicit immutable values declared by public contracts are allowed; mutable owner aggregates are not. Pure `DomainPoliciesTest` and `PollenReservationInvariantTest` exercise business rules without repositories or Spring. `RuntimeDatabasePrivilegesTest` checks actual PostgreSQL privilege denials, including temporary-table shadowing and owner-role escalation; account persistence also runs through the real Spring runtime datasource with separate Liquibase credentials. Existing API, RBAC, transaction and PostgreSQL tests remain in place.
 
 ## Remaining scope and risks
 
-The [sixth review](../docs/reviews/architecture-review-pass-6.md) ended the initial phase with **BLOCK**. Three HIGH findings remained: AR-01 (capability ownership), AR-03 (revision-bound funding) and AR-04 (durable external operations). AR-08 and the reviewed AR-17 gaps were corrected. The user initially authorized six further review/fix passes (7–12), then limited the latest continuation to **one iteration maximum**. This continuation stopped after its single verification/review checkpoint. Review 9 met the zero-HIGH/CRITICAL gate for the reviewed integrated safety repairs.
+[Review 9](../docs/reviews/architecture-review-pass-9.md) concerned an earlier architecture and resource-safety scope, not independent acceptance of current UC-1–UC-5 delivery.
 
-The [eighth review](../docs/reviews/architecture-review-pass-8.md) closed AR-01 for the reviewed ownership/API/dependency boundary. At that checkpoint, AR-03 and AR-04 remained HIGH and the verdict was BLOCK.
-
-The [ninth review](../docs/reviews/architecture-review-pass-9.md) independently closes AR-03 and AR-04 and retains AR-01/08/17 as closed. Its verdict is **ACCEPT for the reviewed safety scope**, with zero HIGH/CRITICAL findings. Final verification: **562 Java 17 backend tests**, **54 frontend tests**, both builds passed; lint has zero errors and one existing warning. Retained MEDIUM/LOW findings and integration/deployment limits remain; no further iteration was started.
-
-Known remaining work includes:
-
-- Preserve the independently reviewed owner-query/facade/cycle boundary and resource-safety guarantees during later authorized work.
-- Address retained MEDIUM/LOW findings separately; this review does not close their whole inventory.
-- Verify real-provider capabilities before replacing unsupported reconciliation; keep uncertain outcomes blocked without unsafe replay.
-- Verify the restricted runtime identity and controlled credential rollout on the deployed database; existing volumes are not automatically reprovisioned.
-- Preserve immutable parameter history and reject stale browser edits.
-- Complete authoritative reservation reload, task category/completion UI and role-to-user alert delivery.
-
-Reporting persistence/export composition, execution REST/UI routes, live sensors and the escalation scheduler remain incomplete vertical slices. Consumption remains core-only and fails before spending when its separate outbox is unconfigured. Do not claim these features are production-ready merely because their domain/application tests exist.
+- Install approved versioned policies for calendar/catalog, condition evidence, calendar renewal, work, ritual, measurement/response, resource and reporting decisions. Chief Keeper launch sanction is a separate approval-linked command, not a substitute for readiness or launch/completion policy. See ARCH.md §§14.5–14.10. The durable reminder/escalation jobs also need their enable setting and policies. No configuration option fabricates successful evidence.
+- Verify real-provider capabilities and trusted HTTPS configuration. Missing safe Tree lookup/absence, amendment and clearance stay blocked. Dashboard resource amounts are local evidence, not live inventory or funding.
+- Apply the append-only migration sequence through 045 with separate Liquibase and runtime accounts. Verify the existing-volume credential rollout; this document does not authorize deleting a volume.
+- There are no new frontend screens. Native FreeBSD/Helios operation, TLS ingress, privileged audit protection, backup/restore, availability, throughput and release acceptance require separate evidence.

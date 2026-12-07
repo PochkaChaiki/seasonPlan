@@ -37,7 +37,7 @@ class AuditAppendIdempotencyTest {
         var repository = new JdbcAuditLogRepository(jdbc);
         assertThat(repository.append(retry)).isEqualTo(original);
         verify(jdbc).update(contains("on conflict (id) do nothing"), eq(retry.id()), eq(retry.seasonPlanId()),
-                eq(retry.action().name()), eq(retry.actorId()), any(java.sql.Timestamp.class), eq(retry.comment()));
+                eq(retry.action().name()), eq(retry.actorId()), any(java.sql.Timestamp.class), eq(retry.comment()), eq(retry.objectId()));
         assertThatThrownBy(() -> repository.append(changed())).isInstanceOf(IllegalStateException.class);
     }
 

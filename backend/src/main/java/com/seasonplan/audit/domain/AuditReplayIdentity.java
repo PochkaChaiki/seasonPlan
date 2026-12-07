@@ -9,6 +9,7 @@ public final class AuditReplayIdentity {
     public static AuditLogEntry preserveOriginal(AuditLogEntry original, AuditLogEntry replay) {
         if (!Objects.equals(original.id(), replay.id())
                 || !Objects.equals(original.seasonPlanId(), replay.seasonPlanId())
+                || !Objects.equals(original.objectId(), replay.objectId())
                 || original.action() != replay.action()
                 || !Objects.equals(original.actorId(), replay.actorId())
                 || !Objects.equals(original.comment(), replay.comment())) {

@@ -1,9 +1,14 @@
 package com.seasonplan.season.domain;
 import com.seasonplan.shared.domain.TimeWindow;
+import com.seasonplan.shared.domain.SeasonSchedule;
 import java.util.*;
 /** Canonical material identity: order is not persisted, but exact values are significant. */
 public record MaterialParameters(String seasonType, List<String> targetTerritories, List<TimeWindow> timeWindows,
-                                 Map<String, String> naturalPhenomenonParameters, Map<String, Double> targetClimateMetrics) {
+                                 Map<String, String> naturalPhenomenonParameters, Map<String, Double> targetClimateMetrics, SeasonSchedule schedule) {
+    public MaterialParameters(String seasonType, List<String> targetTerritories, List<TimeWindow> timeWindows,
+                          Map<String, String> naturalPhenomenonParameters, Map<String, Double> targetClimateMetrics) {
+        this(seasonType, targetTerritories, timeWindows, naturalPhenomenonParameters, targetClimateMetrics, null);
+    }
     public MaterialParameters {
         var territories = new ArrayList<>(targetTerritories);
         territories.sort(Comparator.nullsFirst(Comparator.naturalOrder()));

@@ -1,5 +1,11 @@
 # SeasonPlan diagrams
 
+## Local CE bridge and Helios deployment
+
+See [Helios deployment and local CLI](VP-BRIDGE.md) for the combined native project, its reopened previews, and commands for authoring diagrams from XML. The project carries forward the current 23 diagrams and adds a Helios Deployment View. The source projections, previews, migration counts and verification files described below refer to the earlier generated baseline, not to the refactored application or the combined project.
+
+## Original project
+
 Open **[SeasonPlan.vpp](SeasonPlan.vpp)** in **Visual Paradigm Community Edition 18.1**. This is one native, editable project, not imported pictures. The authoring plugin is not needed to view or edit it.
 
 Start with **01-L-packages**. `U`, `L`, and `I` mean Use Case, Logical, and Implementation views.

@@ -22,6 +22,13 @@ class SeasonReportServiceTest {
     private ExecutionTestFixture f;
     @BeforeEach void setUp() { f = new ExecutionTestFixture(SeasonPlanStatus.ACTIVE); f.successfulSources(); }
 
+    @Test void correctionCanCompleteInitially() {
+        f.setStatus(SeasonPlanStatus.CORRECTION);
+        var draft = f.completion.generate(f.plan.id(), "Correction", ActorRole.FAIRY_PLANNER, "planner");
+        f.completion.approveAndComplete(f.plan.id(), draft.id(), ActorRole.CHIEF_GUARDIAN, "guardian");
+        assertThat(f.plans.findById(f.plan.id()).orElseThrow().status()).isEqualTo(SeasonPlanStatus.COMPLETED);
+    }
+
     @Test void guardianConfirmsImmutableReportBeforeCompletionAndArchival() {
         SeasonReport draft = f.completion.generate(f.plan.id(), "Итоги", ActorRole.FAIRY_PLANNER, "planner");
         assertThat(draft.blockers()).isEmpty();

@@ -1,6 +1,7 @@
 package com.seasonplan.season.domain;
 
 import com.seasonplan.reference.domain.ExecutionRuleSnapshot;
+import com.seasonplan.season.api.SeasonLifecycle.MetricCorrectionEvidence;
 import com.seasonplan.season.api.SeasonLifecycle.ReportEvidence;
 
 import com.seasonplan.season.api.SeasonLifecycle.RitualEvidence;
@@ -18,8 +19,10 @@ import java.util.UUID;
 
 public class SeasonPlan {
     private UUID id;
+    private UUID editVersion;
     private MaterialRevisionStamp materialRevisionStamp;
     private String seasonType;
+    private com.seasonplan.shared.domain.SeasonSchedule schedule;
     private List<String> targetTerritories = new ArrayList<>();
     private List<TimeWindow> timeWindows = new ArrayList<>();
     private Map<String, String> naturalPhenomenonParameters = new HashMap<>();
@@ -108,9 +111,16 @@ public class SeasonPlan {
         return plan;
     }
 
+    public UUID editVersion() { return editVersion; }
+    public void restoreEditVersion(UUID version) { editVersion = java.util.Objects.requireNonNull(version); }
+
+    public com.seasonplan.shared.domain.SeasonSchedule schedule() { return schedule; }
+    public void setSchedule(com.seasonplan.shared.domain.SeasonSchedule schedule) { this.schedule = schedule; }
+
     public long materialRevision() { return materialRevisionStamp.number(); }
     public MaterialRevisionStamp materialRevisionStamp() { return materialRevisionStamp; }
-    public MaterialParameters materialSnapshot() { return new MaterialParameters(seasonType, targetTerritories, timeWindows, naturalPhenomenonParameters, targetClimateMetrics); }
+    public MaterialParameters materialSnapshot() { return new MaterialParameters(seasonType, targetTerritories, timeWindows, naturalPhenomenonParameters, targetClimateMetrics, schedule); }
+    public SeasonWindowCandidate windowCandidate() { return new SeasonWindowCandidate(id, status, materialSnapshot()); }
     public MaterialRevision currentMaterialRevision() { return new MaterialRevision(id, materialRevisionStamp, materialSnapshot(), executionRules); }
 
     public ExecutionRuleSnapshot executionRules() { return executionRules; }
@@ -229,6 +239,7 @@ public class SeasonPlan {
         if (!materialSnapshot().equals(draft.materialSnapshot()))
             this.materialRevisionStamp = new MaterialRevisionStamp(Math.addExact(materialRevision(), 1), actorId, now, MaterialRevisionStamp.Reason.EDIT);
         this.seasonType = draft.seasonType;
+        this.schedule = draft.schedule;
         setTargetTerritories(draft.targetTerritories);
         setTimeWindows(draft.timeWindows);
         setNaturalPhenomenonParameters(draft.naturalPhenomenonParameters);
@@ -325,8 +336,49 @@ public class SeasonPlan {
         return true;
     }
 
+    public void enterCorrection(String actorId, Instant now) {
+        requireStatus(SeasonPlanStatus.ACTIVE, "only ACTIVE seasons can enter correction");
+        status = SeasonPlanStatus.CORRECTION;
+        touch(actorId, now);
+    }
+
+    public boolean enterMetricCorrection(MetricCorrectionEvidence evidence, String actorId, Instant now) {
+        if (!id.equals(evidence.seasonPlanId()) || materialRevision() != evidence.targetRevision()) {
+            throw new DomainValidationException(Map.of("metric", List.of("assessment must match the current season revision")));
+        }
+        if (status == SeasonPlanStatus.CORRECTION || status == SeasonPlanStatus.EMERGENCY) return false;
+        enterCorrection(actorId, now);
+        return true;
+    }
+
+    public void resumeAfterCorrection(String actorId, Instant now) {
+        requireStatus(SeasonPlanStatus.CORRECTION, "only CORRECTION seasons can resume");
+        status = SeasonPlanStatus.ACTIVE;
+        touch(actorId, now);
+    }
+
+    public void recoverActive(String actorId, Instant now) {
+        requireStatus(SeasonPlanStatus.EMERGENCY, "recovery requires EMERGENCY");
+        status = SeasonPlanStatus.ACTIVE;
+        touch(actorId, now);
+    }
+
+    public void recoverCorrection(String actorId, Instant now) {
+        requireStatus(SeasonPlanStatus.EMERGENCY, "recovery requires EMERGENCY");
+        status = SeasonPlanStatus.CORRECTION;
+        touch(actorId, now);
+    }
+
+    public void cancel(String actorId, Instant now) {
+        OperationalSeasonRules.requireState(com.seasonplan.season.api.OperationalSeasonControl.Kind.CANCEL, status);
+        status = SeasonPlanStatus.CANCELLED;
+        touch(actorId, now);
+    }
+
     public void complete(ReportEvidence report, String actorId, Instant now) {
-        requireStatus(SeasonPlanStatus.ACTIVE, "only ACTIVE plans can be completed");
+        if (status != SeasonPlanStatus.ACTIVE && status != SeasonPlanStatus.CORRECTION) {
+            throw new DomainValidationException(Map.of("status", List.of("only ACTIVE or CORRECTION plans can be completed")));
+        }
         requireApprovedReport(report);
         this.status = SeasonPlanStatus.COMPLETED;
         touch(actorId, now);

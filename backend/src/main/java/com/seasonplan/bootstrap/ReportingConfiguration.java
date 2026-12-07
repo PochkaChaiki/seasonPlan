@@ -1,0 +1,26 @@
+package com.seasonplan.bootstrap;
+import com.seasonplan.reporting.application.SeasonReportService;
+import com.seasonplan.reporting.application.SeasonReportingService;
+import com.seasonplan.reporting.application.UnavailableReportPolicies;
+import com.seasonplan.reporting.application.port.*;
+import com.seasonplan.reporting.api.SeasonReporting;
+import com.seasonplan.reporting.api.RequiredTaskResults;
+import com.seasonplan.reporting.api.CatalogVersionProvider;
+import com.seasonplan.season.api.*;
+import com.seasonplan.audit.api.AuditTrail;
+import org.springframework.context.annotation.*;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+@Configuration
+public class ReportingConfiguration {
+ @Bean com.seasonplan.reporting.adapter.out.serialization.SeasonReportJson seasonReportJson() { return new com.seasonplan.reporting.adapter.out.serialization.SeasonReportJson(); }
+ @Bean @ConditionalOnMissingBean(KpiPolicy.class) KpiPolicy reportKpiPolicy() { return new KpiPolicy() { public String version() { return new UnavailableReportPolicies().version(); } public com.seasonplan.reporting.domain.SeasonReport.Kpis calculate(com.seasonplan.reporting.domain.SeasonReport.Snapshot snapshot) { throw new com.seasonplan.reporting.api.ReportPolicyUnavailableException(); } }; }
+ @Bean @ConditionalOnMissingBean(ComparisonPolicy.class) ComparisonPolicy reportComparisonPolicy() { return new ComparisonPolicy() { public String version() { return new UnavailableReportPolicies().version(); } public java.util.List<com.seasonplan.reporting.domain.SeasonReport> select(com.seasonplan.reporting.domain.SeasonReport current,java.util.List<com.seasonplan.reporting.domain.SeasonReport> candidates) { throw new com.seasonplan.reporting.api.ReportPolicyUnavailableException(); } }; }
+ @Bean @ConditionalOnMissingBean(ReportSequencingPolicy.class) ReportSequencingPolicy reportSequencingPolicy() { return new ReportSequencingPolicy() { public String version() { return new UnavailableReportPolicies().version(); } public void requireApproval(SeasonFacts plan,com.seasonplan.reporting.domain.SeasonReport report,com.seasonplan.identity.api.CurrentActor actor) { throw new com.seasonplan.reporting.api.ReportPolicyUnavailableException(); } }; }
+ @Bean SeasonReportExporter reportExporter() { return new com.seasonplan.reporting.adapter.out.export.SnapshotReportExporter(); }
+ @Bean com.seasonplan.workflows.application.ReportSourceAdapters reportSources(com.seasonplan.work.api.WorkTaskQueries work, com.seasonplan.work.api.WorkQueries assignments, SeasonQueries seasons) { return new com.seasonplan.workflows.application.ReportSourceAdapters(work, assignments, seasons); }
+ @Bean SeasonReportService reportOwner(SeasonQueries seasons,SeasonLifecycle lifecycle,RequiredTaskResults tasks,com.seasonplan.ritual.api.RitualQueries rituals,com.seasonplan.monitoring.api.MetricQueries metrics,com.seasonplan.response.api.ResponseQueries response,com.seasonplan.pollen.api.PollenOperations pollen,SeasonReportRepository reports,CatalogVersionProvider catalog,SeasonReportExporter exporter,CommandTransaction tx,AuditTrail audit,java.time.Clock clock) {
+  return new SeasonReportService(seasons,lifecycle,tasks,rituals,metrics,response,pollen,reports,catalog,exporter,tx,audit,clock);
+ }
+ @Bean com.seasonplan.reporting.api.ApprovedReportEvidence approvedReportEvidence(SeasonReportRepository reports) { return reports::latestApproved; }
+ @Bean SeasonReporting seasonReporting(SeasonReportService owner,SeasonReportRepository reports,SeasonQueries seasons,CommandTransaction tx,AuditTrail audit,java.time.Clock clock,KpiPolicy kpi,ComparisonPolicy comparison,ReportSequencingPolicy sequencing,SeasonReportExporter exporter) { return new SeasonReportingService(owner,reports,seasons,tx,audit,clock,kpi,comparison,sequencing,exporter); }
+}

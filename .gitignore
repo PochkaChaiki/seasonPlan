@@ -21,6 +21,11 @@ coverage/
 .env
 .env.local
 
+# Local test evidence and generated credentials
+/artifacts/testing/
+/frontend/vitest.xml
+
+
 # Logs
 *.log
 
@@ -28,4 +33,6 @@ application*.yml
 layout/
 
 /*.md
+!/AGENTS.md
 !/ARCH.md
+!.agents/

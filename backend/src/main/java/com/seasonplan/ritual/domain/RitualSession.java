@@ -18,11 +18,15 @@ public record RitualSession(UUID id, UUID seasonPlanId, int attempt, String star
             confirmedAt = ExecutionTime.canonical(confirmedAt);
         }
     }
-    public record Event(Instant occurredAt, String type, String payload) {
-        public Event { Objects.requireNonNull(occurredAt); requireText(type); Objects.requireNonNull(payload); }
+    public record Event(Instant occurredAt, String type, String payload, String actorId) {
+        /** Historical events have no invented actor evidence. */
+        public Event(Instant occurredAt, String type, String payload) { this(occurredAt, type, payload, null); }
+        public Event { Objects.requireNonNull(occurredAt); requireText(type); Objects.requireNonNull(payload); occurredAt = ExecutionTime.canonical(occurredAt); if (actorId != null) requireText(actorId); }
     }
     public RitualSession {
         Objects.requireNonNull(id); Objects.requireNonNull(seasonPlanId); Objects.requireNonNull(startedAt); requireText(starter);
+        startedAt = ExecutionTime.canonical(startedAt);
+        if (completedAt != null) completedAt = ExecutionTime.canonical(completedAt);
         if (attempt < 1) throw new IllegalArgumentException("attempt must be positive");
         participants = List.copyOf(participants); events = List.copyOf(events);
         if (participants.isEmpty()) throw new IllegalArgumentException("participants are required");

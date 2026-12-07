@@ -1,6 +1,8 @@
 package com.seasonplan.notification.api;
 
-/** A replaceable delivery boundary. Consumers must deduplicate by event id, recipient and channel. */
+import java.util.UUID;
+
+/** Attempts one channel for a resolved user. The in-app sink is idempotent; SMTP can be repeated after an ambiguous result. */
 public interface NotificationDeliveryGateway {
-    void deliver(NotificationOutbox.Event event, String recipient, NotificationOutbox.Channel channel);
+    void deliver(NotificationOutbox.Event event, UUID recipient, NotificationOutbox.Channel channel);
 }

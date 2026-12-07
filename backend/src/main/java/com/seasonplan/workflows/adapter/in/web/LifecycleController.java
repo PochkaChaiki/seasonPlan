@@ -16,6 +16,10 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.security.access.prepost.PreAuthorize;
 
@@ -44,18 +48,21 @@ public class LifecycleController {
     }
 
     @PostMapping("/season-plans")
-    public SeasonPlanResponse createPlan(@RequestBody SeasonPlanRequest request) {
+    public ResponseEntity<SeasonPlanResponse> createPlan(@RequestBody SeasonPlanRequest request) {
         CurrentActor actor = actor();
-        return toResponse(seasonPlanService.createDraft(request.toDraft(), LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.CREATE_DRAFT), actor.userId().toString()));
+        return editSnapshot(seasonPlanService.createDraft(request.toDraft(), LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.CREATE_DRAFT), actor.userId().toString()));
     }
 
     @PatchMapping("/season-plans/{id}")
-    public SeasonPlanResponse updatePlan(
+    public ResponseEntity<SeasonPlanResponse> updatePlan(
             @PathVariable UUID id,
+            @RequestHeader HttpHeaders headers,
             @RequestBody SeasonPlanRequest request
     ) {
         CurrentActor actor = actor();
-        return toResponse(seasonPlanService.updateDraft(id, request.toDraft(), LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.UPDATE_DRAFT), actor.userId().toString()));
+        var role = LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.UPDATE_DRAFT);
+        return editSnapshot(seasonPlanService.updateDraft(id, PlanEditPrecondition.parse(headers.get(HttpHeaders.IF_MATCH)),
+                request.toDraft(), role, actor.userId().toString()));
     }
 
     @GetMapping("/season-plans")
@@ -94,8 +101,25 @@ public class LifecycleController {
     }
 
     @GetMapping("/season-plans/{id}")
-    public SeasonPlanResponse getPlan(@PathVariable UUID id) {
-        return toResponse(seasonPlanService.get(id));
+    public ResponseEntity<SeasonPlanResponse> getPlan(@PathVariable UUID id) {
+        return editSnapshot(seasonPlanService.get(id));
+    }
+
+    @GetMapping("/season-plans/{id}/material-history")
+    public List<com.seasonplan.season.domain.MaterialRevision> materialHistory(@PathVariable UUID id) {
+        return seasonPlanService.materialHistory(id, actor());
+    }
+
+    @PostMapping("/season-plans/template-search")
+    public com.seasonplan.season.api.SeasonTemplates.Suggestions suggestTemplates(@RequestBody SeasonPlanRequest request) {
+        CurrentActor actor = actor();
+        return seasonPlanService.suggestTemplates(request.toDraft(), LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.CREATE_DRAFT), actor.userId().toString());
+    }
+
+    @PostMapping("/season-plans/{id}/copy-draft")
+    public ResponseEntity<SeasonPlanResponse> copyDraft(@PathVariable UUID id) {
+        CurrentActor actor = actor();
+        return editSnapshot(seasonPlanService.copyDraft(id, LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.CREATE_DRAFT), actor.userId().toString()));
     }
 
     @GetMapping("/season-plans/{id}/review-history")
@@ -194,6 +218,10 @@ public class LifecycleController {
     public SeasonPlanResponse markRitualReady(@PathVariable UUID id) {
         CurrentActor actor = actor();
         return toResponse(seasonPlanService.markRitualReady(id, LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.MARK_RITUAL_READY), actor.userId().toString()));
+    }
+
+    private ResponseEntity<SeasonPlanResponse> editSnapshot(SeasonFacts plan) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).eTag(plan.editVersion().toString()).body(toResponse(plan));
     }
 
     private SeasonPlanResponse toResponse(SeasonFacts plan) {

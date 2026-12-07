@@ -17,5 +17,10 @@ public interface PollenIntentRepository {
     Optional<ReservationBinding> binding(UUID reservationId);
     void bind(ReservationBinding binding);
     Optional<UUID> unresolvedOperation(UUID planId);
+    boolean superseded(UUID reservationId);
+    /** Returns empty when concurrent-looking evidence does not prove a single latest binding. */
+    Optional<ReservationBinding> latestBinding(UUID planId, long materialRevision);
+    /** A veto of automatic return only; never a source of funding authority. */
+    boolean hasOtherPossibleFunding(UUID planId, long materialRevision, UUID rejectedReservationId);
     default boolean hasUnresolved(UUID planId) { return unresolvedOperation(planId).isPresent(); }
 }

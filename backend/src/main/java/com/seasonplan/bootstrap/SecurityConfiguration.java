@@ -2,6 +2,9 @@ package com.seasonplan.bootstrap;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seasonplan.identity.adapter.out.spring.JsonAuthenticationHandlers;
+import com.seasonplan.identity.adapter.out.spring.ActiveSessionFilter;
+import com.seasonplan.identity.api.UserReferenceQueries;
+import org.springframework.security.web.access.ExceptionTranslationFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -25,7 +28,7 @@ public class SecurityConfiguration {
     }
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper, UserReferenceQueries users) throws Exception {
         CookieCsrfTokenRepository csrf = CookieCsrfTokenRepository.withHttpOnlyFalse();
         csrf.setCookiePath("/");
         csrf.setCookieCustomizer(cookie -> cookie.sameSite("Lax"));
@@ -33,6 +36,7 @@ public class SecurityConfiguration {
                 .csrf(configurer -> configurer.csrfTokenRepository(csrf))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
                         .sessionFixation(fixation -> fixation.changeSessionId()))
+                .addFilterAfter(new ActiveSessionFilter(users), ExceptionTranslationFilter.class)
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(HttpMethod.GET, "/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/login").permitAll()

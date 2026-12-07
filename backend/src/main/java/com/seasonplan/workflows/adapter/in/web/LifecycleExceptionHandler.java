@@ -12,6 +12,60 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class LifecycleExceptionHandler {
+    @ExceptionHandler(com.seasonplan.season.api.OperationalPolicyUnavailableException.class)
+    ResponseEntity<Map<String,Object>> unavailableOperationalPolicy(com.seasonplan.season.api.OperationalPolicyUnavailableException error) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("code", "OPERATIONAL_POLICY_UNAVAILABLE", "policy", error.policy()));
+    }
+
+    @ExceptionHandler(com.seasonplan.pollen.api.PollenPolicyUnavailableException.class)
+    ResponseEntity<Map<String,Object>> unavailablePollenPolicy(com.seasonplan.pollen.api.PollenPolicyUnavailableException error) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("code", "POLLEN_POLICY_UNAVAILABLE", "policy", error.policy()));
+    }
+
+    @ExceptionHandler(com.seasonplan.season.api.PlanningPolicyUnavailableException.class)
+    ResponseEntity<Map<String, Object>> unavailablePlanningPolicy(com.seasonplan.season.api.PlanningPolicyUnavailableException error) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("code", "PLANNING_POLICY_UNAVAILABLE", "policy", error.policy(), "message", error.getMessage()));
+    }
+
+    @ExceptionHandler(PlanEditPrecondition.class)
+    ResponseEntity<Map<String, Object>> invalidPlanEditPrecondition(PlanEditPrecondition error) {
+        return ResponseEntity.status(error.status).body(Map.of("code", error.code, "message", error.getMessage()));
+    }
+
+    @ExceptionHandler(com.seasonplan.season.api.StalePlanEditException.class)
+    ResponseEntity<Map<String, Object>> stalePlanEdit(com.seasonplan.season.api.StalePlanEditException error) {
+        return ResponseEntity.status(HttpStatus.PRECONDITION_FAILED).body(Map.of("code", "PLAN_EDIT_TOKEN_STALE", "message", error.getMessage()));
+    }
+
+    @ExceptionHandler(com.seasonplan.reporting.api.ReportPolicyUnavailableException.class)
+    ResponseEntity<Map<String,Object>> reportPolicyUnavailable(com.seasonplan.reporting.api.ReportPolicyUnavailableException error) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("code","REPORT_POLICY_UNAVAILABLE","message","Approved report policy required"));
+    }
+
+    @ExceptionHandler(com.seasonplan.monitoring.api.MetricPolicyUnavailableException.class)
+    ResponseEntity<Map<String, Object>> metricPolicyUnavailable(com.seasonplan.monitoring.api.MetricPolicyUnavailableException error) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "Metric policy unavailable", "code", "METRIC_POLICY_UNAVAILABLE", "policy", "metric-assessment-v1"));
+    }
+    @ExceptionHandler(com.seasonplan.response.api.ResponsePolicyUnavailableException.class)
+    ResponseEntity<Map<String, Object>> responsePolicyUnavailable(com.seasonplan.response.api.ResponsePolicyUnavailableException error) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "Response policy unavailable", "code", "RESPONSE_POLICY_UNAVAILABLE", "policy", "manual-response-v1"));
+    }
+
+    @ExceptionHandler(com.seasonplan.ritual.api.RitualPolicyUnavailableException.class)
+    ResponseEntity<Map<String, Object>> ritualPolicyUnavailable(com.seasonplan.ritual.api.RitualPolicyUnavailableException error) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "Ritual authority policy unavailable", "code", "RITUAL_POLICY_UNAVAILABLE", "policy", "ritual-launch-authority-v1"));
+    }
+
+    @ExceptionHandler(com.seasonplan.work.api.WorkPolicyUnavailableException.class)
+    ResponseEntity<Map<String, Object>> workPolicyUnavailable(com.seasonplan.work.api.WorkPolicyUnavailableException error) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message", "Work policy unavailable", "code", "WORK_POLICY_UNAVAILABLE", "policy", error.policy()));
+    }
+
+    @ExceptionHandler(com.seasonplan.reference.api.ReferenceUnavailableException.class)
+    ResponseEntity<Map<String,Object>> referenceUnavailable(com.seasonplan.reference.api.ReferenceUnavailableException error) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("message","Reference evidence unavailable","code","REFERENCE_UNAVAILABLE","capability",error.capability()));
+    }
+
     @ExceptionHandler(DomainValidationException.class)
     ResponseEntity<Map<String, Object>> validation(DomainValidationException error) {
         return ResponseEntity.badRequest().body(Map.of(

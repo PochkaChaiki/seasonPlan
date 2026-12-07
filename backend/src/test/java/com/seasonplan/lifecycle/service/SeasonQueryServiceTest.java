@@ -51,7 +51,7 @@ class SeasonQueryServiceTest {
         var checklist = new ArrayList<>(List.of(new SeasonFacts.ChecklistFact("manual", false)));
         var conditions = new ArrayList<>(List.of(new ApprovalCondition("condition", "text", "evidence", com.seasonplan.identity.api.ActorRole.CHIEF_GUARDIAN)));
         var facts = new SeasonFacts(UUID.randomUUID(), "SPRING", territories, windows, parameters, targets, SeasonPlanStatus.DRAFT,
-                null, checklist, "creator", "creator", Instant.EPOCH, Instant.EPOCH, conditions, null, 0L);
+                null, checklist, "creator", "creator", Instant.EPOCH, Instant.EPOCH, conditions, null, 0L, UUID.randomUUID(), null);
         territories.clear(); windows.add(new com.seasonplan.shared.domain.TimeWindow(null, null)); parameters.clear(); targets.clear(); checklist.clear(); conditions.clear();
         assertThat(facts.targetTerritories()).containsExactly("north", null);
         assertThat(facts.timeWindows()).isEmpty();

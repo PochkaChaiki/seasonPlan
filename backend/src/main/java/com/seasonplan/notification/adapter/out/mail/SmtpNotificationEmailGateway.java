@@ -9,7 +9,7 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 
 import java.util.function.Supplier;
 
-/** SMTP transport; downstream consumers must deduplicate the stable event-id header. */
+/** SMTP transport; the stable event-id header is correlation data, not an exactly-once guarantee. */
 public class SmtpNotificationEmailGateway {
     private final Supplier<JavaMailSender> sender;
     private final NotificationRecipientResolver recipients;

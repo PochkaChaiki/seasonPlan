@@ -26,7 +26,7 @@ public final class JdbcPollenIntentRepository implements PollenIntentRepository 
             try {
                 var captured = mapper.readValue(rs.getString("intent"), ConsumptionIntent.class);
                 return new ConsumptionIntent(captured.id(), captured.planId(), captured.materialRevision(), captured.clientKey(), captured.amount(), captured.actorId(), captured.expectedReservationId(),
-                        ConsumptionIntent.State.valueOf(rs.getString("state")), rs.getString("receipt") == null ? null : mapper.readValue(rs.getString("receipt"), ConsumptionIntent.Receipt.class), captured.createdAt());
+                        ConsumptionIntent.State.valueOf(rs.getString("state")), rs.getString("receipt") == null ? null : mapper.readValue(rs.getString("receipt"), ConsumptionIntent.Receipt.class), captured.createdAt(), captured.warningPolicyVersion());
             } catch (JsonProcessingException error) { throw new IllegalStateException("Invalid consumption evidence", error); }
         }, id).stream().findFirst();
     }
@@ -64,6 +64,36 @@ public final class JdbcPollenIntentRepository implements PollenIntentRepository 
     @Override public Optional<UUID> unresolvedOperation(UUID planId) {
         return jdbc.query("select id from pollen_operations where season_plan_id = ? and state in ('DISPATCHED','UNKNOWN','RECEIVED') order by created_at, id limit 1",
                 (rs, row) -> rs.getObject("id", UUID.class), planId).stream().findFirst();
+    }
+    @Override public boolean superseded(UUID reservationId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                select exists(select 1 from pollen_operations where payload->>'kind' = 'AMEND'
+                    and payload#>>'{amendment,mode}' = 'ATOMIC_PENDING_REPLACEMENT'
+                    and payload->>'reservationId' = ? and receipt is not null)
+                """, Boolean.class, reservationId.toString()));
+    }
+    @Override public Optional<ReservationBinding> latestBinding(UUID planId, long materialRevision) {
+        var mostRecent = jdbc.query("""
+                select b.reservation_id, b.request_operation_id
+                  from pollen_reservation_bindings b join pollen_operations o on o.id = b.request_operation_id
+                 where b.season_plan_id = ? and b.material_revision = ? and o.state = 'APPLIED'
+                 order by o.created_at desc fetch first 1 row with ties
+                """, (rs, row) -> new ReservationBinding(rs.getObject(1, UUID.class), planId, materialRevision,
+                rs.getObject(2, UUID.class)), planId, materialRevision);
+        return mostRecent.size() == 1 ? Optional.of(mostRecent.get(0)) : Optional.empty();
+    }
+    @Override public boolean hasOtherPossibleFunding(UUID planId, long materialRevision, UUID rejectedReservationId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                select exists(select 1 from pollen_reservation_bindings b
+                  join pollen_operations o on o.season_plan_id = b.season_plan_id and o.material_revision = b.material_revision
+                    and o.receipt->>'id' = b.reservation_id::text
+                 where b.season_plan_id = ? and b.material_revision = ? and b.reservation_id <> ?
+                   and o.state = 'APPLIED' and o.receipt->>'status' = 'CONFIRMED'
+                   and not exists(select 1 from pollen_operations replacement
+                     where replacement.payload->>'kind' = 'AMEND'
+                       and replacement.payload#>>'{amendment,mode}' = 'ATOMIC_PENDING_REPLACEMENT'
+                       and replacement.payload->>'reservationId' = b.reservation_id::text and replacement.receipt is not null))
+                """, Boolean.class, planId, materialRevision, rejectedReservationId));
     }
     private PollenIntent read(ResultSet rs, int row) throws SQLException {
         try {

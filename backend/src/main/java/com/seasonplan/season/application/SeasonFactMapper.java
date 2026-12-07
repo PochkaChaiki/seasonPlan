@@ -11,12 +11,13 @@ final class SeasonFactMapper {
         draft.setSeasonType(input.seasonType()); draft.setTargetTerritories(input.targetTerritories());
         draft.setTimeWindows(input.timeWindows()); draft.setNaturalPhenomenonParameters(input.naturalPhenomenonParameters());
         draft.setTargetClimateMetrics(input.targetClimateMetrics());
+        draft.setSchedule(input.schedule());
         return draft;
     }
     static SeasonFacts facts(SeasonPlan plan) {
         return new SeasonFacts(plan.id(), plan.seasonType(), plan.targetTerritories(), plan.timeWindows(),
                 plan.naturalPhenomenonParameters(), plan.targetClimateMetrics(), plan.status(), plan.approvalComment(),
                 plan.readinessChecklist().stream().map(item -> new SeasonFacts.ChecklistFact(item.key(), item.complete())).toList(),
-                plan.createdBy(), plan.updatedBy(), plan.createdAt(), plan.updatedAt(), plan.approvalConditions(), plan.executionRules(), plan.materialRevision());
+                plan.createdBy(), plan.updatedBy(), plan.createdAt(), plan.updatedAt(), plan.approvalConditions(), plan.executionRules(), plan.materialRevision(), plan.editVersion(), plan.schedule());
     }
 }

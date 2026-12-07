@@ -1,0 +1,208 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "calendar PROPOSED provider contract",
+    "version": "1-proposed",
+    "description": "PROPOSED; real provider support is unverified. Trusted HTTPS origin only; TLS1.2+, no redirects, whole response timeout and bounded body. Snapshot identifies rules applied to this exact request; validity is [validFrom,validUntil)."
+  },
+  "security": [
+    {
+      "apiKey": []
+    }
+  ],
+  "paths": {
+    "/api/v1/calendar/validations": {
+      "post": {
+        "description": "Response request must equal the complete submitted scope. Approved local versioned freshness/trust policy is also required. Findings are validation errors; an empty list alone is not sufficient provenance.",
+        "responses": {
+          "200": {
+            "description": "Validated response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarEvidence"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication denied; unavailable, no successful evidence"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Unknown; never authoritative absence or permission to retry a mutation"
+          },
+          "503": {
+            "description": "Unavailable; do not claim success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidationInput"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    },
+    "schemas": {
+      "NamedInterval": {
+        "type": "object",
+        "required": ["start", "end"],
+        "properties": {
+          "start": { "type": "string", "description": "ISO local date-time; no implied time zone" },
+          "end": { "type": "string", "description": "ISO local date-time; strictly after start" }
+        }
+      },
+      "CalendarRequest": {
+        "type": "object",
+        "required": [
+          "seasonType",
+          "targetTerritories",
+          "timeWindows",
+          "naturalPhenomenonParameters",
+          "targetClimateMetrics"
+        ],
+        "properties": {
+          "seasonType": {
+            "type": "string",
+            "minLength": 1
+          },
+          "targetTerritories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "timeWindows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "start",
+                "end"
+              ],
+              "properties": {
+                "start": {
+                  "type": "string",
+                  "description": "ISO local date-time; no implied time zone"
+                },
+                "end": {
+                  "type": "string",
+                  "description": "ISO local date-time"
+                }
+              }
+            }
+          },
+          "schedule": {
+            "type": "object",
+            "nullable": true,
+            "description": "Typed season period, launch and completion scope. Legacy standalone requests can omit it.",
+            "required": ["seasonPeriod", "launchWindow", "completionWindow"],
+            "properties": {
+              "seasonPeriod": { "$ref": "#/components/schemas/NamedInterval" },
+              "launchWindow": { "$ref": "#/components/schemas/NamedInterval" },
+              "completionWindow": { "$ref": "#/components/schemas/NamedInterval" }
+            }
+          },
+          "naturalPhenomenonParameters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "targetClimateMetrics": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "ValidationInput": {
+        "type": "object",
+        "required": [
+          "contractVersion",
+          "request"
+        ],
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "enum": [
+              "calendar-v1-proposed"
+            ]
+          },
+          "request": {
+            "$ref": "#/components/schemas/CalendarRequest"
+          }
+        }
+      },
+      "CalendarEvidence": {
+        "type": "object",
+        "required": [
+          "contractVersion",
+          "ruleVersion",
+          "snapshotId",
+          "request",
+          "issuedAt",
+          "validFrom",
+          "validUntil",
+          "findings"
+        ],
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "enum": [
+              "calendar-v1-proposed"
+            ]
+          },
+          "ruleVersion": {
+            "type": "string",
+            "minLength": 1
+          },
+          "snapshotId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "request": {
+            "$ref": "#/components/schemas/CalendarRequest"
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "validFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "validUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}

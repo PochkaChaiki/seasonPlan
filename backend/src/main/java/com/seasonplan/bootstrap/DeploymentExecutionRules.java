@@ -16,6 +16,8 @@ public final class DeploymentExecutionRules {
         try {
             for (var type : MagicIncident.Type.values()) incidentRules.severityFor(type);
             return executionRules.snapshot();
+        } catch (com.seasonplan.reference.api.ReferenceUnavailableException error) {
+            throw error;
         } catch (RuntimeException ex) {
             throw new IllegalStateException("Complete valid versioned seasonplan.execution-rules configuration is required before creating a plan", ex);
         }

@@ -46,16 +46,29 @@ public class IncidentResponseService {
     }
     public boolean hasCriticalCondition(UUID planId) { return IncidentResponsePolicy.hasCritical(incidents.forPlan(planId)); }
     public MagicIncident registerIncident(UUID planId, MagicIncident.Type type, String cause, String consequences, ActorRole role, String actorId) {
+        return registerClassified(planId, type, rules.severityFor(type), cause, consequences, role, actorId);
+    }
+    public MagicIncident registerClassified(UUID planId, MagicIncident.Type type, MagicIncident.Severity severity, String cause, String consequences, ActorRole role, String actorId) {
         LifecycleAccessPolicy.require(role, LifecyclePermission.REGISTER_INCIDENT);
         return transactions.execute(planId, () -> {
             mutablePlan(planId);
-            MagicIncident incident = new MagicIncident(UUID.randomUUID(), planId, type, rules.severityFor(type), MagicIncident.Status.OPEN,
+            MagicIncident incident = new MagicIncident(UUID.randomUUID(), planId, type, severity, MagicIncident.Status.OPEN,
                     cause, consequences, actorId, clock.instant());
             incidents.save(incident);
             if (incident.critical()) lifecycle.enterEmergency(planId, actorId);
-            audit.append(planId, AuditAction.MAGIC_INCIDENT_REGISTERED, actorId, incident.id().toString());
+            audit.appendForObject(planId, incident.id().toString(), AuditAction.MAGIC_INCIDENT_REGISTERED, actorId, incident.id().toString());
             notifyIncident(incident, "registered");
             return incident;
+        });
+    }
+    /** Descriptive amendments are separate immutable history, never changes to original opening evidence. */
+    public MagicIncident annotateIncident(UUID id, String cause, String consequences, ActorRole role, String actorId) {
+        LifecycleAccessPolicy.require(role, LifecyclePermission.REGISTER_INCIDENT);
+        return transactions.execute(incident(id).seasonPlanId(), () -> {
+            var current = incident(id); mutablePlan(current.seasonPlanId());
+            var amended = com.seasonplan.response.domain.ResponseCommandRules.annotate(current, cause, consequences);
+            audit.appendForObject(current.seasonPlanId(), id.toString(), AuditAction.INCIDENT_DETAILS_UPDATED, actorId, id.toString());
+            return amended;
         });
     }
     public MagicIncident overrideSeverity(UUID id, MagicIncident.Severity severity, String reason, ActorRole role, String actorId) {
@@ -65,7 +78,7 @@ public class IncidentResponseService {
             MagicIncident current = incident(id); mutablePlan(current.seasonPlanId());
             MagicIncident changed = current.withSeverity(severity); incidents.save(changed);
             if (changed.critical()) lifecycle.enterEmergency(current.seasonPlanId(), actorId);
-            audit.append(current.seasonPlanId(), AuditAction.INCIDENT_SEVERITY_CHANGED, actorId, reason);
+            audit.appendForObject(current.seasonPlanId(), id.toString(), AuditAction.INCIDENT_SEVERITY_CHANGED, actorId, reason);
             notifyIncident(changed, "severity:" + severity);
             return changed;
         });
@@ -78,7 +91,7 @@ public class IncidentResponseService {
             UUID id = UUID.randomUUID();
             CorrectionAction action = CorrectionAction.open(id, planId, incidentId, "manual:" + id, description, owner, deadline);
             actions.save(action);
-            audit.append(planId, AuditAction.CORRECTION_ACTION_CREATED, actorId, id.toString());
+            audit.appendForObject(planId, id.toString(), AuditAction.CORRECTION_ACTION_CREATED, actorId, id.toString());
             outbox.enqueue(new NotificationOutbox.Event("correction:" + action.id(), planId, "CORRECTION_ASSIGNED", IncidentResponsePolicy.correctionRecipients(owner),
                     Set.of(NotificationOutbox.Channel.IN_APP, NotificationOutbox.Channel.EMAIL), description, clock.instant()));
             return action;
@@ -90,7 +103,7 @@ public class IncidentResponseService {
             CorrectionAction current = action(id); mutablePlan(current.seasonPlanId());
             LifecycleAccessPolicy.requireCorrectionOwner(role, actorId, current.owner());
             CorrectionAction changed = current.transition(status, reason); actions.save(changed);
-            audit.append(current.seasonPlanId(), AuditAction.CORRECTION_ACTION_CHANGED, actorId, status.name());
+            audit.appendForObject(current.seasonPlanId(), id.toString(), AuditAction.CORRECTION_ACTION_CHANGED, actorId, status.name());
             return changed;
         });
     }
@@ -100,7 +113,7 @@ public class IncidentResponseService {
             MagicIncident current = incident(id); mutablePlan(current.seasonPlanId());
             IncidentResponsePolicy.requireResolvable(id, actions.forPlan(current.seasonPlanId()));
             MagicIncident resolved = current.resolve(); incidents.save(resolved);
-            audit.append(current.seasonPlanId(), AuditAction.MAGIC_INCIDENT_RESOLVED, actorId, id.toString());
+            audit.appendForObject(current.seasonPlanId(), id.toString(), AuditAction.MAGIC_INCIDENT_RESOLVED, actorId, id.toString());
             return resolved;
         });
     }
@@ -110,7 +123,7 @@ public class IncidentResponseService {
             MagicIncident current = incident(id); mutablePlan(current.seasonPlanId());
             MagicIncident reopened = current.reopen(); incidents.save(reopened);
             if (reopened.critical()) lifecycle.enterEmergency(current.seasonPlanId(), actorId);
-            audit.append(current.seasonPlanId(), AuditAction.MAGIC_INCIDENT_REOPENED, actorId, id.toString());
+            audit.appendForObject(current.seasonPlanId(), id.toString(), AuditAction.MAGIC_INCIDENT_REOPENED, actorId, id.toString());
             notifyIncident(reopened, "reopened");
             return reopened;
         });

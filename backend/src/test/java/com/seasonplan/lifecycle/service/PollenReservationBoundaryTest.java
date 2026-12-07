@@ -37,7 +37,8 @@ class PollenReservationBoundaryTest {
             fixture.audit,
             fixture.transactions, fixture.outbox, new com.seasonplan.reference.application.CalendarValidationService(new AllowingNaturalCalendarClient()), fixture.clock, TestExecutionRules::snapshot,
             new ComputedRitualReadinessChecker(new com.seasonplan.season.application.SeasonQueryService(fixture.plans), new com.seasonplan.work.application.WorkQueryService(new InMemoryMagicTaskRepository(), new InMemoryFairyAssignmentRepository()), new com.seasonplan.pollen.application.PollenOperationsFacade(service),
-                    new com.seasonplan.response.application.ResponseQueryService(fixture.incidentPort, fixture.correctionPort), new com.seasonplan.ritual.domain.RitualReadinessPolicy()));
+                    new com.seasonplan.response.application.ResponseQueryService(fixture.incidentPort, fixture.correctionPort), new com.seasonplan.ritual.domain.RitualReadinessPolicy()),
+            new com.seasonplan.season.adapter.out.fake.EducationalSeasonWindowConflictPolicy(), null, null, true, false);
 
     PollenReservationBoundaryTest() {
         var material = com.seasonplan.season.application.ServiceSupport.copy(fixture.plan);
@@ -90,7 +91,7 @@ class PollenReservationBoundaryTest {
         for (boolean denied : List.of(true, false)) {
             var store = new com.seasonplan.pollen.adapter.out.fake.InMemoryPollenIntentRepository();
             var isolated = new PollenService(new com.seasonplan.season.application.SeasonQueryService(fixture.plans), client, () -> fixture.outbox,
-                    fixture.transactions, fixture.audit, fixture.clock, store, () -> {});
+                    fixture.transactions, fixture.audit, fixture.clock, store, () -> {}, new com.seasonplan.pollen.adapter.out.fake.EducationalPollenWarningPolicy(), com.seasonplan.season.api.EmergencyRestrictions.unconfigured(), evidence -> { });
             RuntimeException failure = denied ? new com.seasonplan.pollen.application.port.PollenProviderRejectedException(Map.of("capacity", List.of("denied"))) : new PollenTreeUnavailableException("offline");
             when(client.requestReservation(eq(planId), any(UUID.class), eq(100), eq("guardian"))).thenThrow(failure);
             UUID key = UUID.randomUUID();

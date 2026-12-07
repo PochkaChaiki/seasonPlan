@@ -1,0 +1,25 @@
+package com.seasonplan.workflows.adapter.in.web;
+import com.seasonplan.response.api.ResponseCommands;
+import com.seasonplan.response.domain.MagicIncident;
+import com.seasonplan.response.domain.CorrectionAction;
+import com.seasonplan.identity.api.CurrentActorProvider;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
+import java.util.*;
+@RestController
+@PreAuthorize("isAuthenticated()")
+public class ResponseController {
+ private final ResponseCommands commands;private final CurrentActorProvider actors;
+ public ResponseController(ResponseCommands commands,CurrentActorProvider actors) { this.commands=commands;this.actors=actors; }
+ @PostMapping("/season-plans/{id}/response-commands")
+ public ResponseCommands.Change execute(@PathVariable UUID id,@RequestBody ResponseCommands.Command request) {
+  if(!id.equals(request.planId())) throw new IllegalArgumentException("response command plan mismatch");
+  return commands.execute(request,actors.currentActor());
+ }
+ @GetMapping("/season-plans/{id}/response-history")
+ public List<ResponseCommands.Change> history(@PathVariable UUID id) { return commands.history(id); }
+ @GetMapping("/season-plans/{id}/incidents")
+ public List<MagicIncident> incidents(@PathVariable UUID id) { return commands.incidents(id); }
+ @GetMapping("/season-plans/{id}/corrections")
+ public List<CorrectionAction> corrections(@PathVariable UUID id) { return commands.corrections(id); }
+}

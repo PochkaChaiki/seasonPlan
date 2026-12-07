@@ -42,8 +42,11 @@ import java.time.Clock;
 @Configuration
 public class LifecycleConfiguration {
     @Bean
-    ConfiguredExecutionRules executionRules(org.springframework.core.env.Environment environment) {
-        return new ConfiguredExecutionRules(environment);
+    ConfiguredExecutionRules executionRules(org.springframework.core.env.Environment environment,
+            ObjectProvider<com.seasonplan.reference.application.port.SeasonalCatalogPolicy> catalog) {
+        var policy = catalog.getIfAvailable(() -> educationalProfile(environment)
+                ? new com.seasonplan.reference.adapter.out.fake.EducationalSeasonalCatalogPolicy() : null);
+        return new ConfiguredExecutionRules(environment, policy);
     }
 
     @Bean
@@ -76,12 +79,42 @@ public class LifecycleConfiguration {
 
 
     @Bean
+    NaturalCalendarClient naturalCalendarService(org.springframework.core.env.Environment environment, ObjectProvider<com.seasonplan.reference.api.ReferenceData> reference) {
+        if (!requiresCalendarReceipt(environment)) return naturalCalendarService(environment);
+        return new NaturalCalendarClient() {
+            @Override public java.util.List<String> validate(com.seasonplan.reference.api.CalendarRequest request) {
+                return assess(request).findings();
+            }
+            @Override public NaturalCalendarValidation.Assessment assess(com.seasonplan.reference.api.CalendarRequest request) {
+                var receipt = reference.getObject().evaluate(request);
+                return new NaturalCalendarValidation.Assessment(receipt.evidence().findings(), receipt);
+            }
+        };
+    }
+
+    // Compatibility entry point for existing configuration tests and embedding callers.
     NaturalCalendarClient naturalCalendarService(org.springframework.core.env.Environment environment) {
-        if (!environment.acceptsProfiles(org.springframework.core.env.Profiles.of("prod"))
-                && environment.acceptsProfiles(org.springframework.core.env.Profiles.of("dev", "test"))) {
+        if (educationalProfile(environment)) {
             return new AllowingNaturalCalendarClient();
         }
         return plan -> java.util.List.of("natural calendar validation is unavailable");
+    }
+
+    private static boolean educationalProfile(org.springframework.core.env.Environment environment) {
+        return !environment.acceptsProfiles(org.springframework.core.env.Profiles.of("prod"))
+                && environment.acceptsProfiles(org.springframework.core.env.Profiles.of("dev", "test"));
+    }
+
+    private static boolean requiresCalendarReceipt(org.springframework.core.env.Environment env) {
+        return !educationalProfile(env) || env.getProperty("seasonplan.calendar.base-url") != null;
+    }
+
+    @Bean
+    com.seasonplan.season.api.SeasonCalendarStatus seasonCalendarStatus(SeasonPlanRepository plans,
+            ObjectProvider<com.seasonplan.reference.api.ReferenceData> reference, org.springframework.core.env.Environment environment,
+            com.seasonplan.season.application.port.ApprovalEvidenceStore approvalEvidence) {
+        return new com.seasonplan.season.application.SeasonCalendarEvidence(plans, reference::getObject, requiresCalendarReceipt(environment),
+                !educationalProfile(environment), approvalEvidence);
     }
 
     @Bean
@@ -107,10 +140,17 @@ public class LifecycleConfiguration {
             NaturalCalendarValidation naturalCalendarService,
             DeploymentExecutionRules executionRules,
             com.seasonplan.season.api.SeasonReadiness readiness,
-            Clock clock
+            ObjectProvider<com.seasonplan.season.application.port.SeasonWindowConflictPolicy> conflicts,
+            ObjectProvider<com.seasonplan.season.application.port.LegacyScheduleMapping> mapping,
+            ObjectProvider<com.seasonplan.season.application.port.SeasonTemplatePolicy> templates,
+            org.springframework.core.env.Environment environment, Clock clock
     ) {
+        boolean educational = educationalProfile(environment);
+        var conflictPolicy = conflicts.getIfAvailable(() -> educational
+                ? new com.seasonplan.season.adapter.out.fake.EducationalSeasonWindowConflictPolicy() : null);
         return new SeasonPlanService(plans, resources, auditLogService, transactions,
-                event -> outbox.getObject().enqueue(event), naturalCalendarService, clock, executionRules::snapshot, readiness);
+                event -> outbox.getObject().enqueue(event), naturalCalendarService, clock, executionRules::snapshot, readiness,
+                conflictPolicy, mapping.getIfAvailable(), templates.getIfAvailable(), educational, requiresCalendarReceipt(environment));
     }
 
     @Bean
@@ -143,8 +183,9 @@ public class LifecycleConfiguration {
     @Bean
     ComputedRitualReadinessChecker ritualReadinessChecker(SeasonQueries seasons, com.seasonplan.work.api.WorkQueries work,
             com.seasonplan.pollen.api.PollenOperations pollen, com.seasonplan.response.api.ResponseQueries response,
-            com.seasonplan.ritual.api.ReadinessEvaluation evaluation) {
-        return new ComputedRitualReadinessChecker(seasons, work, pollen, response, evaluation);
+            com.seasonplan.ritual.api.ReadinessEvaluation evaluation, com.seasonplan.season.api.SeasonCalendarStatus calendar,
+            com.seasonplan.season.api.SeasonApprovalEvidence approvalEvidence) {
+        return new ComputedRitualReadinessChecker(seasons, work, pollen, response, evaluation, calendar, approvalEvidence::validConditions);
     }
 
     @Bean
@@ -153,9 +194,22 @@ public class LifecycleConfiguration {
     }
 
     @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+    com.seasonplan.ritual.application.port.RitualAuthority ritualAuthority() {
+        return new com.seasonplan.ritual.application.UnavailableRitualAuthority();
+    }
+    @Bean
+    com.seasonplan.ritual.api.RitualCommands ritualCommands(RitualService engine,
+            com.seasonplan.ritual.application.port.RitualStartRepository starts, SeasonQueries seasons,
+            CommandTransaction transactions, com.seasonplan.ritual.application.port.RitualAuthority authority,
+            com.seasonplan.season.api.SeasonApprovalEvidence approvals) {
+        return new com.seasonplan.ritual.application.RitualCommandService(engine, starts, seasons, transactions, authority, approvals);
+    }
+
+    @Bean
     RitualService ritualService(SeasonQueries seasons, com.seasonplan.season.api.SeasonLifecycle lifecycle, RitualSessionRepository sessions, com.seasonplan.response.api.ResponseQueries response,
-            RitualReadinessChecker readiness, CommandTransaction transactions, AuditTrail audit, Clock clock) {
-        return new RitualService(seasons, lifecycle, sessions, response, readiness, transactions, audit, clock);
+            RitualReadinessChecker readiness, CommandTransaction transactions, AuditTrail audit, Clock clock, com.seasonplan.season.api.EmergencyRestrictions restrictions) {
+        return new RitualService(seasons, lifecycle, sessions, response, readiness, transactions, audit, clock, restrictions);
     }
 
     @Bean
@@ -166,10 +220,36 @@ public class LifecycleConfiguration {
     }
 
     @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+    com.seasonplan.monitoring.application.port.MetricAssessmentPolicy metricAssessmentPolicy() {
+        return new com.seasonplan.monitoring.application.UnavailableMetricAssessmentPolicy();
+    }
+    @Bean
+    com.seasonplan.monitoring.api.MetricIngestion metricIngestion(SeasonQueries seasons, ClimateMetricRepository metrics,
+            com.seasonplan.monitoring.application.port.MeasurementEvidenceRepository evidence,
+            com.seasonplan.response.api.MetricReactions reactions, CommandTransaction tx, AuditTrail audit, Clock clock,
+            com.seasonplan.monitoring.application.port.MetricAssessmentPolicy policy) {
+        return new com.seasonplan.monitoring.application.MetricIngestionService(seasons,metrics,evidence,reactions,tx,audit,clock,policy);
+    }
+
+    @Bean
     MonitoringService monitoringService(SeasonQueries seasons, ClimateMetricRepository metrics,
             PinnedMetricRuleProvider rules, com.seasonplan.response.api.MetricReactions reactions,
             CommandTransaction transactions, AuditTrail audit, Clock clock) {
         return new MonitoringService(seasons, metrics, rules, reactions, transactions, audit, clock);
+    }
+
+    @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+    com.seasonplan.response.application.port.ResponseOperationPolicy responseOperationPolicy() {
+        return new com.seasonplan.response.application.UnavailableResponsePolicy();
+    }
+    @Bean
+    com.seasonplan.response.api.ResponseCommands responseCommands(IncidentResponseService owner, SeasonQueries seasons,
+            com.seasonplan.response.api.ResponseQueries queries,
+            com.seasonplan.response.application.port.ResponseHistoryRepository history, CommandTransaction tx,
+            com.seasonplan.response.application.port.ResponseOperationPolicy policy, Clock clock) {
+        return new com.seasonplan.response.application.ResponseCommandService(owner,seasons,queries,history,tx,policy,clock);
     }
 
     @Bean
@@ -195,6 +275,14 @@ public class LifecycleConfiguration {
     }
 
     @Bean
+    com.seasonplan.season.api.EmergencyRestrictions emergencyRestrictions(
+            ObjectProvider<com.seasonplan.season.application.port.EmergencyRestrictionPolicy> policy, AuditTrail audit) {
+        return new com.seasonplan.season.application.EmergencyRestrictionService(policy.getIfAvailable(() -> (season, attempt, role, actor) -> {
+            throw new com.seasonplan.season.api.OperationalPolicyUnavailableException("season-emergency-restrictions-v1");
+        }), audit);
+    }
+
+    @Bean
     PollenService pollenService(
             SeasonQueries seasons,
             PollenTreeClient client,
@@ -203,10 +291,75 @@ public class LifecycleConfiguration {
             AuditTrail auditLogService,
             Clock clock,
             com.seasonplan.pollen.application.port.PollenIntentRepository intents,
-            com.seasonplan.pollen.application.port.RemoteCommandBoundary boundary
+            com.seasonplan.pollen.application.port.RemoteCommandBoundary boundary,
+            ObjectProvider<com.seasonplan.pollen.application.port.PollenConsumptionWarningPolicy> warnings,
+            ObjectProvider<com.seasonplan.season.api.ReservationRejection> rejections,
+            com.seasonplan.season.api.EmergencyRestrictions restrictions,
+            org.springframework.core.env.Environment environment
     ) {
         // Reservations do not depend on UC-4 delivery. Consumption resolves the outbox before spending.
-        return new PollenService(seasons, client, outbox::getObject, transactions, auditLogService, clock, intents, boundary);
+        var warningPolicy = warnings.getIfAvailable(() -> {
+            if (environment.acceptsProfiles(org.springframework.core.env.Profiles.of("(dev | test) & !prod & !production")))
+                return new com.seasonplan.pollen.adapter.out.fake.EducationalPollenWarningPolicy();
+            return new com.seasonplan.pollen.application.port.PollenConsumptionWarningPolicy() {
+                public String version() { throw new com.seasonplan.pollen.api.PollenPolicyUnavailableException("pollen-consumption-warning-v1"); }
+                public java.util.List<Notice> warnings(String version, com.seasonplan.pollen.domain.PollenUsage usage) { throw new com.seasonplan.pollen.api.PollenPolicyUnavailableException("pollen-consumption-warning-v1"); }
+            };
+        });
+        return new PollenService(seasons, client, outbox::getObject, transactions, auditLogService, clock, intents, boundary, warningPolicy, restrictions, evidence -> rejections.getObject().returnForRejection(evidence));
+    }
+
+    @Bean
+    com.seasonplan.work.api.AssignmentParticipation assignmentParticipation(MagicTaskRepository tasks,
+            FairyAssignmentRepository assignments, com.seasonplan.work.application.port.ParticipantAccountLink accounts,
+            SeasonQueries seasons, AuditTrail audit, CommandTransaction transactions, Clock clock,
+            com.seasonplan.work.api.ParticipantQueries participants) {
+        return new com.seasonplan.work.application.AssignmentParticipationService(tasks, assignments, accounts, seasons, audit, transactions, clock, participants);
+    }
+
+    @Bean
+    com.seasonplan.work.application.AssignmentConfirmationNotices assignmentConfirmationNotices(
+            com.seasonplan.work.application.port.ParticipantAccountLink accounts, NotificationOutbox outbox) {
+        return new com.seasonplan.work.application.AssignmentConfirmationNotices(accounts, outbox);
+    }
+
+    @Bean
+    com.seasonplan.work.api.AssignmentReplanning assignmentReplanning(MagicTaskRepository tasks,
+            FairyAssignmentRepository assignments, com.seasonplan.work.application.port.AssignmentReplacementRepository replacements,
+            com.seasonplan.work.api.ParticipantQueries participants, SeasonQueries seasons, AuditTrail audit,
+            CommandTransaction transactions, Clock clock, com.seasonplan.work.application.port.AssignmentReplacementPolicy policy,
+            com.seasonplan.work.application.AssignmentConfirmationNotices notices) {
+        return new com.seasonplan.work.application.AssignmentReplanningService(tasks, assignments, replacements, participants,
+                seasons, audit, transactions, clock, policy, notices);
+    }
+
+    @Bean
+    com.seasonplan.work.api.WorkExecution workExecution(MagicTaskRepository tasks, FairyAssignmentRepository assignments,
+            com.seasonplan.work.application.port.WorkExecutionRepository events, SeasonQueries seasons, AuditTrail audit,
+            CommandTransaction transactions, Clock clock, com.seasonplan.work.application.port.WorkExecutionPolicy policy, com.seasonplan.season.api.EmergencyRestrictions restrictions) {
+        return new com.seasonplan.work.application.WorkExecutionService(tasks, assignments, events, seasons, audit, transactions, clock,
+                policy, restrictions);
+    }
+
+    @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+    com.seasonplan.work.application.port.AssignmentReplacementPolicy assignmentReplacementPolicy() {
+        return new com.seasonplan.work.application.UnavailableAssignmentReplacementPolicy();
+    }
+    @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+    com.seasonplan.work.application.port.WorkExecutionPolicy workExecutionPolicy() {
+        return new com.seasonplan.work.application.UnavailableWorkExecutionPolicy();
+    }
+    @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
+    com.seasonplan.work.application.port.ParticipantProvisionPolicy participantProvisionPolicy() {
+        return new com.seasonplan.work.application.UnavailableParticipantProvisionPolicy();
+    }
+    @Bean
+    com.seasonplan.work.api.ParticipantProvisioning participantProvisioning(com.seasonplan.work.application.port.ParticipantProvisionRepository repository,
+            CommandTransaction transactions, Clock clock, com.seasonplan.work.application.port.ParticipantProvisionPolicy policy, AuditTrail audit, FairyAssignmentRepository assignments) {
+        return new com.seasonplan.work.application.ParticipantProvisionService(repository, transactions, clock, policy, audit, assignments);
     }
 
     @Bean
@@ -216,8 +369,11 @@ public class LifecycleConfiguration {
             SeasonQueries seasons,
             AuditTrail auditLogService,
             CommandTransaction transactions,
-            Clock clock
+            Clock clock,
+            com.seasonplan.season.api.EmergencyRestrictions restrictions,
+            com.seasonplan.work.application.AssignmentConfirmationNotices notices,
+            com.seasonplan.work.api.ParticipantQueries participants
     ) {
-        return new MagicTaskService(tasks, assignments, seasons, auditLogService, transactions, clock);
+        return new MagicTaskService(tasks, assignments, seasons, auditLogService, transactions, clock, restrictions, notices, participants);
     }
 }

@@ -7,7 +7,11 @@ import java.util.*;
 
 /** Immutable exact-event evidence. Quarantine retains external facts without settling resource uncertainty. */
 public record ConsumptionIntent(UUID id, UUID planId, long materialRevision, UUID clientKey, BigDecimal amount,
-        String actorId, UUID expectedReservationId, State state, Receipt receipt, Instant createdAt) {
+        String actorId, UUID expectedReservationId, State state, Receipt receipt, Instant createdAt, String warningPolicyVersion) {
+    public ConsumptionIntent(UUID id, UUID planId, long materialRevision, UUID clientKey, BigDecimal amount, String actorId,
+            UUID expectedReservationId, State state, Receipt receipt, Instant createdAt) {
+        this(id, planId, materialRevision, clientKey, amount, actorId, expectedReservationId, state, receipt, createdAt, null);
+    }
     public enum State { DISPATCHED, UNKNOWN, RECEIVED, APPLIED, QUARANTINED, DENIED }
     public record Receipt(UUID planId, UUID clientKey, BigDecimal amount, UUID reservationId,
                           BigDecimal confirmedGrams, BigDecimal actualGrams, String version) {
@@ -26,6 +30,7 @@ public record ConsumptionIntent(UUID id, UUID planId, long materialRevision, UUI
         Objects.requireNonNull(id); Objects.requireNonNull(planId); Objects.requireNonNull(clientKey);
         Objects.requireNonNull(state); Objects.requireNonNull(createdAt);
         amount = PollenConsumptionPolicy.normalize(amount);
+        if (warningPolicyVersion != null && (warningPolicyVersion.isBlank() || warningPolicyVersion.length() > 200)) invalid();
         if (materialRevision < 0 || actorId == null || actorId.isBlank()) invalid();
         if ((state == State.RECEIVED || state == State.APPLIED || state == State.QUARANTINED) != (receipt != null)) invalid();
         if (state == State.APPLIED && !matches(planId, clientKey, amount, expectedReservationId, receipt)) invalid();
@@ -55,7 +60,7 @@ public record ConsumptionIntent(UUID id, UUID planId, long materialRevision, UUI
                 && (agreement == null || agreement.equals(receipt.reservationId()));
     }
     private ConsumptionIntent copy(State next, Receipt result) {
-        return new ConsumptionIntent(id, planId, materialRevision, clientKey, amount, actorId, expectedReservationId, next, result, createdAt);
+        return new ConsumptionIntent(id, planId, materialRevision, clientKey, amount, actorId, expectedReservationId, next, result, createdAt, warningPolicyVersion);
     }
     private static void invalid() { throw new DomainValidationException(Map.of("clientEventId", List.of("consumption identity, evidence or state mismatch"))); }
 }

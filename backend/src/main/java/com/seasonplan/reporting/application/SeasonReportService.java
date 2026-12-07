@@ -2,8 +2,8 @@ package com.seasonplan.reporting.application;
 
 import com.seasonplan.monitoring.domain.ClimateMetric;
 import com.seasonplan.pollen.api.PollenOperations;
-import com.seasonplan.reporting.application.port.CatalogVersionProvider;
-import com.seasonplan.reporting.application.port.RequiredTaskResults;
+import com.seasonplan.reporting.api.CatalogVersionProvider;
+import com.seasonplan.reporting.api.RequiredTaskResults;
 import com.seasonplan.reporting.application.port.SeasonReportExporter;
 import com.seasonplan.reporting.domain.SeasonReport;
 import com.seasonplan.reporting.domain.ReportPolicy;
@@ -22,6 +22,7 @@ import com.seasonplan.identity.api.LifecyclePermission;
 
 import com.seasonplan.season.api.SeasonQueries;
 import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActor;
 import com.seasonplan.shared.application.NotFoundException;
 import com.seasonplan.ritual.api.RitualQueries;
 import com.seasonplan.monitoring.api.MetricQueries;
@@ -31,6 +32,7 @@ import com.seasonplan.reporting.application.port.SeasonReportRepository;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.*;
+import java.util.function.Consumer;
 
 /** Report snapshots, approval with atomic plan completion, approved-snapshot export and archival. */
 public class SeasonReportService {
@@ -62,19 +64,31 @@ public class SeasonReportService {
     }
     public SeasonReport generate(UUID planId, String title, ActorRole role, String actorId) {
         LifecycleAccessPolicy.require(role, LifecyclePermission.GENERATE_REPORT);
+        return generate(planId, title, actorId, plan -> LifecycleAccessPolicy.requireReportOwner(role, actorId, plan.createdBy()), snapshot -> null);
+    }
+    SeasonReport generate(UUID planId, String title, CurrentActor actor,
+                          java.util.function.Function<SeasonReport.Snapshot, SeasonReport.KpiEvidence> kpis) {
+        var role = LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.GENERATE_REPORT);
+        return generate(planId, title, actor.username(), plan -> ReportAccess.requireOwner(role, actor, plan.createdBy()), kpis);
+    }
+    private SeasonReport generate(UUID planId, String title, String actorId, Consumer<SeasonFacts> requireOwner,
+                                  java.util.function.Function<SeasonReport.Snapshot, SeasonReport.KpiEvidence> kpis) {
         return transactions.execute(planId, () -> {
             SeasonFacts plan = seasons.get(planId);
+            requireOwner.accept(plan);
             ReportPolicy.requireGenerationState(plan.status());
-            LifecycleAccessPolicy.requireReportOwner(role, actorId, plan.createdBy());
             SeasonReport.Snapshot snapshot = snapshot(plan);
             SeasonReport report = new SeasonReport(UUID.randomUUID(), planId, reports.nextVersion(planId), title, snapshot,
-                    snapshot.blockers(), SeasonReport.Status.DRAFT, actorId, clock.instant(), null, null);
+                    snapshot.blockers(), SeasonReport.Status.DRAFT, actorId, clock.instant(), null, null, kpis.apply(snapshot));
             reports.saveDraft(report);
-            audit.append(planId, AuditAction.SEASON_REPORT_GENERATED, actorId, report.id().toString());
+            audit.appendForObject(planId, report.id().toString(), AuditAction.SEASON_REPORT_GENERATED, actorId, report.id().toString());
             return report;
         });
     }
     public SeasonReport approveAndComplete(UUID planId, UUID reportId, ActorRole role, String actorId) {
+        return approveAndComplete(planId, reportId, role, actorId, "educational-legacy-sequence-v1");
+    }
+    public SeasonReport approveAndComplete(UUID planId, UUID reportId, ActorRole role, String actorId, String policyVersion) {
         LifecycleAccessPolicy.require(role, LifecyclePermission.APPROVE_REPORT);
         return transactions.execute(planId, () -> {
             SeasonFacts plan = seasons.get(planId);
@@ -86,7 +100,7 @@ public class SeasonReportService {
             SeasonReport approved = draft.approve(actorId, clock.instant());
             boolean completing = ReportPolicy.requiresCompletion(plan.status());
             reports.appendApproved(approved);
-            audit.append(planId, AuditAction.SEASON_REPORT_APPROVED, actorId, approved.id().toString());
+            audit.appendForObject(planId, approved.id().toString(), AuditAction.SEASON_REPORT_APPROVED, actorId, approved.id() + " sequence=" + policyVersion);
             if (completing) {
                 lifecycle.complete(planId, evidence(approved), actorId);
             }

@@ -17,11 +17,18 @@ class DeploymentExecutionRulesTest {
             String prefix = "seasonplan.execution-rules.metrics." + metric.key() + ".";
             env.setProperty(prefix + "tolerance", "2"); env.setProperty(prefix + "owner", "owner"); env.setProperty(prefix + "response-seconds", "3600");
         }
+        env.setActiveProfiles("test");
         return env;
     }
     private DeploymentExecutionRules deployment(MockEnvironment env) {
-        var bootstrap = new LifecycleConfiguration();
-        return bootstrap.deploymentExecutionRules(bootstrap.executionRules(env), bootstrap.incidentRuleProvider(env));
+        return deployment(env, null);
+    }
+    private DeploymentExecutionRules deployment(MockEnvironment env, com.seasonplan.reference.application.port.SeasonalCatalogPolicy catalog) {
+        var beans = new org.springframework.beans.factory.support.DefaultListableBeanFactory();
+        if (catalog != null) beans.registerSingleton("approvedCatalog", catalog);
+        return new LifecycleConfiguration().deploymentExecutionRules(new LifecycleConfiguration().executionRules(env,
+                beans.getBeanProvider(com.seasonplan.reference.application.port.SeasonalCatalogPolicy.class)),
+                new LifecycleConfiguration().incidentRuleProvider(env));
     }
     @Test void bootstrapCompositionRequiresEveryIncidentMappingAndVersionBeforePinningRules() {
         assertThat(deployment(configured()).snapshot().version()).isEqualTo("v1");
@@ -42,6 +49,16 @@ class DeploymentExecutionRulesTest {
         assertThat(new ConfiguredExecutionRules(env).snapshot().version()).isEqualTo("v1");
         assertThatThrownBy(() -> deployment(env).snapshot()).isInstanceOf(IllegalStateException.class);
     }
+    @Test void productionDoesNotUseTheEducationalSeasonalCategoriesAndRoles() {
+        var env = configured();
+        env.setActiveProfiles("prod", "test");
+        assertThatThrownBy(() -> deployment(env).snapshot()).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("seasonal-catalog");
+        var requirements = com.seasonplan.reference.domain.SeasonalRequirementsCatalog.requirements();
+        var approved = new com.seasonplan.reference.application.port.SeasonalCatalogPolicy.Catalog("approved-test-catalog-v1", requirements);
+        assertThat(deployment(env, () -> approved).snapshot().seasonalCatalogVersion()).isEqualTo(approved.version());
+    }
+
     @Test void completeIncidentConfigurationDoesNotHideInvalidReferenceConfiguration() {
         for (String key : new String[]{"version", "required-events", "metrics.temperature.tolerance", "metrics.humidity.owner", "metrics.pollen_density.response-seconds"}) {
             var env = configured();

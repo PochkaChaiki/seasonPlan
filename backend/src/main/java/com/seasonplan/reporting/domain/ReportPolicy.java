@@ -15,7 +15,7 @@ import java.util.*;
 public final class ReportPolicy {
     private ReportPolicy() { }
     public static void requireGenerationState(SeasonPlanStatus status) { requireState(status, SeasonPlanStatus.ACTIVE, SeasonPlanStatus.CORRECTION, SeasonPlanStatus.EMERGENCY, SeasonPlanStatus.COMPLETED); }
-    public static void requireApprovalState(SeasonPlanStatus status) { requireState(status, SeasonPlanStatus.ACTIVE, SeasonPlanStatus.COMPLETED); }
+    public static void requireApprovalState(SeasonPlanStatus status) { requireState(status, SeasonPlanStatus.ACTIVE, SeasonPlanStatus.CORRECTION, SeasonPlanStatus.COMPLETED); }
     public static void requireArchiveState(SeasonPlanStatus status) { requireState(status, SeasonPlanStatus.COMPLETED); }
     private static void requireState(SeasonPlanStatus status, SeasonPlanStatus... allowed) {
         if (Arrays.stream(allowed).noneMatch(value -> value == status)) reject("status", "operation is not allowed in " + status);
@@ -27,7 +27,7 @@ public final class ReportPolicy {
         if (!current.blockers().isEmpty()) reject("completion", String.join(", ", current.blockers()));
         if (!current.equals(draft.snapshot())) reject("report", "source data changed; regenerate the report");
     }
-    public static boolean requiresCompletion(SeasonPlanStatus status) { return status == SeasonPlanStatus.ACTIVE; }
+    public static boolean requiresCompletion(SeasonPlanStatus status) { return status == SeasonPlanStatus.ACTIVE || status == SeasonPlanStatus.CORRECTION; }
     public static void requireNoCriticalForArchive(List<MagicIncident> incidents) {
         if (incidents.stream().anyMatch(MagicIncident::critical)) reject("incidents", "critical incident blocks archival");
     }
@@ -51,7 +51,7 @@ public final class ReportPolicy {
         return new SeasonReport.Snapshot(plan.seasonType(), version, plan.targetTerritories(), plan.naturalPhenomenonParameters(), plan.targetClimateMetrics(),
                 tasks.stream().sorted(Comparator.comparing(SeasonReport.TaskResult::id)).toList(), metrics.stream().sorted(Comparator.comparing(ClimateMetric::id)).toList(),
                 incidents.stream().sorted(Comparator.comparing(MagicIncident::id)).toList(), actions.stream().sorted(Comparator.comparing(CorrectionAction::id)).toList(),
-                rituals.stream().sorted(Comparator.comparing(RitualSession::id)).toList(), pollen);
+                rituals.stream().sorted(Comparator.comparing(RitualSession::id)).toList(), pollen, plan.materialRevision());
     }
     private static void reject(String field, String message) { throw new DomainValidationException(Map.of(field, List.of(message))); }
 }

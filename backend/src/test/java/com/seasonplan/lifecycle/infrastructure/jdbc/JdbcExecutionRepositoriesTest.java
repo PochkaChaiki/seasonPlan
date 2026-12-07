@@ -38,14 +38,14 @@ class JdbcExecutionRepositoriesTest {
 
     @Test void legacyMetricRowsBlockGlobalImportLookup() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        when(jdbc.queryForObject(anyString(), eq(Integer.class))).thenReturn(1);
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class))).thenReturn(true);
         assertThatThrownBy(() -> new JdbcClimateMetricRepository(jdbc).byImportKey("source", "event"))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("operator remediation");
     }
 
     @Test void legacyRitualRowsBlockAffectedPlanReads() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        when(jdbc.queryForObject(anyString(), eq(Integer.class), any(UUID.class))).thenReturn(1);
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), any(UUID.class))).thenReturn(true);
         assertThatThrownBy(() -> new JdbcRitualSessionRepository(jdbc).forPlan(UUID.randomUUID()))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("operator remediation");
     }

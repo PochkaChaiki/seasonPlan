@@ -55,4 +55,17 @@ public class FairyAssignment {
     public AssignmentStatus status() {
         return status;
     }
+
+    public void supersede() {
+        if (status == AssignmentStatus.SUPERSEDED) throw new IllegalStateException("assignment is already superseded");
+        status = AssignmentStatus.SUPERSEDED;
+    }
+
+    public void confirm(java.time.Instant time) {
+        if (status != AssignmentStatus.PROPOSED || time == null) {
+            throw new IllegalStateException("only a proposed assignment can be confirmed with a time");
+        }
+        status = AssignmentStatus.CONFIRMED;
+        confirmedAt = ExecutionTime.canonical(time);
+    }
 }

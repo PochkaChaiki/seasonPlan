@@ -85,7 +85,7 @@ class MaterialRevisionPersistenceTest {
         assertThat(plans.findById(plan.id()).orElseThrow().materialRevision()).isEqualTo(1);
         var audit = mock(com.seasonplan.audit.api.AuditTrail.class);
         when(audit.append(any(), any(), any(), any())).thenThrow(new IllegalStateException("audit failed"));
-        var owner = new SeasonPlanService(plans, null, audit, commands, event -> {}, input -> List.of(), Clock.systemUTC(), TestExecutionRules::snapshot, id -> List.of());
+        var owner = new SeasonPlanService(plans, null, audit, commands, event -> {}, input -> List.of(), Clock.systemUTC(), TestExecutionRules::snapshot, id -> List.of(), new com.seasonplan.season.adapter.out.fake.EducationalSeasonWindowConflictPolicy(), null, null, true, false);
         int before = jdbc.queryForObject("select count(*) from season_plan_material_revisions", Integer.class);
         int rows = jdbc.queryForObject("select count(*) from season_plans", Integer.class);
         assertThatThrownBy(() -> owner.createDraft(SeasonPlanTestFixture.validPlanDraft("creator"), ActorRole.FAIRY_PLANNER, "creator")).hasMessage("audit failed");
@@ -108,6 +108,247 @@ class MaterialRevisionPersistenceTest {
                 .isEqualTo(LocalDateTime.parse("2026-03-01T12:00:01"));
         jdbc.update("update season_plan_time_windows set starts_at = starts_at + interval '1 second' where season_plan_id = ?", plan.id());
         assertThatThrownBy(() -> plans.findById(plan.id())).isInstanceOf(IllegalStateException.class).hasMessageContaining("window projection");
+    }
+
+    @Test void calendarReceiptBindsApprovedMaterialAndRenewsWithoutChangingPersistedEvidence() throws Exception {
+        var now = Instant.parse("2026-02-01T10:00:00Z");
+        var clock = Clock.fixed(now, ZoneOffset.UTC);
+        var json = new ObjectMapper().findAndRegisterModules();
+        var evidenceStore = new com.seasonplan.reference.adapter.out.persistence.JdbcCalendarEvidenceRepository(jdbc, json);
+        var provider = mock(com.seasonplan.reference.application.port.CalendarEvidenceClient.class);
+        when(provider.evaluate(any())).thenAnswer(call -> new com.seasonplan.reference.api.CalendarEvidence("calendar-v1-proposed", "rules-14", "scope-8",
+                call.getArgument(0), now, now, now.plusSeconds(60), List.of()));
+        var freshness = mock(com.seasonplan.reference.application.port.CalendarEvidencePolicy.class);
+        when(freshness.version()).thenReturn("freshness-v4");
+        var reference = new com.seasonplan.reference.application.ReferenceDataService(provider, evidenceStore, freshness, clock);
+        var calendar = new com.seasonplan.reference.api.NaturalCalendarValidation() {
+            public List<String> validate(com.seasonplan.reference.api.CalendarRequest request) { return assess(request).findings(); }
+            public Assessment assess(com.seasonplan.reference.api.CalendarRequest request) {
+                var receipt = reference.evaluate(request);
+                return new Assessment(receipt.evidence().findings(), receipt);
+            }
+        };
+        var funding = mock(com.seasonplan.season.api.ResourceEvidenceSource.class);
+        var decisions = new com.seasonplan.season.adapter.out.fake.EducationalSeasonWindowConflictPolicy();
+        var owner = new SeasonPlanService(plans, funding, audit(clock), commands, event -> {}, calendar, clock,
+                MaterialRevisionPersistenceTest::approvedRules, id -> List.of(), decisions, null, null, false, true);
+        var input = SeasonPlanTestFixture.validPlanDraft("calendar-owner");
+        input.setTargetTerritories(List.of("scope-z", "scope-a"));
+        var launch = input.timeWindows().get(0);
+        input.setSchedule(new com.seasonplan.shared.domain.SeasonSchedule(new com.seasonplan.shared.domain.TimeWindow(launch.start().minusDays(1), launch.end().plusDays(5)),
+                launch, new com.seasonplan.shared.domain.TimeWindow(launch.start().plusDays(4), launch.end().plusDays(4))));
+        var created = owner.createDraft(input, ActorRole.FAIRY_PLANNER, "calendar-owner");
+        var funded = new com.seasonplan.season.api.ResourceEvidenceSource.Reservation(UUID.randomUUID(), created.id(),
+                com.seasonplan.season.api.ResourceEvidenceSource.Status.CONFIRMED, null, 1L, false);
+        when(funding.latestFor(created.id())).thenReturn(Optional.of(funded));
+        when(funding.confirmedFor(created.id())).thenReturn(Optional.of(funded));
+        owner.submitForApproval(created.id(), ActorRole.FAIRY_PLANNER, "calendar-owner");
+        owner.verify(created.id(), ActorRole.CHIEF_GUARDIAN, "calendar-chief");
+        var approved = owner.approve(created.id(), "approved", ActorRole.CHIEF_GUARDIAN, "calendar-chief");
+        var restarted = new JdbcSeasonPlanRepository(jdbc, json);
+        var linked = restarted.approvedAcceptance(created.id(), approved.materialRevision()).orElseThrow();
+        var receipt = evidenceStore.find(linked.calendarReceiptId()).orElseThrow();
+        assertThat(receipt.policyVersion()).isEqualTo("freshness-v4");
+        assertThat(receipt.evidence().ruleVersion()).isEqualTo("rules-14");
+        assertThat(receipt.evidence().request().schedule()).isEqualTo(input.schedule());
+        assertThat(receipt.evidence().request().targetTerritories()).containsExactly("scope-a", "scope-z");
+        assertThat(restarted.materialHistory(created.id()).get(0).material().schedule()).isEqualTo(input.schedule());
+        var calendarEvidence = new SeasonCalendarEvidence(restarted, () -> reference, true, true);
+        assertThat(calendarEvidence.inspect(created.id()).blockers()).isEmpty();
+        var expiredReference = new com.seasonplan.reference.application.ReferenceDataService(provider, evidenceStore, freshness,
+                Clock.fixed(now.plusSeconds(60), ZoneOffset.UTC));
+        assertThat(new SeasonCalendarEvidence(restarted, () -> expiredReference, true, true).inspect(created.id()).blockers())
+                .containsExactly("calendar-evidence");
+        verify(provider, times(4)).evaluate(any());
+        assertThat(restarted.approvedAcceptance(created.id(), approved.materialRevision())).contains(linked);
+        assertThatThrownBy(() -> restarted.recordAcceptance(new PlanningAcceptance(created.id(), approved.materialRevision(), approved.editVersion(),
+                PlanningAcceptance.Stage.APPROVED, linked.calendarReceiptId(), "forged", "forged", "calendar-chief", now)))
+                .hasMessageContaining("must match a plan written in this transaction");
+
+        var renewalTime = now.plusSeconds(61);
+        var renewalClock = Clock.fixed(renewalTime, ZoneOffset.UTC);
+        var freshProvider = mock(com.seasonplan.reference.application.port.CalendarEvidenceClient.class);
+        when(freshProvider.evaluate(any())).thenAnswer(call -> {
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return new com.seasonplan.reference.api.CalendarEvidence("calendar-v1-proposed", "rules-15", "scope-9",
+                    call.getArgument(0), renewalTime, renewalTime, renewalTime.plusSeconds(60), List.of());
+        });
+        var freshReference = new com.seasonplan.reference.application.ReferenceDataService(freshProvider, evidenceStore, freshness, renewalClock);
+        var approvalStore = new JdbcApprovalEvidenceStore(jdbc);
+        var policy = mock(com.seasonplan.season.application.port.CalendarRenewalPolicy.class);
+        when(policy.version()).thenReturn("test-renewal-v1");
+        UUID account = UUID.randomUUID();
+        jdbc.update("insert into users(id,username,display_name) values (?,?,'Chief')", account, account.toString());
+        jdbc.update("insert into user_roles(user_id,role) values (?,'CHIEF_GUARDIAN')", account);
+        var actor = new com.seasonplan.identity.api.CurrentActor(account, "chief", Set.of(ActorRole.CHIEF_GUARDIAN));
+        var failedAudit = mock(com.seasonplan.audit.api.AuditTrail.class);
+        when(failedAudit.appendForObject(any(), anyString(), eq(com.seasonplan.audit.api.AuditAction.SEASON_CALENDAR_RENEWED), anyString(), anyString()))
+                .thenThrow(new IllegalStateException("calendar audit failed"));
+        var failing = new SeasonApprovalEvidenceService(restarted, approvalStore, commands, freshReference, null, policy, failedAudit, renewalClock);
+        assertThatThrownBy(() -> failing.renewCalendar(created.id(), approved.materialRevision(), actor)).hasMessage("calendar audit failed");
+        assertThat(approvalStore.latestCalendar(linked.editVersion())).isEmpty();
+        var decisionsOwner = new SeasonApprovalEvidenceService(restarted, approvalStore, commands, freshReference, null, policy, audit(renewalClock), renewalClock);
+        var bothFetched = new java.util.concurrent.CyclicBarrier(2);
+        doAnswer(call -> {
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            bothFetched.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            return new com.seasonplan.reference.api.CalendarEvidence("calendar-v1-proposed", "rules-15", "scope-9",
+                    call.getArgument(0), renewalTime, renewalTime, renewalTime.plusSeconds(60), List.of());
+        }).when(freshProvider).evaluate(any());
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<Boolean> renew = () -> {
+                try {
+                    decisionsOwner.renewCalendar(created.id(), approved.materialRevision(), actor);
+                    return true;
+                } catch (com.seasonplan.shared.domain.DomainValidationException stale) {
+                    assertThat(stale.fieldErrors()).containsKey("approvalEvidence");
+                    return false;
+                }
+            };
+            var first = pool.submit(renew);
+            var second = pool.submit(renew);
+            assertThat(List.of(first.get(20, java.util.concurrent.TimeUnit.SECONDS), second.get(20, java.util.concurrent.TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(true, false);
+        } finally {
+            pool.shutdownNow();
+        }
+        var renewal = approvalStore.latestCalendar(linked.editVersion()).orElseThrow();
+        assertThat(jdbc.queryForObject("select count(*) from season_calendar_renewals where approval_id=?", Integer.class, linked.editVersion())).isEqualTo(1);
+        assertThat(renewal.previousReceiptId()).isEqualTo(linked.calendarReceiptId());
+        assertThat(renewal.actorId()).isEqualTo(account);
+        assertThat(renewal.policyVersion()).isEqualTo("test-renewal-v1");
+        var renewed = new SeasonCalendarEvidence(restarted, () -> freshReference, true, true, new JdbcApprovalEvidenceStore(jdbc));
+        assertThat(renewed.inspect(created.id()).receiptId()).isEqualTo(renewal.receiptId());
+        assertThat(renewed.inspect(created.id()).blockers()).isEmpty();
+        assertThat(restarted.findById(created.id()).orElseThrow().editVersion()).isEqualTo(approved.editVersion());
+        assertThat(restarted.approvedAcceptance(created.id(), approved.materialRevision())).contains(linked);
+        assertThat(restarted.materialHistory(created.id())).hasSize(1);
+        var readyOwner = new SeasonPlanService(restarted, funding, audit(renewalClock), commands, event -> {}, calendar,
+                renewalClock, MaterialRevisionPersistenceTest::approvedRules, new com.seasonplan.season.api.SeasonReadiness() {
+                    public List<String> blockers(UUID plan) { return renewed.inspect(plan).blockers(); }
+                    public Assessment assess(UUID plan) {
+                        var assessment = renewed.inspect(plan);
+                        return new Assessment(assessment.blockers(), assessment.receiptId(), null, null, null, null, List.of(), List.of(), Set.of());
+                    }
+                }, decisions, null, null, false, true);
+        assertThat(readyOwner.markRitualReady(created.id(), ActorRole.TALENT_COORDINATOR, "coordinator").status()).isEqualTo(SeasonPlanStatus.RITUAL_READY);
+        assertThat(jdbc.queryForObject("select calendar_receipt_id from season_readiness_evidence where season_plan_id=?", UUID.class, created.id()))
+                .isEqualTo(renewal.receiptId());
+        assertThatThrownBy(() -> jdbc.update("delete from season_calendar_renewals where receipt_id=?", renewal.receiptId()))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+    }
+
+    @Test void simultaneousCreatesAreSerializedUnderThePolicyThatIncludesDrafts() throws Exception {
+        var policy = new com.seasonplan.season.application.port.SeasonWindowConflictPolicy() {
+            public String version() { return "test-including-drafts-v1"; }
+            public Map<String, List<String>> conflicts(PlanningAcceptance.Stage stage, SeasonWindowCandidate subject, List<SeasonWindowCandidate> others) {
+                return others.stream().anyMatch(other -> other.material().targetTerritories().equals(subject.material().targetTerritories()))
+                        ? Map.of("targetTerritories", List.of("fixture draft scope is occupied")) : Map.of();
+            }
+        };
+        var clock = Clock.systemUTC();
+        var service = new SeasonPlanService(plans, null, audit(clock), commands, event -> {}, input -> List.of(), clock,
+                TestExecutionRules::snapshot, id -> List.of(), policy, null, null, true, false);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        var territory = "race-" + UUID.randomUUID();
+        java.util.concurrent.Callable<Boolean> attempt = () -> {
+            var input = SeasonPlanTestFixture.validPlanDraft("race");
+            input.setTargetTerritories(List.of(territory));
+            barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            try {
+                service.createDraft(input, ActorRole.FAIRY_PLANNER, "race");
+                return true;
+            } catch (com.seasonplan.shared.domain.DomainValidationException conflict) {
+                assertThat(conflict.fieldErrors()).containsKey("targetTerritories");
+                return false;
+            }
+        };
+        try {
+            var one = pool.submit(attempt);
+            var two = pool.submit(attempt);
+            assertThat(List.of(one.get(15, java.util.concurrent.TimeUnit.SECONDS), two.get(15, java.util.concurrent.TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(true, false);
+        } finally { pool.shutdownNow(); }
+        assertThat(plans.findAll().stream().filter(value -> value.targetTerritories().equals(List.of(territory))).toList()).hasSize(1);
+    }
+
+    @Test void archiveTemplatePolicyControlsVisibilityAndNewDraftContainsOnlyMaterial() {
+        var source = SeasonPlan.rehydrate(UUID.randomUUID(), "SPRING", List.of("template-a"),
+                SeasonPlanTestFixture.validPlanDraft("old-owner").timeWindows(), Map.of("bloom", "early"),
+                SeasonPlanTestFixture.validPlanDraft("old-owner").targetClimateMetrics(), SeasonPlanStatus.ARCHIVED, "old approval",
+                List.of(new ChecklistItem("old evidence", true)), "old-owner", "chief", Instant.EPOCH, Instant.EPOCH,
+                new MaterialRevisionStamp(1, "old-owner", Instant.EPOCH, MaterialRevisionStamp.Reason.CREATE));
+        source.pinExecutionRules(TestExecutionRules.snapshot());
+        commands.create(() -> plans.save(source));
+        var policy = new com.seasonplan.season.application.port.SeasonTemplatePolicy() {
+            public String version() { return "test-archive-access-v1"; }
+            public boolean mayCopy(String actor, Archived value) { return actor.equals("allowed-planner") && source.id().equals(value.id()); }
+            public List<UUID> rank(String actor, MaterialParameters proposal, List<Archived> visible) { return visible.stream().map(Archived::id).toList(); }
+        };
+        var clock = Clock.systemUTC();
+        var service = new SeasonPlanService(plans, null, audit(clock), commands, event -> {}, input -> List.of(), clock,
+                MaterialRevisionPersistenceTest::approvedRules, id -> List.of(), new com.seasonplan.season.adapter.out.fake.EducationalSeasonWindowConflictPolicy(),
+                null, policy, true, false);
+        var allowed = ActorRole.FAIRY_PLANNER;
+        assertThat(service.suggestTemplates(source, allowed, "other").candidates()).isEmpty();
+        assertThatThrownBy(() -> service.copyDraft(source.id(), allowed, "other")).isInstanceOf(com.seasonplan.identity.api.AccessDeniedForRoleException.class);
+        assertThat(service.suggestTemplates(source, allowed, "allowed-planner").candidates()).singleElement()
+                .satisfies(candidate -> assertThat(candidate.archivedPlanId()).isEqualTo(source.id()));
+        var copy = service.copyDraft(source.id(), allowed, "allowed-planner");
+        assertThat(copy.id()).isNotEqualTo(source.id());
+        assertThat(copy.materialSnapshot()).isEqualTo(source.materialSnapshot());
+        assertThat(copy.materialRevision()).isOne();
+        assertThat(copy.status()).isEqualTo(SeasonPlanStatus.DRAFT);
+        assertThat(copy.approvalComment()).isNull();
+        assertThat(copy.approvalConditions()).isEmpty();
+        assertThat(copy.readinessChecklist()).allSatisfy(item -> assertThat(item.complete()).isFalse());
+        assertThat(copy.executionRules().seasonalCatalogVersion()).isEqualTo("approved-test-v2");
+        assertThat(plans.approvedAcceptance(copy.id(), 1)).isEmpty();
+        assertThat(plans.findById(source.id()).orElseThrow().status()).isEqualTo(SeasonPlanStatus.ARCHIVED);
+    }
+
+    @Test void legacyEditRequiresApprovedMappingAndNeverDropsAnExistingTypedSchedule() {
+        var clock = Clock.systemUTC();
+        var policy = new com.seasonplan.season.adapter.out.fake.EducationalSeasonWindowConflictPolicy();
+        var input = SeasonPlanTestFixture.validPlanDraft("mapping-owner");
+        input.setTargetTerritories(List.of("legacy-mapping-fixture"));
+        var unavailable = new SeasonPlanService(plans, null, audit(clock), commands, event -> {}, request -> List.of(), clock,
+                MaterialRevisionPersistenceTest::approvedRules, id -> List.of(), policy, null, null, false, false);
+        assertThatThrownBy(() -> unavailable.createDraft(input, ActorRole.FAIRY_PLANNER, "mapping-owner"))
+                .isInstanceOfSatisfying(com.seasonplan.season.api.PlanningPolicyUnavailableException.class,
+                        error -> assertThat(error.policy()).isEqualTo("legacy-schedule-mapping"));
+        var source = input.timeWindows().get(0);
+        var named = new com.seasonplan.shared.domain.SeasonSchedule(new com.seasonplan.shared.domain.TimeWindow(source.start().minusDays(1), source.end().plusDays(5)),
+                source, new com.seasonplan.shared.domain.TimeWindow(source.start().plusDays(4), source.end().plusDays(4)));
+        var mapping = new com.seasonplan.season.application.port.LegacyScheduleMapping() {
+            public String version() { return "test-approved-legacy-mapping-v3"; }
+            public com.seasonplan.shared.domain.SeasonSchedule map(MaterialParameters source) { return named; }
+        };
+        var owner = new SeasonPlanService(plans, null, audit(clock), commands, event -> {}, request -> List.of(), clock,
+                MaterialRevisionPersistenceTest::approvedRules, id -> List.of(), policy, mapping, null, false, false);
+        var created = owner.createDraft(input, ActorRole.FAIRY_PLANNER, "mapping-owner");
+        assertThat(plans.materialHistory(created.id()).get(0).material().schedule()).isEqualTo(named);
+        assertThat(jdbc.queryForObject("select schedule_provenance from season_planning_acceptance where edit_version=?", String.class, created.editVersion()))
+                .isEqualTo(mapping.version());
+        var resaved = unavailable.updateDraft(created.id(), created.editVersion(), input, ActorRole.FAIRY_PLANNER, "mapping-owner");
+        assertThat(resaved.materialRevision()).isEqualTo(created.materialRevision());
+        assertThat(resaved.schedule()).isEqualTo(named);
+        input.setTargetTerritories(List.of("changed-scope"));
+        assertThatThrownBy(() -> unavailable.updateDraft(created.id(), resaved.editVersion(), input, ActorRole.FAIRY_PLANNER, "mapping-owner"))
+                .isInstanceOfSatisfying(com.seasonplan.season.api.PlanningPolicyUnavailableException.class,
+                        error -> assertThat(error.policy()).isEqualTo("legacy-schedule-mapping"));
+        assertThat(plans.findById(created.id()).orElseThrow().editVersion()).isEqualTo(resaved.editVersion());
+    }
+
+    private static com.seasonplan.audit.application.AuditLogService audit(Clock clock) {
+        return new com.seasonplan.audit.application.AuditLogService(new com.seasonplan.audit.adapter.out.persistence.JdbcAuditLogRepository(jdbc), clock);
+    }
+
+    private static com.seasonplan.reference.domain.ExecutionRuleSnapshot approvedRules() {
+        var rules = TestExecutionRules.snapshot();
+        return new com.seasonplan.reference.domain.ExecutionRuleSnapshot(rules.version(), rules.metrics(), rules.requiredEvents(), rules.seasons(), "approved-test-v2");
     }
 
     private SeasonPlan draft() {

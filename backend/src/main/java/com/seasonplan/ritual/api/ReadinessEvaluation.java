@@ -15,7 +15,11 @@ public interface ReadinessEvaluation {
     }
     void requireCatalog(SeasonFacts plan);
     boolean requiresResourceAuthority(UUID planId, Optional<ReservationFacts> latest);
+    default RitualReadinessChecker.Readiness evaluate(SeasonFacts plan, Optional<ReservationFacts> latest,
+            Optional<ReservationFacts> authoritative, List<TaskFacts> tasks, List<MagicIncident> incidents) {
+        return evaluate(plan, latest, authoritative, tasks, incidents, java.util.Set.of());
+    }
     RitualReadinessChecker.Readiness evaluate(SeasonFacts plan, Optional<ReservationFacts> latest,
-            Optional<ReservationFacts> authoritative, List<TaskFacts> tasks, List<MagicIncident> incidents);
+            Optional<ReservationFacts> authoritative, List<TaskFacts> tasks, List<MagicIncident> incidents, java.util.Set<String> satisfiedConditions);
     void legacyRecordsUnavailable();
 }

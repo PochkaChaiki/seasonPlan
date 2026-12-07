@@ -106,6 +106,7 @@ class LifecycleControllerTest {
         for (var actor : List.of(new CurrentActor(UUID.randomUUID(), "other", Set.of(ActorRole.FAIRY_PLANNER)),
                 new CurrentActor(owner, "coordinator", Set.of(ActorRole.TALENT_COORDINATOR)))) {
             historyMvc(fixture, actor).perform(get("/season-plans/{id}/review-history", plan.id())).andExpect(status().isForbidden());
+            historyMvc(fixture, actor).perform(get("/season-plans/{id}/material-history", plan.id())).andExpect(status().isForbidden());
         }
     }
 
@@ -170,6 +171,70 @@ class LifecycleControllerTest {
     }
 
     @Test
+    void editRequiresTheExactSnapshotTokenAndRejectsReplay() throws Exception {
+        String body = """
+                {"seasonType":"SPRING","targetTerritories":["north-grove"],
+                 "timeWindows":[{"start":"2026-03-01T09:00:00","end":"2026-03-01T12:00:00"}],
+                 "naturalPhenomenonParameters":{"bloom":"early"},"targetClimateMetrics":{"temperature":17.5,"humidity":60.0,"pollen_density":1.0}}
+                """;
+        var created = mvc.perform(post("/season-plans").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        String id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(created.getContentAsString()).get("id").asText();
+        mvc.perform(patch("/season-plans/{id}", id).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isPreconditionRequired()).andExpect(jsonPath("$.code").value("PLAN_EDIT_TOKEN_REQUIRED"));
+        mvc.perform(patch("/season-plans/{id}", id).header("If-Match", "*").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("PLAN_EDIT_TOKEN_INVALID"));
+        String token = mvc.perform(get("/season-plans/{id}", id)).andExpect(status().isOk()).andReturn().getResponse().getHeader("ETag");
+        org.assertj.core.api.Assertions.assertThat(token).isNotBlank().isEqualTo(created.getHeader("ETag"));
+        mvc.perform(patch("/season-plans/{id}", id).header("If-Match", token).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(12));
+        mvc.perform(patch("/season-plans/{id}", id).header("If-Match", token).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isPreconditionFailed()).andExpect(jsonPath("$.code").value("PLAN_EDIT_TOKEN_STALE"));
+    }
+
+    @Test
+    void typedScheduleIsValidatedAndVisibleInAuthorizedMaterialHistory() throws Exception {
+        String plan = """
+                {"seasonType":"SPRING","targetTerritories":["history-grove"],
+                 "timeWindows":[{"start":"2026-03-01T09:00:00","end":"2026-03-01T12:00:00"}],
+                 "naturalPhenomenonParameters":{"bloom":"early"},"targetClimateMetrics":{"temperature":17.5,"humidity":60.0,"pollen_density":1.0},
+                 "schedule":%s}
+                """;
+        mvc.perform(post("/season-plans").contentType(MediaType.APPLICATION_JSON).content(plan.formatted("{}")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors['schedule.seasonPeriod']").isArray());
+        String typed = """
+                {"seasonPeriod":{"start":"2026-03-01T00:00:00","end":"2026-04-01T00:00:00"},
+                 "launchWindow":{"start":"2026-03-01T09:00:00","end":"2026-03-01T12:00:00"},
+                 "completionWindow":{"start":"2026-03-31T09:00:00","end":"2026-03-31T12:00:00"}}
+                """;
+        String created = mvc.perform(post("/season-plans").contentType(MediaType.APPLICATION_JSON).content(plan.formatted(typed)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(12)).andReturn().getResponse().getContentAsString();
+        String id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(created).get("id").asText();
+        mvc.perform(get("/season-plans/{id}/material-history", id)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].stamp.number").value(1))
+                .andExpect(jsonPath("$[0].material.schedule.seasonPeriod").isMap())
+                .andExpect(jsonPath("$[0].material.schedule.launchWindow").isMap())
+                .andExpect(jsonPath("$[0].material.schedule.completionWindow").isMap());
+    }
+
+    @Test
+    void draftTemplateCopyRequiresArchivedSourceAndDoesNotReuseEvidence() throws Exception {
+        var fixture = SeasonPlanTestFixture.create();
+        UUID owner = UUID.randomUUID();
+        var actor = new CurrentActor(owner, "owner", Set.of(ActorRole.FAIRY_PLANNER));
+        var draft = fixture.seasonPlanService().createDraft(SeasonPlanTestFixture.validPlanDraft(owner.toString()), ActorRole.FAIRY_PLANNER, owner.toString());
+        var web = historyMvc(fixture, actor);
+        web.perform(post("/season-plans/{id}/copy-draft", draft.id())).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.status").isArray());
+    }
+
+    @Test
+    void unconfiguredTemplateSimilarityFailsClosed() throws Exception {
+        mvc.perform(post("/season-plans/template-search").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.policy").value("season-template"));
+    }
+
+    @Test
     void verifiedPlanCannotBePatchedByPlanner() throws Exception {
         SeasonPlanTestFixture fixture = SeasonPlanTestFixture.create();
         UUID plannerId = UUID.randomUUID();
@@ -178,7 +243,8 @@ class LifecycleControllerTest {
         fixture.seasonPlanService().verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "chief");
         var actor = new CurrentActor(plannerId, "planner", Set.of(ActorRole.FAIRY_PLANNER));
         MockMvc plannerMvc = historyMvc(fixture, actor);
-        plannerMvc.perform(patch("/season-plans/{id}", plan.id()).contentType(MediaType.APPLICATION_JSON).content("""
+        String token = plannerMvc.perform(get("/season-plans/{id}", plan.id())).andReturn().getResponse().getHeader("ETag");
+        plannerMvc.perform(patch("/season-plans/{id}", plan.id()).header("If-Match", token).contentType(MediaType.APPLICATION_JSON).content("""
                 {"seasonType":"SUMMER","targetTerritories":["north-grove"],
                  "timeWindows":[{"start":"2026-03-01T09:00:00","end":"2026-03-01T12:00:00"}],
                  "naturalPhenomenonParameters":{"bloom":"early"},"targetClimateMetrics":{"temperature":17.5,"humidity":60.0,"pollen_density":1.0}}

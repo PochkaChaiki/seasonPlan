@@ -10,7 +10,7 @@ import java.util.*;
 public final class PollenOperationsFacade implements PollenOperations {
     private final PollenService service;
     public PollenOperationsFacade(PollenService service) { this.service = service; }
-    private ReservationFacts facts(PollenReservation value) { return new ReservationFacts(value.id(), value.seasonPlanId(), value.requestedAmount(), value.confirmedAmount(), value.status(), value.comment(), value.confirmedBy(), service.bindingRevision(value.id(), value.seasonPlanId()), service.unresolved(value.seasonPlanId())); }
+    private ReservationFacts facts(PollenReservation value) { return service.facts(value); }
     @Override public ReservationFacts requestReservation(UUID planId, int amount, ActorRole role, String actorId) { return facts(service.requestReservation(planId, amount, role, actorId)); }
     @Override public ReservationFacts requestReservation(UUID planId, UUID requestId, int amount, ActorRole role, String actorId) { return facts(service.requestReservation(planId, requestId, amount, role, actorId)); }
     @Override public ReservationFacts confirmReservation(UUID id, int amount, String comment, ActorRole role, String actorId) { return facts(service.confirmReservation(id, amount, comment, role, actorId)); }

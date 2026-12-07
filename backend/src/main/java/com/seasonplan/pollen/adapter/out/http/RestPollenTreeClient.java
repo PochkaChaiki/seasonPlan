@@ -1,6 +1,9 @@
 package com.seasonplan.pollen.adapter.out.http;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seasonplan.pollen.application.port.PollenTreeClient;
+import com.seasonplan.pollen.application.port.PollenProviderRejectedException;
 import com.seasonplan.shared.application.NotFoundException;
 import com.seasonplan.pollen.api.PollenTreeUnavailableException;
 import com.seasonplan.shared.domain.DomainValidationException;
@@ -12,6 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
@@ -22,6 +26,9 @@ import java.util.UUID;
 
 /** Proposed Tree JSON contract, not a verified provider API. No local authority, fallback or command retries. */
 public final class RestPollenTreeClient implements PollenTreeClient {
+    private static final int MAX_DENIAL_BYTES = 4096;
+    private static final com.fasterxml.jackson.databind.ObjectReader CAPACITY_DENIAL_READER = new ObjectMapper()
+            .readerFor(CapacityDenial.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private final RestClient client;
 
     public RestPollenTreeClient(RestClient client) {
@@ -124,7 +131,7 @@ public final class RestPollenTreeClient implements PollenTreeClient {
                                              String comment, String actorId) {
         PollenReservation result = findById(id).orElseThrow(() -> new NotFoundException("pollen reservation not found"));
         try { result.requiresDecision(status, confirmedAmount, comment, actorId); }
-        catch (com.seasonplan.shared.domain.DomainValidationException denial) { throw new com.seasonplan.pollen.application.port.PollenProviderRejectedException(denial.fieldErrors()); }
+        catch (com.seasonplan.shared.domain.DomainValidationException denial) { throw new PollenProviderRejectedException(denial.fieldErrors()); }
         return result;
     }
 
@@ -181,11 +188,11 @@ public final class RestPollenTreeClient implements PollenTreeClient {
             if (body != null) request.contentType(MediaType.APPLICATION_JSON).body(body);
             return request.exchange((outbound, response) -> {
                 int status = response.getStatusCode().value();
-                if (status == 404) {
-                    if (lookup) return null;
-                    if (denialField != null) throw new NotFoundException("Pollen Tree resource not found");
-                }
+                if (status == 404 && lookup) return null;
+                // A mutation 404 reports neither authoritative rejection nor absence.
                 if (denialField != null && (status == 400 || status == 409 || status == 422)) {
+                    if ((status == 409 || status == 422) && List.of("requestedAmount", "confirmedAmount").contains(denialField)
+                            && isCapacityDenial(response)) throw PollenProviderRejectedException.insufficientCapacity(denialField);
                     throw invalid(denialField, "Pollen Tree rejected the operation");
                 }
                 require(status == 200 || (method == HttpMethod.POST && status == 201));
@@ -196,6 +203,20 @@ public final class RestPollenTreeClient implements PollenTreeClient {
         } catch (RestClientException error) {
             // Do not retain response bodies or credential-bearing transport diagnostics.
             throw unavailable();
+        }
+    }
+
+    private static boolean isCapacityDenial(RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse response) {
+        var type = response.getHeaders().getContentType();
+        if (type == null || !MediaType.APPLICATION_JSON.isCompatibleWith(type)) return false;
+        try {
+            byte[] body = response.getBody().readNBytes(MAX_DENIAL_BYTES + 1);
+            if (body.length > MAX_DENIAL_BYTES) return false;
+            CapacityDenial denial = CAPACITY_DENIAL_READER.readValue(body);
+            return denial != null && "pollen-tree-v1".equals(denial.contractVersion())
+                    && "INSUFFICIENT_CAPACITY".equals(denial.code());
+        } catch (IOException malformedDenial) {
+            return false;
         }
     }
 
@@ -212,7 +233,7 @@ public final class RestPollenTreeClient implements PollenTreeClient {
     }
 
     private static DomainValidationException invalid(String field, String message) {
-        return new com.seasonplan.pollen.application.port.PollenProviderRejectedException(Map.of(field, List.of(message)));
+        return new PollenProviderRejectedException(Map.of(field, List.of(message)));
     }
 
     public record AuthorityResponse(Boolean authoritativeKnown, ReservationResponse reservation) {}
@@ -220,6 +241,7 @@ public final class RestPollenTreeClient implements PollenTreeClient {
     public record ConfirmationRequest(int confirmedAmount, String comment, String actorId) {}
     public record RejectionRequest(String comment, String actorId) {}
     public record ConsumptionRequest(UUID clientEventId, BigDecimal grams) {}
+    private record CapacityDenial(String contractVersion, String code) { }
     public record CapacityResponse(BigDecimal availableGrams, String version) {}
     public record ReservationResponse(UUID id, UUID seasonPlanId, UUID requestId, BigDecimal requestedAmount,
                                       BigDecimal confirmedAmount, String status, String comment, String confirmedBy) {}

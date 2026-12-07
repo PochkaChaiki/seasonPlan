@@ -59,7 +59,9 @@ class MagicTaskServiceTest {
 
     @Test
     void onlyApprovedPlansAcceptTasksAndOnlyCoordinatorsCanPrepareThem() {
-        var draft = plans.createDraft(SeasonPlanTestFixture.validPlanDraft("planner"), ActorRole.FAIRY_PLANNER, "planner");
+        var input = SeasonPlanTestFixture.validPlanDraft("planner");
+        input.setTargetTerritories(java.util.List.of("independent-draft-territory"));
+        var draft = plans.createDraft(input, ActorRole.FAIRY_PLANNER, "planner");
         assertThatThrownBy(() -> tasks.createTask(draft.id(), SeasonPlanTestFixture.validTaskDraft(),
                 ActorRole.TALENT_COORDINATOR, "coordinator")).isInstanceOf(DomainValidationException.class);
         assertThatThrownBy(() -> tasks.createTask(plan.id(), SeasonPlanTestFixture.validTaskDraft(),
@@ -153,7 +155,11 @@ class MagicTaskServiceTest {
         var assignments = org.mockito.Mockito.mock(com.seasonplan.work.application.port.FairyAssignmentRepository.class);
         var planRepository = org.mockito.Mockito.mock(com.seasonplan.season.application.port.SeasonPlanRepository.class);
         org.mockito.Mockito.when(planRepository.findById(plan.id())).thenReturn(java.util.Optional.of(fixture.seasonPlanService().get(plan.id())));
-        var service = new MagicTaskService(repository, assignments, new com.seasonplan.season.application.SeasonQueryService(planRepository), fixture.auditLogService(), new DirectTestTransaction(), java.time.Clock.systemUTC());
+        var service = new MagicTaskService(repository, assignments, new com.seasonplan.season.application.SeasonQueryService(planRepository), fixture.auditLogService(), new DirectTestTransaction(), java.time.Clock.systemUTC(),
+                com.seasonplan.season.api.EmergencyRestrictions.unconfigured(),
+                new com.seasonplan.work.application.AssignmentConfirmationNotices(
+                        org.mockito.Mockito.mock(com.seasonplan.work.application.port.ParticipantAccountLink.class),
+                        org.mockito.Mockito.mock(com.seasonplan.notification.api.NotificationOutbox.class)), SeasonPlanTestFixture.legacyParticipants());
         MagicTask task = SeasonPlanTestFixture.validTaskDraft(); task.setId(UUID.randomUUID()); task.setSeasonPlanId(plan.id()); repository.save(task, "actor");
         var legacy = new FairyAssignment(UUID.randomUUID(), task.id(), "fairy", "LEAD", task.requiredTalent(), AssignmentStatus.CONFIRMED);
         org.mockito.Mockito.when(assignments.findByMagicTaskId(task.id())).thenReturn(java.util.List.of(legacy));

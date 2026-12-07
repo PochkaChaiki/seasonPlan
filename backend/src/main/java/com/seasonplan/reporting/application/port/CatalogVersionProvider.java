@@ -1,7 +1,3 @@
 package com.seasonplan.reporting.application.port;
-
-import java.util.UUID;
-
-public interface CatalogVersionProvider {
-    String forPlan(UUID planId);
-}
+/** Legacy source-compatible alias. Public composition uses reporting.api. */
+public interface CatalogVersionProvider extends com.seasonplan.reporting.api.CatalogVersionProvider { }

@@ -11,8 +11,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
 
-/** Transactional event and per-recipient/channel delivery storage. */
-@Repository
+/** Transactional event and per-intent/channel resolution storage. */
+@Repository("pollenConsumptionOutbox")
 public class JdbcNotificationOutbox implements NotificationOutbox {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
@@ -33,15 +33,14 @@ public class JdbcNotificationOutbox implements NotificationOutbox {
                 """, event.deduplicationKey(), event.seasonPlanId(), event.type(),
                 JdbcJson.write(mapper, event.recipients()), JdbcJson.write(mapper, event.channels()),
                 event.message(), Timestamp.from(event.occurredAt()));
-        if (inserted == 0) return;
-        for (String recipient : event.recipients()) {
-            for (Channel channel : event.channels()) {
-                jdbc.update("""
-                        insert into notification_outbox_deliveries (event_id, recipient, channel, next_attempt_at, expires_at)
-                        values (?, ?, ?, ?, ?) on conflict do nothing
-                        """, event.deduplicationKey(), recipient, channel.name(), Timestamp.from(event.occurredAt()),
-                        Timestamp.from(event.occurredAt().plusSeconds(24 * 60 * 60)));
-            }
-        }
+        if (inserted == 0 || event.recipients().isEmpty() || event.channels().isEmpty()) return;
+        jdbc.update("""
+                insert into notification_recipient_resolutions (event_id, intent, channels, next_attempt_at, expires_at)
+                select e.event_id, targets.intent, array(select jsonb_array_elements_text(e.channels)),
+                       e.occurred_at, e.occurred_at + interval '24 hours'
+                  from notification_outbox e
+                  cross join lateral jsonb_array_elements_text(e.recipients) targets(intent)
+                 where e.event_id = ?
+                """, event.deduplicationKey());
     }
 }

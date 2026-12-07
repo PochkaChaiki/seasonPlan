@@ -68,9 +68,18 @@ public class SeasonPlanTestFixture {
                 new com.seasonplan.work.application.WorkQueryService(magicTasks, fairyAssignments), resources,
                 org.mockito.Mockito.mock(com.seasonplan.response.api.ResponseQueries.class), new com.seasonplan.ritual.domain.RitualReadinessPolicy());
         SeasonPlanService seasonPlanService = new SeasonPlanService(plans, new com.seasonplan.workflows.application.PollenResourceEvidenceSource(resources),
-                auditLogService, new DirectTestTransaction(), reviewEvents::add, new com.seasonplan.reference.application.CalendarValidationService(new AllowingNaturalCalendarClient()), clock, TestExecutionRules::snapshot, readiness);
-        MagicTaskService magicTaskService = new MagicTaskService(magicTasks, fairyAssignments, new com.seasonplan.season.application.SeasonQueryService(plans), auditLogService, new DirectTestTransaction(), clock);
+                auditLogService, new DirectTestTransaction(), reviewEvents::add, new com.seasonplan.reference.application.CalendarValidationService(new AllowingNaturalCalendarClient()), clock, TestExecutionRules::snapshot, readiness, new com.seasonplan.season.adapter.out.fake.EducationalSeasonWindowConflictPolicy(), null, null, true, false);
+        MagicTaskService magicTaskService = new MagicTaskService(magicTasks, fairyAssignments, new com.seasonplan.season.application.SeasonQueryService(plans), auditLogService, new DirectTestTransaction(), clock, com.seasonplan.season.api.EmergencyRestrictions.unconfigured(),
+                new com.seasonplan.work.application.AssignmentConfirmationNotices(
+                        org.mockito.Mockito.mock(com.seasonplan.work.application.port.ParticipantAccountLink.class), reviewEvents::add), legacyParticipants());
         return new SeasonPlanTestFixture(seasonPlanService, pollenService, magicTaskService, auditLogService, reviewEvents, new com.seasonplan.season.application.SeasonQueryService(plans), new com.seasonplan.work.application.WorkQueryService(magicTasks, fairyAssignments), plans);
+    }
+
+    static com.seasonplan.work.api.ParticipantQueries legacyParticipants() {
+        var directory = org.mockito.Mockito.mock(com.seasonplan.work.api.ParticipantQueries.class);
+        org.mockito.Mockito.when(directory.get(org.mockito.ArgumentMatchers.anyString()))
+                .thenThrow(new com.seasonplan.shared.application.NotFoundException("no provisioned participant"));
+        return directory;
     }
 
     public com.seasonplan.season.application.port.SeasonPlanRepository seasonRepository() { return seasonRepository; }

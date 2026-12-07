@@ -113,7 +113,10 @@ class ExecutionTestFixture {
         setStatus(status);
         rituals = new RitualService(new com.seasonplan.season.application.SeasonQueryService(plans), new com.seasonplan.season.application.SeasonLifecycleService(plans, transactions, audit, clock), ritualPort, new com.seasonplan.response.application.ResponseQueryService(incidentPort, correctionPort),
                 id -> new RitualReadinessChecker.Readiness(readinessBlockers,
-                        participants, Set.of("LAUNCH_VALIDATED")), transactions, audit, clock);
+                        participants, Set.of("LAUNCH_VALIDATED")), transactions, audit, clock,
+                new com.seasonplan.season.application.EmergencyRestrictionService((season, attempt, roles, actor) ->
+                        new com.seasonplan.season.api.OperationalSeasonControl.Decision("EMERGENCY_DIAGNOSTIC".equals(attempt.detail()),
+                                "fixture-diagnostics-v1", "explicit test diagnostic policy"), audit));
         metricReactions = new com.seasonplan.response.application.MetricReactionService(incidentPort, correctionPort,
                 new com.seasonplan.season.application.SeasonLifecycleService(plans, transactions, audit, clock), transactions, outbox, audit, clock);
         monitoring = new MonitoringService(new com.seasonplan.season.application.SeasonQueryService(plans), metricPort,

@@ -21,6 +21,18 @@ public interface PollenTreeClient {
         public PollenUsage snapshot() { return new PollenUsage(reservationId, confirmedGrams, actualGrams, version); }
     }
 
+    record CancellationClearance(UUID planId, String providerVersion, String receiptId, boolean clear) {
+        public CancellationClearance {
+            java.util.Objects.requireNonNull(planId);
+            if (providerVersion == null || providerVersion.isBlank() || receiptId == null || receiptId.isBlank())
+                throw new IllegalArgumentException("Authoritative cancellation evidence required");
+        }
+    }
+    /** No open, allocated, pending or unresolved agreements. An ordinary not-found does not provide this evidence. */
+    default Optional<CancellationClearance> cancellationClearance(UUID planId) { return Optional.empty(); }
+
+    default Optional<PollenAmendmentClient> amendmentClient() { return Optional.empty(); }
+
     PollenCapacity capacity();
     Optional<PollenReservation> findById(UUID reservationId);
     Optional<PollenReservation> findLatestBySeasonPlanId(UUID seasonPlanId);

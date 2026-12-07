@@ -15,9 +15,9 @@ public final class ExecutionJdbcSupport {
     public static Timestamp timestamp(Instant value) { return value == null ? null : Timestamp.from(time(value)); }
     public static Instant instant(Timestamp value) { return value == null ? null : value.toInstant(); }
     public static void requireCanonical(JdbcTemplate jdbc, String table, String planColumn, UUID planId) {
-        String sql = "select count(*) from " + table + " where canonical is null" + (planId == null ? "" : " and " + planColumn + " = ?");
-        Integer count = planId == null ? jdbc.queryForObject(sql, Integer.class) : jdbc.queryForObject(sql, Integer.class, planId);
-        if (count != null && count > 0) throw new com.seasonplan.shared.application.LegacyExecutionMetadataException(table);
+        String sql = "select exists (select 1 from " + table + " where canonical is null" + (planId == null ? "" : " and " + planColumn + " = ?") + ")";
+        Boolean exists = planId == null ? jdbc.queryForObject(sql, Boolean.class) : jdbc.queryForObject(sql, Boolean.class, planId);
+        if (Boolean.TRUE.equals(exists)) throw new com.seasonplan.shared.application.LegacyExecutionMetadataException(table);
     }
     public static boolean sameTime(Instant first, Instant second) { return Objects.equals(time(first), time(second)); }
 }

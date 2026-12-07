@@ -7,6 +7,7 @@ import com.seasonplan.response.api.MetricReactions;
 import com.seasonplan.response.application.port.CorrectionActionRepository;
 import com.seasonplan.response.application.port.MagicIncidentRepository;
 import com.seasonplan.response.domain.CorrectionAction;
+import com.seasonplan.response.domain.IncidentResponsePolicy;
 import com.seasonplan.response.domain.MagicIncident;
 import com.seasonplan.season.api.CommandTransaction;
 import com.seasonplan.season.api.SeasonLifecycle;
@@ -32,7 +33,12 @@ public final class MetricReactionService implements MetricReactions {
         this.transactions = transactions; this.outbox = outbox; this.audit = audit; this.clock = clock;
     }
     @Override public Result react(UUID planId, UUID metricId, Reaction specification, String actorId) {
+        return react(planId, metricId, specification, null, actorId);
+    }
+    @Override public Result react(UUID planId, UUID metricId, Reaction specification, CorrectionTrigger correction, String actorId) {
         return transactions.execute(planId, () -> {
+            boolean enterCorrection = correction != null
+                    && (!specification.hasIncident() || specification.incident().severity() != Severity.CRITICAL);
             UUID incidentId = null, correctionId = null;
             if (specification.hasIncident()) {
                 // Stable owner identity permits retry without a second incident or a new persistence schema.
@@ -44,21 +50,29 @@ public final class MetricReactionService implements MetricReactions {
                             spec.cause(), spec.consequences(), actorId, clock.instant());
                     incidents.save(incident);
                     if (incident.critical()) lifecycle.enterEmergency(planId, actorId);
-                    audit.append(planId, AuditAction.MAGIC_INCIDENT_REGISTERED, actorId, incidentId.toString());
+                    audit.appendForObject(planId, incidentId.toString(), AuditAction.MAGIC_INCIDENT_REGISTERED, actorId, incidentId.toString());
                     notify("critical-metric:" + metricId, planId, specification.criticalAlert());
                 }
             }
             if (specification.hasCorrection()) {
                 var spec = specification.correction();
                 var existing = actions.byKey(spec.key());
-                if (existing.isPresent()) correctionId = existing.get().id();
-                else {
+                if (existing.isPresent()) {
+                    var action = existing.get();
+                    IncidentResponsePolicy.requireMetricCorrectionScope(planId, incidentId, action);
+                    correctionId = action.id();
+                } else {
                     var action = CorrectionAction.open(UUID.randomUUID(), planId, incidentId, spec.key(), spec.description(), spec.owner(), spec.deadline());
                     actions.save(action);
                     correctionId = action.id();
-                    audit.append(planId, AuditAction.CORRECTION_ACTION_CREATED, actorId, action.id().toString());
+                    audit.appendForObject(planId, action.id().toString(), AuditAction.CORRECTION_ACTION_CREATED, actorId, action.id().toString());
                     if (specification.correctionAlert() != null) notify("correction:" + action.id(), planId, specification.correctionAlert());
                 }
+            }
+            if (enterCorrection) {
+                var evidence = new SeasonLifecycle.MetricCorrectionEvidence(planId, metricId, incidentId, correctionId,
+                        correction.targetRevision(), correction.ruleVersion(), correction.assessmentPolicyVersion());
+                lifecycle.enterMetricCorrection(planId, evidence, actorId);
             }
             return new Result(incidentId, correctionId);
         });

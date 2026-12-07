@@ -4,6 +4,7 @@ import com.seasonplan.season.domain.SeasonPlanStatus;
 import com.seasonplan.season.domain.ApprovalCondition;
 import com.seasonplan.reference.domain.ExecutionRuleSnapshot;
 import com.seasonplan.shared.domain.TimeWindow;
+import com.seasonplan.shared.domain.SeasonSchedule;
 import java.time.Instant;
 import java.util.*;
 
@@ -12,7 +13,7 @@ public record SeasonFacts(UUID id, String seasonType, List<String> targetTerrito
                           Map<String, String> naturalPhenomenonParameters, Map<String, Double> targetClimateMetrics,
                           SeasonPlanStatus status, String approvalComment, List<ChecklistFact> readinessChecklist,
                           String createdBy, String updatedBy, Instant createdAt, Instant updatedAt,
-                          List<ApprovalCondition> approvalConditions, ExecutionRuleSnapshot executionRules, long materialRevision) {
+                          List<ApprovalCondition> approvalConditions, ExecutionRuleSnapshot executionRules, long materialRevision, UUID editVersion, SeasonSchedule schedule) {
     public record ChecklistFact(String key, boolean complete) { }
     public SeasonFacts {
         // Preserve invalid draft values for domain validation, including null map values and list elements.

@@ -1,14 +1,16 @@
-# Proposed system architecture
+# System architecture and module contracts
 
 ## 1. Scope and source documents
 
-This proposal uses only:
+The architecture requirements are derived from:
 
 - [Use Case Specification](arch_docs/USE_CASE_SPECIFICATION.md), UC-1–UC-5.
 - [System Requirements Specification](arch_docs/SYSTEM_REQUIREMENTS_SPECIFICATION.md), called **SRS** below.
 - [Vision](arch_docs/VISION.md).
 
-The existing implementation and project structure were not inspected or used. All structures below are proposals, not descriptions of existing code. Items marked **Open decision** need business or infrastructure agreement before implementation.
+Sections 2–13 retain the normative architecture, requirements and implementation approach. Section 14 records the inspected implementation and its public module boundaries. A target, proposed provider contract or open decision is not a claim of completed functionality.
+
+The current implementation is a capability-based modular monolith. Section 14 describes as-built UC-1–UC-5 backend behavior, including gates and limits. Undefined business rules must be explicit owner-defined policy ports and fail closed until an approved policy is configured. External client contracts may be proposed and tested against local stub servers, but that does not establish real provider support. Existing Visual Paradigm deliverables are outside this implementation task and must not be regenerated or overwritten.
 
 ## 2. Architecture decision: modular monolith
 
@@ -305,7 +307,7 @@ Four-hour backups also do not guarantee zero audit loss after total storage fail
 
 ## 9. API and interface design
 
-Use `/api/v1` as the REST boundary. Representative resources and commands:
+The proposed versioned REST naming below is a design outline, not a route migration. The installed Spring paths and their compatibility rules are in §14. The existing development proxy strips the browser's `/api` prefix.
 
 ```text
 GET/POST   /api/v1/seasons
@@ -482,3 +484,773 @@ For production implementation, use red–green–refactor TDD:
 - Load tests for the agreed user/event/metric targets and restore tests for protected data.
 
 **Result:** one deployable backend, one database and clear business-module boundaries, with consistent season control and replaceable external integrations—without microservices.
+
+## 14. Inspected implementation and interface completion
+
+This section is an implementation inventory, not release acceptance. Public business contracts are under `backend/src/main/java/com/seasonplan/<capability>/api`. Logical capabilities share one Maven artifact and one Spring application. Package boundaries are checked by architecture tests; they are not separate deployments or databases.
+
+### 14.1 Provided and required ports
+
+A **provided port** is a command, query or decision capability offered to callers. A **required port** describes evidence, storage or an external capability needed by its owner. An `api` package can contain both. Immutable facts are contract values, not executable services. Repositories remain private owner contracts even when they appear in a hexagonal architecture diagram.
+
+| Owner | Inspected provided contracts | Required ports, adapters and gates |
+|---|---|---|
+| `season` | `SeasonPlanning` (including `SeasonTemplates`), `SeasonQueries`, `SeasonCalendarStatus`, `SeasonApprovalEvidence`, `ReservationRejection`, `SeasonLifecycle`, `OperationalSeasonControl`, `EmergencyRestrictions`, `SeasonBrowseQueries` | `ResourceEvidenceSource`, `SeasonReadiness`, `CommandTransaction`, private season/decision stores, calendar, audit and outbox. Operational commands require `OperationalSeasonEvidence` and `OperationalSeasonPolicy`; emergency operation owners call the gate backed by `EmergencyRestrictionPolicy`. See §§14.9–14.10. The bounded browse and material-history views are in §14.12. |
+| `pollen` | `PollenOperations`, `PollenResources`, `LocalPollenQueries` | Private `PollenTreeClient`, `PollenIntentRepository`, `PollenDemandReceipts`, `RemoteCommandBoundary`; season facts/restrictions, audit and outbox. Versioned demand, amendment and consumption-warning policies, archived usage evidence and optional provider capabilities are required as applicable. See §14.10. The Tree remains resource authority. |
+| `work` | `WorkPreparation`, `WorkQueries`, `AssignmentParticipation`, `AssignmentReplanning`, `ParticipantQueries`, `ParticipantProvisioning`, `WorkTaskQueries`, `WorkExecution` | Private task/assignment, account-link, replacement, provisioning, execution and deadline-job repositories; season facts, command transactions, audit and notification outbox. Versioned replacement, provisioning, execution and deadline policies fail closed when unconfigured. See §14.5 and §14.8. |
+| `ritual` | `RitualCommands`, `RitualQueries`, pure `ReadinessEvaluation` | `RitualReadinessChecker`, `RitualAuthority`, private session/start-operation repositories, season facts/lifecycle, response facts, transaction and audit. Start/event/finish/history HTTP is wired. New launch and successful completion fail closed without approved authority. See 14.6. |
+| `monitoring` | `MetricIngestion`, `MetricQueries`, `MetricHistoryQueries` | Private metric/evidence repositories and `MetricImportJobs`; `MetricAssessmentPolicy`, `MetricSourceClient`, `MetricSourcePolicy`, season facts/transaction, `MetricReactions`, audit and clock. Record/import/history HTTP and durable leased cursor polling are wired. Approved source authority and assessment policies remain required. See §14.6 and §14.8. |
+| `response` | `ResponseCommands`, `ResponseQueries`, `MetricReactions`, `IncidentQueries`, `ResponseHistoryQueries` | Private incident/action/history repositories and `CorrectionEscalationJobs`; `ResponseOperationPolicy`, `CorrectionEscalationPolicy`, season facts/lifecycle, transaction, audit and outbox. Manual commands/history HTTP and durable policy-gated escalation are implemented. Approved escalation policy remains required. Recovery uses the separate season owner (§14.10). See §14.6 and §14.8. |
+| `reporting` | `SeasonReporting`: generation, presentation versions, approval/completion, history/version, comparison/KPI, export, archive; `ReportHistoryQueries`; internal `ApprovedReportEvidence` | `SeasonReportingService` guards production sequencing and policies; JDBC immutable versions, owner-source adapters, real HTML/PDF exporter and bootstrap/HTTP wiring are implemented. Approved KPI/comparison/sequencing policies remain configuration prerequisites. |
+| `reference` | `NaturalCalendarValidation`, `ReferenceData`; immutable request, evidence, receipt and catalog values | Private `NaturalCalendarClient` compatibility port, `CalendarEvidenceClient`, `CalendarEvidenceRepository` and versioned `CalendarEvidencePolicy`. Trusted HTTPS proposal client and persisted evidence are implemented. Approved freshness and seasonal category/role policies remain required in production. Calendar receipts link to accepted revisions (§14.8–14.9). |
+| `identity` | `CurrentActorProvider`, `LocalUserAdministration`, `RecipientDirectory`, `UserReferenceQueries`, actor/permission values and `LifecycleAccessPolicy` | Private account, hashing and transaction ports. Directory facts are active account UUIDs and minimal display references, not credentials, security objects or email addresses. See §14.11. |
+| `audit` | `AuditTrail`, `AuditQueries` | Private append-only JDBC storage and indexed read projection. Read-only HTTP checks the active session account in identity. No HTTP append, update or delete. See §14.11. |
+| `notification` | `NotificationOutbox`, `NotificationInboxQueries` | `NotificationRecipientDirectory`, `NotificationDeliveryGateway` and `NotificationRecipientResolver` are required ports. JDBC intent resolution and per-user channel state; optional UUID-to-email settings and SMTP adapter. See §14.11. |
+
+`bootstrap`, `workflows` and `shared` are composition/support packages. They must not acquire artificial business APIs merely to populate a diagram. `shared` must not become a shared business model.
+
+### 14.2 Runtime assembly and dependency direction
+
+`bootstrap/LifecycleConfiguration.java` assembles owner services, public facades, JDBC adapters and cross-module evidence adapters. Other bootstrap configurations assemble identity, audit, external pollen access and notification delivery. A composition root may refer to concrete implementations to construct them; business consumers must use provided contracts.
+
+```mermaid
+flowchart TB
+    Browser[React client] --> HTTP[Authenticated HTTP adapters]
+    HTTP --> Planning[season: SeasonPlanning]
+    HTTP --> Preparation[work: WorkPreparation]
+    HTTP --> Pollen[pollen: PollenOperations]
+    Planning --> Resources[season-required ResourceEvidenceSource]
+    Resources --> ResourceAdapter[workflows: PollenResourceEvidenceSource]
+    ResourceAdapter --> Pollen
+    Planning --> Readiness[season-required SeasonReadiness]
+    Readiness --> Collector[workflows: ComputedRitualReadinessChecker]
+    Collector --> SeasonFacts[season: SeasonQueries]
+    Collector --> WorkFacts[work: WorkQueries]
+    Collector --> Pollen
+    Collector --> ResponseFacts[response: ResponseQueries]
+    Collector --> Evaluation[ritual: ReadinessEvaluation]
+```
+
+This diagram shows the planning and preparation subset. See §§14.5–14.13 for installed operational, reporting, delivery and read assemblies, routes and interactions.
+
+The readiness collector implements both `SeasonReadiness` and `RitualReadinessChecker`. It obtains immutable facts through owner APIs and passes them to the ritual domain through `ReadinessEvaluation`. The collector does not own readiness rules. Season consumes the result without importing a ritual implementation. Pollen can read `SeasonQueries` without creating a reverse implementation dependency.
+
+Within each implemented capability:
+
+```text
+Incoming HTTP/scheduler/module caller
+              |
+       Provided Java port
+              |
+       Application orchestration ----> Domain entities/policies
+              |
+       Required port/interface <----- JDBC/HTTP/SMTP adapter
+```
+
+The final arrow denotes an adapter implementing the required interface. Application/domain code must not depend on that concrete adapter. Not every capability needs every adapter type.
+
+### 14.3 Consistency and integration boundaries
+
+Participating local owner operations share the transaction manager and `CommandTransaction` season-row lock. State, audit and outbox changes can commit together without foreign repository access. Direct module API calls are permitted in an acyclic dependency graph; not every call requires a separate workflow object.
+
+External pollen mutations are not part of the PostgreSQL transaction. Durable intent, remote dispatch, independently saved receipt and local application are separate phases. Unknown outcomes cannot authorize blind replay or current-revision funding. Scheduled external ingestion likewise needs durable progress and idempotent owner commands; a scheduler annotation alone is not restart-safe delivery.
+
+### 14.4 Completion and policy evidence
+
+The backend completion task includes public command/query coverage, owner implementations, persistence, HTTP wiring, background work, proposed external clients and their tests. It excludes missing React screens and native Visual Paradigm updates. Performance, availability, live provider support, native FreeBSD operation and disaster recovery require separate operational evidence.
+
+Historical task completion must remain truthful. Existing task PATCH completion retains its confirmed-assignment, category and state guards. The requirements do not establish a universal mandatory narrative result for every task. New execution commands can capture actual actor, time, provenance and optional result details; they must not fabricate these details for legacy rows or automatically invalidate previously completed work because a newly added field is absent.
+
+Future updates to this inventory must replace pending entries only after the corresponding implementation, runtime wiring and relevant tests are complete. The earlier zero-HIGH/CRITICAL review concerned the reviewed safety repairs; it did not certify complete backend functionality.
+
+
+### 14.5 Implemented work participation and execution slice
+
+The work owner now provides these immutable Java contracts and additive authenticated HTTP adapters. Existing preparation routes and their JSON remain unchanged.
+
+| Provided contract | HTTP adapter route | Implemented behavior |
+|---|---|---|
+| `AssignmentParticipation.confirm` | `POST /tasks/{taskId}/assignments/{assignmentId}/confirm` | Confirm an existing proposed assignment. The session supplies the actor. A participant access role alone is insufficient: the account must have a provisioned link to that assignment's participant. |
+| `AssignmentReplanning.replace` | `POST /tasks/{taskId}/assignments/{assignmentId}/replace` | Operation-keyed replacement. Preserve the old assignment as `SUPERSEDED`, create a proposed replacement and save an immutable old→new link. No automatic confirmation or season-state demotion. |
+| `ParticipantQueries` | `GET /work-participants`, `GET /work-participants/{id}` | Detached participant, explicit talents and provisioned availability. List filtering by talent with bounded limit/offset. Access roles never supply talent. |
+| `ParticipantProvisioning` | `POST /work-participants` | Atomically provision participant facts, optional account link, provenance and audit under an approved owner authority policy. Existing identities are referenced, not created by work. |
+| `WorkExecution` | `POST/GET /tasks/{taskId}/execution` | Record/query immutable START, RESULT and COMPLETE command facts, operation identity, actual authenticated actor, server recording time, provenance, policy version and observed confirmed-assignment snapshots. RESULT requires details; COMPLETE does not require a narrative or fabricated earlier START. |
+| `WorkQueries`, `WorkTaskQueries` | `GET /tasks/{id}`, `GET /season-plans/{id}/task-search`, `GET /season-plans/{id}/required-work` | Task detail, bounded status/talent/current-participant search and required-category completion projection. Missing required categories are explicit incomplete entries. Historical COMPLETED status is not invalidated by missing new execution records. |
+
+The task interval in task facts remains the planned timing/deadline evidence. The bounded and legacy filtered task reads use owner SQL as described in §14.12; unfiltered legacy arrays remain for compatibility. Directory availability means provisioned coverage, not a prediction of future free time. Initial proposals and confirmations, participant self-confirmation, task interval or talent changes, and replacement check authoritative provisioned talents and availability under participant locks. Legacy participants without a provisioned record retain the existing compatibility and scheduling guards; absence is not proof of availability. Provisioning serializes on the same participant lock.
+
+Required owner ports are `AssignmentReplacementPolicy`, `ParticipantProvisionPolicy`, `WorkExecutionPolicy`, private repositories, `SeasonQueries`, `CommandTransaction`, `AuditTrail` and `Clock`. Bootstrap injects policy ports and supplies explicit unavailable adapters only when no approved implementation is registered. No replacement, provisioning or new execution permission matrix is silently enabled, even in the test profile. Missing policy returns HTTP 503 with `WORK_POLICY_UNAVAILABLE` and the policy name. Test-only approved policies exercise real persistence; they are not production defaults. There is no policy-management HTTP endpoint. Legacy coordinator preparation/confirmation and PATCH completion remain available under their existing authorization rules.
+
+```mermaid
+flowchart LR
+    Web[Session and CSRF protected HTTP] --> Participation[work: AssignmentParticipation]
+    Web --> Replanning[work: AssignmentReplanning]
+    Web --> Directory[work: ParticipantQueries / ParticipantProvisioning]
+    Web --> Execution[work: WorkExecution / WorkTaskQueries]
+    Participation --> Link[Required: ParticipantAccountLink]
+    Participation --> Season[Required: SeasonQueries / CommandTransaction]
+    Replanning --> Season
+    Execution --> Season
+    Replanning --> ReplacementPolicy[Required: versioned AssignmentReplacementPolicy]
+    Directory --> ProvisionPolicy[Required: versioned ParticipantProvisionPolicy]
+    Execution --> ExecutionPolicy[Required: versioned WorkExecutionPolicy]
+    Participation --> WorkDB[Owner-private JDBC persistence and atomic audit]
+    Replanning --> WorkDB
+    Directory --> WorkDB
+    Execution --> WorkDB
+```
+
+```mermaid
+sequenceDiagram
+    participant HTTP as Authenticated HTTP adapter
+    participant Work as Work owner command
+    participant Tx as CommandTransaction
+    participant Policy as Work domain / authority port
+    participant DB as Work JDBC repositories
+    participant Audit as AuditTrail
+    HTTP->>Work: command + trusted session actor
+    Work->>Policy: authority / account linkage
+    Work->>Tx: execute under season-row lock
+    Tx->>Work: re-read task and season
+    Work->>DB: acquire sorted participant locks (participation/replacement)
+    Work->>Policy: terminal, talent, availability, schedule and replay checks
+    Work->>DB: save state and immutable command evidence
+    Work->>Audit: append actor-bearing decision
+    Tx-->>HTTP: commit immutable response (or roll back all writes)
+```
+
+Replacement and execution replay compare operation identity, full payload and actor. Changed replay is rejected. Generic assignment history retains superseded rows; confirmed scheduling and readiness exclude them. A proposed replacement supplies no confirmation evidence to fresh readiness checks. Original confirmed subject, role, talent, timestamp and new self-confirmation provenance are protected; unknown legacy confirmation details remain unknown. Prior ritual snapshots are not rewritten.
+
+Forward migrations 019–026 add account linkage, self-confirmation evidence, participant facts, immutable replacement links, execution facts/snapshots and provisioning evidence. Runtime grants are explicit. Evidence tables deny update/delete/truncate. Confirmed assignment history cannot be retargeted or deleted. Execution participant snapshots must be written in the original event transaction and cannot be extended after commit. No historical work is backfilled with invented results, participation, actor or transaction evidence.
+
+Validation for this slice includes PostgreSQL cross-season confirmation racing, replacement replay racing, audit-failure rollback for confirmation/replacement/completion, changed-payload replay, legacy completion, terminal freeze, unavailable policy, runtime grants and source dependency/immutability guards. This is work-slice evidence, not completion of the other pending backend capabilities in §14.1. Deadline notification production and delivery are described in sections 14.8 and 14.11. Other UC-1 to UC-5 gaps are not certified here. Reporting runtime is described in §14.7.
+
+### 14.6 Operational owner facades and evidence
+
+Additive routes; existing routes/JSON remain unchanged:
+
+| Owner adapter | Routes |
+|---|---|
+| Ritual | `POST/GET /season-plans/{id}/ritual-sessions`; `POST /ritual-sessions/{id}/events`; `POST /ritual-sessions/{id}/finish` |
+| Monitoring | `POST/GET /season-plans/{id}/measurements`; `POST /season-plans/{id}/measurement-imports` |
+| Response | `POST /season-plans/{id}/response-commands`; `GET /season-plans/{id}/response-history`, `/incidents`, `/corrections` |
+| Pollen | `GET /season-plans/{id}/pollen-usage`; `POST /season-plans/{id}/pollen-consumption`; `POST /pollen-consumption-operations/{id}/reconcile`. Existing `POST /pollen-operations/{id}/reconcile` remains on the lifecycle adapter. |
+
+All adapters require an authenticated session. Mutations retain CSRF protection. Actors come from `CurrentActorProvider`, never JSON. Existing identity permission gates remain; owner policy is an additional restriction. Invalid operational owner inputs produce sanitized 400 responses. Missing ritual, metric and response policies produce capability-specific 503 codes. No controller calls a provider or repository.
+
+`RitualCommands.Start` carries an operation UUID and plan UUID. Inside the season transaction, the owner checks the original receipt, current readiness, an unused Chief Keeper sanction for the current approval, and separate approved launch authorization from `RitualAuthority`. A receipt preserves the original participant snapshot, approved revision, actor, policy sanction identity and policy version. The durable start row links to the actor- and time-bearing Chief sanction and consumes it once. A failed attempt needs a new sanction; replay of the original operation returns its original result. Launch outcome is **STARTED**, not activation success. Later protocol/completion does not rewrite it. Changed-payload/actor replay is rejected. Protocol events preserve actual recording actors; historical actor-null events remain unknown. Times use the existing microsecond canonical representation.
+
+Successful completion checks current revision-bound launch evidence including the linked Chief sanction and invokes `RitualAuthority.requireSuccessfulCompletion` **inside the season transaction**. The port receives current season/session facts and original sanction receipt, and must supply approved completion authority/version. Existing readiness/event/participant/emergency guards remain. Full session success and launch acceptance are separate facts. Finish audit includes session identity, outcome, authority/provenance version and trusted actor. Failure diagnostics do not require invented success authority and remain available under existing emergency diagnostic guards. The legacy direct service completion path is explicitly educational in its audit version; HTTP uses the guarded facade.
+
+`MetricIngestion` accepts immutable observations with territory, source identity/version, metric key/unit/value and observed time. Imports are defensively copied and bounded to 1–500 observations. Supported pairs are `temperature/CELSIUS`, `humidity/PERCENT`, `pollen_density/G_PER_M3` and `migration_index/INDEX`. `INDEX` is dimensionless. Migration 044 allows the new canonical pair only with an explicit assessment; it does not rewrite old rows. Migration index is not a required legacy plan target or pinned execution setting, and it has no legacy score, range or fallback formula. The owner validates territory/catalog and stores actual receipt time/actor, target revision, rule version and assessment-policy version. Exact replay preserves original assessment/receipt. Changed observation/provenance is rejected. History returns null evidence for historical unknown provenance; it does not backfill receipts.
+
+`MetricAssessmentPolicy` owns formula/classification, source trust and responsible-owner decisions. Its result supplies target/tolerance, score, deviation/critical classification, versions and immutable response specifications. A deviating assessment requires corrective work and an automatic alert with recipients. Critical assessments require a CRITICAL incident and alert. A reused correction key must match both the season and incident scope; an unrelated correction cannot become evidence for a new incident. New ingestion has no silent historical-formula default. Existing direct educational `MonitoringService` tests retain their formula; legacy measurements keep that historical representation. New scores/classifications survive restart. An approved assessment can explicitly request automatic CORRECTION for a deviation with incident, correction and alert. The response owner records real evidence, rejects an existing correction key bound to a different season, and calls `SeasonLifecycle`; the season checks the pinned material revision and enters CORRECTION only from ACTIVE. Already-CORRECTION does not create another transition. CRITICAL enters EMERGENCY first, and no measurement downgrades EMERGENCY. Audit links measurement, incident, correction, actor and assessment/target provenance. With no directive, there is no automatic CORRECTION. The directive is not in HTTP or provider inputs. Measurement, receipt, response, season state, audit and outbox share the season transaction. Exact observation replay does not repeat effects; invalid batches roll them back.
+
+`ResponseCommands` is an owner-specific immutable command union, not a generic workflow engine. It supports REGISTER, CLASSIFY (severity with reason), UPDATE_DETAILS, CREATE_CORRECTION, PROGRESS, RESOLVE and REOPEN. History preserves full command/actor/time/policy/result and rejects conflicting replay. Linked incident/action plan identity is checked under the season lock. Original opening cause/consequences remain immutable. Owner incident reads for HTTP, dashboard and report sources select the latest append-only descriptive amendment ordered by `(recorded_at, operation_id)`, while command lookup preserves original opening evidence. A changed current incident is part of the stale-source check for unapproved reports; approved snapshots are not rewritten. Linked incomplete corrections still block resolution. Resolution/severity decrease never restores season status automatically.
+
+`ResponseOperationPolicy` must approve classification, responsible identity/reachability, mitigation, dangerous transitions and authority from current facts. Missing policy denies the operation. The role gate alone does not enable it. Diagnostic reads remain usable. Approved policy implementations and verified responsible-account evidence are configuration prerequisites, not fake production adapters. No recovery/cancellation/permission matrix was invented.
+
+Migrations001-026 are unchanged. Forward027-031 add ritual operation receipts, nullable historical protocol actor attribution, measurement assessment/provenance, response history, runtime SELECT/INSERT grants and original-transaction seals. New ritual receipts/measurement provenance must be inserted with the original session/measurement transaction. Evidence cannot be updated/deleted/truncated by runtime credentials; triggers also reject ordinary owner-role rewrites. This is not protection from a database superuser.
+
+```mermaid
+flowchart LR
+    HTTP[Authenticated operational HTTP] --> RC[ritual.api RitualCommands]
+    HTTP --> MI[monitoring.api MetricIngestion]
+    HTTP --> RP[response.api ResponseCommands]
+    HTTP --> PO[pollen.api PollenOperations]
+    RC --> RA[required RitualAuthority]
+    RC --> RR[private ritual repositories]
+    MI --> MP[required MetricAssessmentPolicy]
+    MI --> MR[private metric and evidence repositories]
+    MI --> RX[response.api MetricReactions]
+    RP --> ROP[required ResponseOperationPolicy]
+    RP --> RPR[private response repositories]
+    RX --> RPR
+    RX --> SL[season.api SeasonLifecycle]
+    RC --> SL
+    RP --> SL
+    RC --> TX[season.api CommandTransaction]
+    MI --> TX
+    RP --> TX
+    RPR --> DB[(shared PostgreSQL; owner-private writes)]
+    RR --> DB
+    MR --> DB
+    PO --> Safety[existing durable pollen intent / receipt / local application]
+```
+
+```mermaid
+sequenceDiagram
+    participant H as Authenticated metric HTTP
+    participant M as MetricIngestion owner
+    participant T as Season transaction
+    participant P as Approved assessment policy
+    participant R as Response owner
+    participant S as Season lifecycle
+    participant D as PostgreSQL
+    H->>M: observation + trusted actor
+    M->>T: lock season; begin/join transaction
+    M->>D: lookup immutable source identity
+    alt exact replay
+        D-->>M: original observation + receipt
+    else new observation
+        M->>P: plan / territory / actor / receipt time
+        P-->>M: versioned assessment + response specification
+        M->>D: observation + receipt evidence
+        M->>R: response in same transaction
+        R->>D: applicable incident/correction, audit and outbox
+        alt CRITICAL incident
+            R->>S: enterEmergency (takes precedence)
+            S->>D: state + audit
+        else Explicit approved CORRECTION directive
+            R->>S: assessed revision + measurement/incident/correction IDs + versions
+            S->>D: transition and audit only if ACTIVE
+        end
+        M->>D: measurement audit
+    end
+    T->>D: commit all; roll back all on failure
+    M-->>H: immutable original facts
+```
+
+Limits: these owner/transport slices do not complete UC-1–UC-5 release acceptance. The proposed sensor client, durable polling and escalation jobs are described in §14.8. Owner-defined CORRECTION/recovery transitions are described in §14.10. Identity-backed notices and additive SQL pages are in §§14.11–14.12; unfiltered compatibility arrays still load full results. Measured load guarantees are not established. Production launch/assessment/manual-response policies are unavailable until approved implementations are registered. No external-provider capability or FreeBSD/deployment/load proof is claimed. Pollen retains its uncertainty barrier, no-blind-redispatch, current-material funding binding and outbox-before-spend; this slice adds transport only.
+
+
+### 14.7 UC-5 reporting runtime
+
+`reporting.api.SeasonReporting` is the immutable production command/query boundary. The HTTP adapter derives `CurrentActor` from the session. Reads, generation and presentation share the planner-owner identity check: canonical creator UUID matches only the session account UUID; non-UUID legacy creator matches the username. Commands check ownership inside the owning plan transaction before reading report content or writing new versions. New entries retain the authenticated username in the established report and audit actor fields. Approval and archive use their existing explicit permissions. All routes below are additive; no existing REST route or JSON envelope was replaced.
+
+| Route below `/season-plans/{plan}/reports` | Operation |
+|---|---|
+| POST root, body `{title}` | Generate current source draft and blockers |
+| POST `/presentation`, body `{sourceReportId,title}` | New presentation-only version; retain the selected source snapshot |
+| POST `/{report}/approve` | Recheck current source facts and approved sequencing policy; approve and initially complete atomically |
+| GET root / GET `/versions/{version}` | Immutable version history / selected version (approved preferred) |
+| GET `/comparison` / GET `/versions/{version}/kpis` | Comparison requires an approved policy. KPI reads return results captured with that version; missing stored KPI evidence is unavailable. |
+| GET `/versions/{version}/export?format=HTML|PDF` | Approved stored snapshot only; attachment |
+| POST `/archive` | Existing archive permission; latest revision must be approved |
+
+`ReportSourceAdapters` implements public required contracts `RequiredTaskResults` and `CatalogVersionProvider` through `WorkTaskQueries` and `SeasonQueries`, not foreign repositories. Missing required categories remain incomplete blockers, with deterministic projection identities (not fabricated completed work). Legacy completed task statuses remain valid without invented narrative results. Catalog evidence is the season's pinned execution-rule version. Metrics, rituals, incidents/corrections and authoritative pollen usage come through their existing owner APIs. Snapshot equality includes material revision, catalog, targets, work and operational facts. The season transaction serializes local commands; it does not lock the external Pollen Tree. External usage version is the received authoritative snapshot, not a distributed-transaction guarantee.
+
+`ReportPolicy` and `SeasonPlan.complete` now permit initial completion from **ACTIVE or CORRECTION** as UC-5 requires. EMERGENCY is not a completion path. Missing final facts, critical incidents, unfinished required work/corrections or ritual work block approval. Approval rechecks source equality and latest draft. A presentation edit cannot silently refresh source facts. Approved exports never read live sources. No report-source history is retroactively manufactured.
+
+Migration032 appends `season_report_versions` (the old migration002 export table is preserved). Each draft remains immutable; approval appends the approved representation of that same identity/version. Database guards reject changed approval content, nonlatest drafts, UPDATE/DELETE/TRUNCATE; runtime receives explicit SELECT/INSERT only. The report append, approval audit, season state and completion audit share `CommandTransaction`. This protects against ordinary runtime/owner edits, not privileged PostgreSQL administrators. No outbox event or recipient rule was invented for undefined reporting notification semantics.
+
+`KpiPolicy`, `ComparisonPolicy`, and `ReportSequencingPolicy` expose owner rule versions. Production defaults explicitly deny their decisions with `REPORT_POLICY_UNAVAILABLE` (503). Sequencing policy must approve whether result confirmation and report approval can be combined; its version is recorded in approval audit. No unapproved formula or comparison horizon is a production API default. Legacy `Snapshot.kpis`, `ReportPolicy.historical` and direct legacy owner approval remain explicitly educational compatibility paths used by existing tests, not calls made by the production facade. Installed KPI/comparison implementations must supply approved rules. A configured KPI policy calculates role results from detached captured facts, including confirmed task participation and ritual participant roles. Complete source drafts store the policy version and calculated results; approval and presentation-only versions preserve them. KPI reads and approved HTML/PDF exports use stored evidence, not a new calculation. Factual drafts and exports without stored KPI evidence remain available; historical KPI, attribution or policy versions are not backfilled.
+
+`SnapshotReportExporter` uses PDFBox3 (a library, no new runtime service). It embeds PDFBox's redistributable Liberation Sans classpath font. HTML escapes data and declares UTF-8. PDF preserves Cyrillic, wraps by measured font width and paginates. A glyph absent from the bundled font produces an explicit error, never a codepoint substitute or silent text loss. Export contains stored source facts and provenance, not inferred formulas. Font licensing remains in PDFBox's bundled LICENSE/NOTICE.
+
+```mermaid
+flowchart LR
+  HTTP[ReportingController + session actor] --> API[reporting.api.SeasonReporting]
+  API --> Owner[SeasonReportingService / SeasonReportService]
+  Owner --> Policies[KpiPolicy / ComparisonPolicy / ReportSequencingPolicy]
+  Owner --> Repo[private JdbcSeasonReportRepository]
+  Owner --> Export[SnapshotReportExporter / PDFBox]
+  Owner --> Required[RequiredTaskResults / CatalogVersionProvider]
+  Required --> Adapter[ReportSourceAdapters]
+  Adapter --> Work[work.api.WorkTaskQueries]
+  Adapter --> Season[season.api.SeasonQueries]
+  Owner --> Facts[ritual / monitoring / response / pollen owner APIs]
+  Owner --> Lifecycle[season.api.SeasonLifecycle]
+  Owner --> Tx[CommandTransaction + AuditTrail]
+```
+
+```mermaid
+sequenceDiagram
+  actor Keeper
+  participant HTTP as ReportingController
+  participant Report as SeasonReportingService
+  participant Policy as ReportSequencingPolicy
+  participant Sources as Owner APIs
+  participant DB as report JDBC / season transaction
+  Keeper->>HTTP: approve selected report
+  HTTP->>Report: plan/report + trusted actor
+  Report->>DB: acquire season command transaction
+  Report->>Policy: approved version + confirmation/approval decision
+  Policy-->>Report: decision or unavailable
+  Report->>Sources: current material/catalog/work/operational/pollen facts
+  Report->>Report: latest draft + blockers + snapshot equality
+  Report->>DB: append frozen approved version + policy-version audit
+  Report->>DB: complete ACTIVE or CORRECTION + completion audit
+  DB-->>Keeper: atomic commit (or all rollback)
+  Keeper->>HTTP: export approved version
+  HTTP->>Report: version + HTML/PDF
+  Report->>DB: read stored approved snapshot
+  Report-->>Keeper: escaped HTML / valid paginated embedded-font PDF
+```
+
+Evidence: reporting domain/service, HTTP/security and real PostgreSQL tests cover CORRECTION completion, source-stale rejection, persisted restart reads, completion-audit rollback, runtime delete denial and immutable versions. Export tests parse PDFs, extract Cyrillic text, check embedded fonts and multiple pages; HTML escaping is checked. Full build evidence is recorded in the reporting phase delivery artifact, not inferred from earlier operational counts. Account-directory and scheduled jobs are described in separate sections below. This implementation does not verify a live provider or supply approved production reporting policies.
+
+### 14.8 External data and durable owner jobs
+
+The OpenAPI 3.0.3 resources under `backend/src/main/resources/openapi/` are **PROPOSED**, not verified provider contracts: `calendar-v1-proposed.json` defines `POST /api/v1/calendar/validations`, `metrics-v1-proposed.json` defines `GET /api/v1/observations`, and `pollen-tree-v1-proposed.json` describes the existing Tree adapter's relative routes.
+
+The new calendar and metric clients use `TrustedJsonClient`: configured HTTPS origin, `X-API-Key`, certificate and host verification, TLS 1.2 or later, no redirects, bounded response bytes and a whole-response deadline. Its loopback HTTP factory is test-only; runtime never uses it. Provider errors omit bodies and credentials.
+
+**Reference:** `ReferenceData` provides calendar evaluation, immutable receipt lookup, metric key/unit identifiers and bounded territory-evidence pages. Private required ports are `CalendarEvidenceClient`, `CalendarEvidenceRepository` and versioned `CalendarEvidencePolicy`. Migration 033 stores the exact evaluated request, contract and rule versions, snapshot ID, issue and validity times, findings, receipt time and acceptance-policy version. It protects receipt identity and validity, with SELECT/INSERT-only runtime grants. Territory evidence shows historical evaluated scope, not an authoritative territory directory. It does not supply invented names or time zones.
+
+Additive authenticated routes: GET `/reference/metrics`, GET `/reference/territory-evidence?limit=50&offset=0` (limit 1–100), POST `/reference/calendar-validations` and GET `/reference/calendar-evidence/{id}`. POST requires session CSRF. Missing provider or policy returns HTTP 503 `REFERENCE_UNAVAILABLE` and a safe capability name. Configure `seasonplan.calendar.base-url`, `api-key`, optionally `timeout-ms` (default 3000 ms) and `max-body-bytes` (default 262144, maximum 2000000), and supply an approved `CalendarEvidencePolicy` bean. With an origin configured, planning uses this owner even in `dev` or `test`. Without an origin, the explicit `dev`/`test` fake and production denial remain. The planning boundary receives findings and the actual receipt from `ReferenceData`. The season owner records the receipt on the accepted material revision (§14.9).
+
+**Metric source:** `MetricSourceClient` maps scoped pages with stable source/event IDs, source version, plan, territory, metric/unit/value/time and bounded opaque cursor. `MetricSourcePolicy` must supply approved source/plan authority and constrained system `CurrentActor`; `MetricAssessmentPolicy` separately owns assessment/source evidence. No production actor/permission set is invented. Migration034 stores cursor, next-run,120-second lease/token, attempts and last policy/error evidence. Source job identity is immutable; runtime updates progress columns only. `MetricImportService` claims via SKIP LOCKED, authorizes before remote access and fetches outside the season transaction. It then locks/rechecks the lease, imports through `MetricIngestion`, appends actual system/source-version/claim/policy audit and advances the cursor in the same transaction. Failure retains the old cursor. Restart replays stable source identities; changed payload remains a conflict. Empty pages can advance with audit. No provider retention/replay/no-loss guarantee is inferred.
+
+Configure `seasonplan.metric-source.base-url`, `api-key`, `plan-id`, `name` and approved source and assessment policy beans. Optional settings: `poll-seconds` (60–300, default 60), `batch-limit` (1–500, default 100), and the transport settings described above. `MetricSourceConfiguration` provisions one stable configured plan/source job at startup without resetting its cursor. `MetricImportScheduler` runs with a 60-second fixed delay and processes at most 10 single-page claims per pass. The stored poll interval sets the next eligibility time, not a delivery-time guarantee. The retry delay is capped at 300 seconds. Failure records `SOURCE_IMPORT_UNAVAILABLE`, not a provider body or a success receipt.
+
+**Deadline/escalation:** owner-local `TaskDeadlineService` and `CorrectionEscalationService` use separate private repositories/tables, not a generic workflow engine. Migration035 creates durable jobs/immutable claim-bound receipts with scope/identity/lease guards and narrow grants. Each scheduler seeds at most100 missing live jobs and processes at most10 claims. Enable with `seasonplan.deadline-jobs.enabled=true`. Versioned `TaskDeadlinePolicy` / `CorrectionEscalationPolicy` must supply approved timing, recipients, notice identity, next-run and constrained system actor; defaults are unavailable. Missing rules persist `POLICY_OR_DELIVERY_UNAVAILABLE` and bounded retry. No educational cadence is promoted.
+
+Pure terminal eligibility/future-next-run validation is in `work.domain.TaskDeadlineRules` and `response.domain.CorrectionEscalationRules`. Workers reread subject and season under the season transaction. Terminal cleanup needs no unavailable notification policy and records observed terminal facts, not fabricated policy/actor authority. Actual decision receipts include subject snapshot text, policy/actor, notice identity and scheduling facts. Outbox, audit, receipt and progress commit together. Policy notice keys deduplicate repeated identical alerts. Legacy task completion needs no new narrative result.
+
+Optional pollen lookup/amendment/release was not enabled: real adapter capabilities and approved policies remain missing. The proposed contract preserves existing relative Tree routes and PENDING/CONFIRMED/REJECTED JSON. Generic404/unknown never proves absence or authorizes redispatch. Existing durable intent/receipt/local-application phases, uncertainty barrier and resource authority remain unchanged.
+
+```mermaid
+flowchart LR
+  HTTP[ReferenceController / authenticated session] --> Ref[reference.api.ReferenceData]
+  Planning[reference.api.NaturalCalendarValidation] --> Compatibility[Legacy calendar adapter when origin configured]
+  Compatibility --> Ref
+  Ref --> Policy[CalendarEvidencePolicy]
+  Ref --> Calendar[CalendarEvidenceClient / trusted HTTPS]
+  Ref --> Evidence[private immutable JDBC calendar evidence]
+  Poll[MetricImportScheduler] --> Import[MetricImportService]
+  Import --> Trust[MetricSourcePolicy / constrained actor]
+  Import --> Source[MetricSourceClient / trusted HTTPS]
+  Import --> Ingestion[monitoring.api.MetricIngestion]
+  Import --> Cursor[private leased JDBC cursor jobs]
+  Schedulers[Owner deadline / escalation schedulers] --> Owners[Work / response owner services]
+  Owners --> Rules[Owner pure terminal / next-run rules]
+  Owners --> Policies[Versioned timing / recipient / actor policies]
+  Owners --> Jobs[Owner-private JDBC jobs / immutable receipts]
+  Import --> Tx[Season transaction / audit]
+  Owners --> Tx
+  Owners --> Outbox[notification.api.NotificationOutbox]
+```
+
+```mermaid
+sequenceDiagram
+  participant Scheduler
+  participant Job as MetricImportService
+  participant DB as PostgreSQL
+  participant Policy as Source authority policy
+  participant Remote as PROPOSED metric provider
+  participant Owner as MetricIngestion
+  Scheduler->>Job: bounded poll
+  Job->>DB: claim due job / token / lease
+  Job->>Policy: source-plan authority / system actor / version
+  Policy-->>Job: explicit decision or unavailable
+  Job->>Remote: GET bounded page / durable cursor outside season transaction
+  Remote-->>Job: scoped observations / source version / next cursor
+  Job->>DB: begin season transaction / lock and recheck claim
+  Job->>Owner: import stable source identities
+  Owner->>DB: observations / provenance / reactions / audit
+  Job->>DB: system import audit / cursor advance / release lease
+  DB-->>Job: commit all or rollback all
+  Note over Job,DB: Failure retains cursor; expired lease cannot commit; restart reclaims safely
+```
+
+```mermaid
+sequenceDiagram
+  participant Caller as Reference HTTP or legacy calendar adapter
+  participant Ref as ReferenceDataService
+  participant Policy as CalendarEvidencePolicy
+  participant Remote as PROPOSED calendar provider
+  participant DB as CalendarEvidenceRepository
+  Caller->>Ref: evaluate exact request
+  Ref->>Policy: require rule version
+  Ref->>Remote: POST validation via CalendarEvidenceClient
+  Remote-->>Ref: evaluated request, versions, validity and findings
+  Ref->>Ref: check request scope and validity
+  Ref->>Policy: check freshness and acceptance
+  Ref->>DB: insert immutable receipt
+  Ref-->>Caller: receipt (planning receives findings and receipt identity)
+  Note over Ref,DB: Failed checks produce no accepted receipt
+```
+
+```mermaid
+sequenceDiagram
+  participant Scheduler as Task or correction scheduler
+  participant Owner as Work or response owner
+  participant DB as Owner JDBC jobs and transaction
+  participant Policy as Approved owner policy
+  participant Outbox as NotificationOutbox
+  Scheduler->>Owner: seed and process bounded due jobs
+  Owner->>DB: claim with token and lease
+  Owner->>DB: lock season, recheck claim, reread subject and season
+  alt Terminal subject or season
+    Owner->>DB: record terminal facts and finish job without notification
+  else Live subject and season
+    Owner->>Policy: evaluate timing, recipients and system identity
+    Owner->>Owner: validate next run
+    opt Decision has recipients
+      Owner->>Outbox: enqueue with stable notice identity
+    end
+    Owner->>DB: append audit and receipt, advance progress
+  end
+  Note over Owner,DB: Commit together; on failure roll back and schedule retry
+```
+
+Tests cover local-stub mapping, denial, malformed and wrong-scope evidence, body limits, timeout and redirects. Configured-context, PostgreSQL, security and architecture tests cover runtime selection, leases, restart, rollback, duplicate notices, terminal cleanup, grants, session and CSRF. The retained Java 17 `clean verify` passed 645 tests; the delivery report records its evidence. These tests do not verify live providers or deployment. Accepted-plan receipt linkage is described in §14.9. Identity-backed delivery of job notices is described in §14.11.
+
+### 14.9 UC-1 to UC-3 planning and readiness evidence
+
+- Existing plan routes and JSON shapes remain. Single-plan GET, creation, copy, and successful PATCH return a no-store response with a strong opaque `ETag`. Plan PATCH accepts exactly that quoted token in `If-Match`. Missing, malformed (including weak/wildcard/list), and stale tokens produce `428 PLAN_EDIT_TOKEN_REQUIRED`, `400 PLAN_EDIT_TOKEN_INVALID`, and `412 PLAN_EDIT_TOKEN_STALE`. The owner checks permissions/ownership and compares the token inside the season transaction before applying material. The existing React form keeps the token with the plan it loaded, not in a latest-token cache. Clients without a token must load the plan before editing.
+- Migration 036 gives existing rows an edit version without creating business history. A successful plan write changes this version even when only status/checklist changes or material is unchanged. Material revision remains independent: reordering and no-op edits do not make a new material revision, and current-material funding remains revision-bound. JDBC reads an edit snapshot consistently across the plan and its child rows.
+- A planning request may include `schedule` with `seasonPeriod`, `launchWindow`, and `completionWindow`. Each named interval has local `start` and `end` with start strictly before end. No time zone, ordering between the named intervals, or meaning of the legacy unordered `timeWindows` is inferred. Production legacy requests require an approved `LegacyScheduleMapping` or, for a material no-op, retain the named schedule already present on the snapshot. Explicit `dev`/`test` can keep unclassified legacy windows without pretending they supply the three roles. The optional `schedule` is part of `SeasonDraft`, `SeasonFacts`, material history and the exact proposed calendar scope. It does not add a field to the existing success JSON.
+- Draft create, edit and copy, plus submit, verify and approve, evaluate `SeasonWindowConflictPolicy` with immutable material/status facts while holding the window lock. Scope, status selection, operative windows and interval boundaries belong to the versioned policy. Other JDBC plan writes take the same advisory lock after the plan lock. There is no global or territory choice in production by default. The old territory/half-open rule remains an explicit educational adapter in `dev`/`test`; it selects non-draft live peers. Production needs an approved `SeasonalCatalogPolicy` for categories and roles. Plans pin its version separately from execution settings. Old missing or educational catalog provenance does not authorize production planning/launch.
+- GET `/season-plans/{id}/material-history` uses the same chief/owning-planner authority as review history. POST `/season-plans/template-search` accepts planning parameters and returns permitted archived candidates and the ranking policy version. POST `/season-plans/{id}/copy-draft` uses the archive access policy and creates a new `DRAFT`, owner, revision, checklist, catalog pin and calendar validation. It never transfers approval, funding, work, ritual, or terminal-state evidence. A planner role alone does not grant template access, and there is no default ranking or template access policy. Session authentication and CSRF continue to apply.
+- Migration 037 appends planning acceptance at each accepted save/review stage and readiness evidence at `RITUAL_READY`. A record identifies the plan, material revision, edit version, actor and time. Planning decisions capture conflict and schedule provenance and, when configured, link an actual calendar receipt. Database guards require same-transaction plan writes, exact request/material scope and provider validity. Readiness uses the approval-linked receipt and stores the actual catalog/rule versions, funding observations, work/assignment facts, checklist, conditions and blockers. Evidence tables grant runtime SELECT/INSERT only and reject mutation and truncation. Old rows do not acquire retrospective evidence.
+- GET `/season-plans/{id}/readiness` still evaluates current facts and writes no assessment. Launch and successful ritual completion recheck current facts under the season lock; an earlier ready status or evidence row is not launch authority. Reference rechecks exact scope, validity, findings and the current approved freshness policy without a new provider request. Expiry, absence and changed policy block planning-dependent launch. A Chief Keeper may request an explicit policy-gated renewal of linked calendar evidence (§14.14); no automatic renewal or inferred approval-condition authorization is permitted. The existing explicit `VERIFIED` stage, reservation guards and configured ritual-start/success authority remain.
+
+```mermaid
+flowchart LR
+    HTTP[LifecycleController / authenticated session] --> Season[SeasonPlanning / SeasonTemplates]
+    Season --> Locks[CommandTransaction / JDBC season and window locks]
+    Season --> Policies[Versioned mapping / conflict / template ports]
+    Season --> Catalog[Versioned SeasonalCatalogPolicy]
+    Season --> Ref[NaturalCalendarValidation / ReferenceData]
+    Season --> Store[Private JDBC material / acceptance / readiness records]
+    Season --> Collector[SeasonReadiness / ComputedRitualReadinessChecker]
+    Ritual[RitualCommands] --> Collector
+    Collector --> Scope[SeasonCalendarStatus]
+    Scope --> Store
+    Scope --> Ref
+    Collector --> Facts[Current work / pollen / response owner APIs]
+    Collector --> Rules[Ritual ReadinessEvaluation]
+```
+
+```mermaid
+sequenceDiagram
+    participant Form as Form / original snapshot
+    participant HTTP as LifecycleController
+    participant Season as Season owner
+    participant DB as PostgreSQL
+    participant Policy as Versioned windows policy
+    participant Cal as ReferenceData / calendar client
+    Form->>HTTP: GET plan
+    HTTP-->>Form: same plan JSON + ETag
+    Form->>HTTP: PATCH with snapshot If-Match
+    alt missing or malformed token
+        HTTP-->>Form: 428 or 400; no edit command
+    else one valid token
+        HTTP->>Season: edit with trusted actor and expected version
+        Season->>DB: lock plan row, check owner and compare version
+        alt stale version
+            HTTP-->>Form: 412; no material write
+        else current snapshot
+            Season->>DB: lock window decision scope
+            Season->>Policy: current peers and proposed scope
+            Season->>Cal: evaluate exact typed material
+            Cal-->>Season: scoped receipt and validity, or rejection
+            Season->>DB: atomically save plan, material, acceptance and audit
+            HTTP-->>Form: same plan JSON + next ETag
+        end
+    end
+```
+
+```mermaid
+sequenceDiagram
+    participant Caller as Coordinator or ritual owner
+    participant Season as Season command transaction
+    participant Live as Current readiness collector
+    participant Ref as Approval receipt / ReferenceData
+    participant DB as Private JDBC records
+    Caller->>Season: mark ready or launch
+    Season->>DB: lock season row
+    Season->>Live: inspect current dependencies
+    Live->>Ref: validate exact approved scope and current freshness policy
+    Live-->>Season: current facts, rule versions, blockers
+    alt mark ready and no blockers
+        Season->>DB: write new RITUAL_READY state, evidence and audit
+    else launch and no blockers
+        Season->>DB: write ritual start under existing authority guards
+    else missing or stale evidence
+        Season-->>Caller: deny; no successful decision is written
+    end
+    Note over Live,DB: Readiness GET computes facts without creating an evidence row
+```
+
+This planning slice does not enable unconfigured production policy or verify provider support. See §§14.11–14.12 for notification identity resolution and bounded list queries. The resource and operational commands are described in §14.10. Do not treat this inventory as full UC-1 to UC-5 release acceptance.
+
+### 14.10 Resource decisions and operational season control
+
+| Additive HTTP route | Provided owner decision or view |
+|---|---|
+| POST `/season-plans/{id}/pollen-demand` | Calculate positive integer grams for the named material revision. Return the decision version, actor, time, operation identity and number of archived usage inputs. |
+| GET `/season-plans/{id}/pollen-resources` and GET `/pollen-capacity` | Read latest and authoritative confirmed agreements separately, current material revision, known local binding revision and unresolved-operation identity; read versioned provider capacity. These are not local inventory or a promise of future availability. |
+| GET `/season-plans/{id}/pollen-operations/{operationId}` | Read the local durable phase for a reservation, amendment or consumption, with revision and known reservation identity. This read does not query the provider, settle uncertainty or grant funding. |
+| POST `/season-plans/{id}/pollen-reservations/{reservationId}/amend` | Request a changed pending volume with an explicit client operation ID and reason. Returns the reservation and durable operation status. Existing reconciliation routes remain the recovery path. |
+| POST `/season-plans/{id}/operational-decisions` | Execute one named decision: `ENTER_CORRECTION`, `STABILIZE`, `RESUME`, `RECOVER_TO_ACTIVE`, `RECOVER_TO_CORRECTION`, or `CANCEL`. No arbitrary target status or caller success assertion. |
+
+Existing reservation, usage, consumption and planning routes and JSON are unchanged. New routes require an authenticated session, and commands require CSRF. The HTTP adapter uses the session actor, not an actor or role supplied in the body. Resource calculations and amendments retain the existing reservation-request permission; the formula and amendment policy must also accept the supplied scope. Operational authorization and emergency classification have no built-in permission matrix. Missing policy or capability returns unavailable, explicit denial returns forbidden, and no successful receipt is written for a denied decision.
+
+`PollenDemandPolicy` evaluates immutable current material and known approved archived usage through `PollenDemandHistory`. Selection of relevant history and sufficiency are policy decisions. The workflow adapter supplies `ApprovedReportEvidence` from reporting and verifies that the source season is archived and the snapshot has real usage for its material revision. This is an in-process adapter; the pollen module has no source dependency on reporting and reporting still reads live usage through `PollenOperations`. Calculation stores the exact input, material revision, policy version, result, actor and time with the audit row. A calculation is not a reservation, a funding binding or a stock update. Missing history is not fabricated. Archived history is currently collected without general paging.
+
+The optional `PollenAmendmentClient` contract supports either an in-place pending amendment or an **atomic** pending replacement. The provider must compare the original pending identity and previous amount, maintain stock authority, and return an exact operation receipt. For replacement, the provider must retire the old pending agreement as part of the same mutation. The owner never calls ordinary reservation POST to emulate replacement. It does not amend a confirmed agreement or dispatch a compensating release. The existing HTTPS Tree adapter does not implement either capability or cancellation clearance. An approved versioned `PollenAmendmentPolicy` alone cannot enable the operation.
+
+Amendment uses the existing pollen intent journal and cross-kind unresolved barrier. It captures the current binding, original and revised grams, actor/reason, provider nonce, policy and capability versions before mutation. Mutation occurs outside the database transaction. A timeout, generic 404, mismatched receipt or empty exact lookup leaves uncertainty; retry cannot redispatch. A validated receipt commits before local binding/audit/application. A late receipt cannot bind an old request to new material. Only a proven atomic replacement can bind its new reservation identity and supersede the old one. A new confirmed agreement still needs a current funding confirmation before it can support readiness. `PollenConsumptionWarningPolicy` selects a version before dispatch; its receipt-based notices, the consumption audit and local application commit together. Only the explicit `dev`/`test` adapter retains the old educational thresholds. Legacy unsettled consumption with no pinned version needs an approved legacy application policy, not invented historical warning provenance.
+
+`OperationalSeasonControl` uses a snapshot edit token and an exact, actor-bound operation ID. The season owner locks the row, checks the token, gets current metric, incident, correction and ritual facts through `OperationalSeasonEvidence`, and applies the state-specific guards and `OperationalSeasonPolicy`. `STABILIZE` records evidence only. Resume or emergency recovery requires a same-plan stabilization receipt tied to the same edit token, state and unchanged owner evidence. Current critical incidents block recovery; recovery into operational work cannot substitute for successful ritual activation. Critical incidents still force EMERGENCY atomically via the existing response path. No automatic restore follows incident closure or decreased severity. HIGH treatment and any return-to-preparation transition are not resolved by this slice. `CANCEL` needs explicit authority, no running ritual or critical incident, a settled local journal and exact affirmative provider clearance for the plan. Provider not-found is not clearance. Cancellation does not release remote resources. Terminal data remain frozen.
+
+Emergency restrictions run in the existing producer transaction for new reservation mutations, ritual event recording, work start and new or legacy work completion. The gate evaluates the actual operation, subject and actor. Allowed emergency mitigation is audited with policy version and rationale. Read-only diagnostics, incident/correction handling and ritual failure recording remain available under existing guards. Ritual start, successful completion and consumption remain blocked in EMERGENCY independently of the restriction policy.
+
+```mermaid
+flowchart LR
+  Session[Authenticated workflow HTTP] --> Season[OperationalSeasonControl]
+  Session --> Resources[PollenResources]
+  Season --> Source[Season-required OperationalSeasonEvidence]
+  Source --> Adapter[Workflow evidence adapter]
+  Adapter --> Owners[MetricIngestion / ResponseQueries / RitualQueries]
+  Adapter --> Resources
+  Resources --> History[Pollen-required PollenDemandHistory]
+  History --> Reports[Workflow archive adapter / ApprovedReportEvidence]
+  Resources --> Tree[PollenTreeClient / optional amendment and clearance]
+  Season --> Rules[OperationalSeasonPolicy]
+  Resources --> PRules[Pollen demand / amendment / warning policies]
+  Owners --> Lifecycle[SeasonLifecycle / mandatory critical emergency]
+  Season --> SDB[Private operational receipts and audit]
+  Resources --> PDB[Private demand receipts / existing pollen journal]
+```
+
+```mermaid
+sequenceDiagram
+  participant H as Authenticated caller
+  participant S as Season control owner
+  participant E as Owner evidence and policy
+  participant DB as PostgreSQL
+  H->>S: explicit decision / edit token / operation ID
+  S->>DB: lock season, check replay and current snapshot
+  S->>E: read current facts and evaluate policy
+  alt Approved and evidence matches
+    S->>DB: write guarded transition if any, immutable receipt and audit
+    DB-->>S: atomic commit
+    S-->>H: accepted decision receipt
+  else Missing, stale or denied
+    S-->>H: reject; no successful evidence
+  end
+```
+
+```mermaid
+sequenceDiagram
+  participant C as Caller
+  participant P as Pollen owner
+  participant DB as Durable pollen journal
+  participant T as Optional trusted provider capability
+  C->>P: amend a pending reservation
+  P->>DB: lock season; pin versions and current binding; commit intent
+  P->>T: compare-and-amend outside transaction, once
+  alt Valid exact receipt
+    T-->>P: pending agreement / exact operation correlation
+  else Outcome unknown
+    P->>DB: retain uncertain phase and cross-kind barrier
+    P->>T: reconcile by exact operation lookup only
+  end
+  P->>DB: store validated receipt; later apply and audit under season lock
+  Note over P,T: No unsupported route, blind retry or stock inference
+```
+
+Migrations 038–040 add immutable season/demand receipts with narrow runtime grants, extend the existing journal with amendment evidence guards and extend the audit action constraint. They do not rewrite earlier migrations or backfill decisions. This slice does not verify a real Tree amendment, lookup, clearance or release protocol. Audit and notification are described in section 14.11. The independent UC-1–UC-5 review and deployment evidence remain separate.
+
+### 14.11 Identity-backed notifications and audit queries
+
+Before Spring route authorization, the identity session filter checks that the session account UUID still exists and is enabled. A retained session does not grant disabled accounts access to legacy, current or administrative operations. The filter does not replace endpoint role or ownership checks. `RecipientDirectory` returns active UUIDs for a business role. `UserReferenceQueries` resolves an active account UUID to a minimal immutable display reference. Neither exposes password hashes, security principals or mail addresses. `IdentityNotificationRecipientDirectory` is a workflow adapter for the notification-owned `NotificationRecipientDirectory`: it accepts an exact role token or a real UUID, not usernames, participant labels or email addresses. The adapter calls identity public APIs; notification does not query identity repositories.
+
+`NotificationOutbox` stores logical target intents, not evidence of delivery. The worker claims committed intents and snapshots active membership on first successful resolution. It materializes one row per `(event, user UUID, channel)`. Overlapping role and direct intents cannot add duplicate deliveries. Already resolved roles are not replayed for future members. Missing recipients retry with bounded backoff to the original 24-hour expiry; no fake inbox item is made. An inactive account is not eligible for channel delivery. Inbox entries and the in-app result commit together. SMTP has its own attempt/result and retains the configured transport and UUID-to-address settings; a role alias is not a user or a substitute address. A send followed by loss of the local result can repeat SMTP delivery. No exactly-once guarantee is made.
+
+- Submit writes the approval request to `CHIEF_GUARDIAN` alongside the state and audit entry. Existing review decision and response role/user intents are retained.
+- An authoritative insufficient-capacity denial creates a planner/requesting or confirming actor notice. The remote denial is stored before local audit/outbox application; retry of the same operation reuses the stored denial and stable notice ID, without redispatch. The proposed Tree response requires exact `pollen-tree-v1` / `INSUFFICIENT_CAPACITY` evidence; a generic validation denial or missing response is not a deficit. Actual provider support is unverified.
+- A proposed assignment or replacement creates a confirmation notice for its provisioned participant account, or a follow-up for the assigning coordinator if no link exists. Confirmed assignments do not create these notices. These are historical proposal alerts, not evidence the assignment is still unconfirmed when read.
+- Task deadlines and correction escalation use the durable owner jobs in section 14.8. Their approved policies must provide the notice identity, timing, recipients and trusted actor. A missing policy does not send reminders. Existing critical metric and incident notices use the same delivery resolution.
+
+`GET /notifications` returns the same newest-first array (up to 50) for the session UUID only. Supplied recipient parameters or headers cannot choose a different inbox. `GET /audit-log` is read-only for active authenticated users (Vision 5.9); the legacy season review-history route and its narrower Chief/owner check are unchanged. Audit results are ordered by `(createdAt DESC, id DESC)` with `items` and `hasMore`; use `limit` (1 to 100, default 50) and `offset` (0 to 100,000). Exact optional filters are `seasonPlanId`, `objectId`, `actorId`, and `action`. `from` is inclusive and `to` exclusive (ISO-8601 instants). Offset pages are not a frozen snapshot across concurrent writes.
+
+Migration 041 preserves legacy delivery/inbox data and does not re-send historical terminal role deliveries. It carries forward matching UUID delivery state and pending unresolved intents, adds due/expiry indexes and a user/evidence guard for new inbox rows, and narrows runtime grants. Migration 042 adds object filtering and a versioned SHA-256 payload seal on new audit rows. Historical audit records are unchanged: the stored season remains their available object anchor, and they have no new seal. Existing audit mutation/truncate guards and grants remain. The seal is not protection against a privileged administrator or a storage disaster.
+
+```mermaid
+flowchart LR
+  Producers[Season / pollen / work / response] --> Outbox[notification provided: NotificationOutbox]
+  Worker[Notification worker] --> RecipientPort[notification required: NotificationRecipientDirectory]
+  Adapter[IdentityNotificationRecipientDirectory] -. implements .-> RecipientPort
+  Adapter --> Roles[identity provided: RecipientDirectory]
+  Adapter --> Users[identity provided: UserReferenceQueries]
+  Worker --> Delivery[notification required: NotificationDeliveryGateway]
+  Delivery --> Channels[JDBC inbox / configured SMTP]
+  InboxHTTP[GET /notifications] --> Inbox[notification provided: NotificationInboxQueries]
+  AuditHTTP[GET /audit-log] --> Users
+  AuditHTTP --> Audit[Audit owner: AuditQueries]
+  Producers --> Append[Audit owner: AuditTrail]
+```
+
+```mermaid
+sequenceDiagram
+  participant Owner as Command owner
+  participant DB as PostgreSQL
+  participant Worker as Notification worker
+  participant Identity as Identity directory
+  participant SMTP as Optional SMTP
+  participant HTTP as Session HTTP adapters
+  participant User as Authenticated user
+  Owner->>DB: Commit business update, audit, outbox intent
+  Worker->>DB: Lock due intent
+  Worker->>Identity: Resolve active UUIDs for intent
+  alt No active recipient
+    Worker->>DB: Retry or expire intent
+  else Active recipients
+    Worker->>DB: Commit deduplicated UUID / channel rows
+    Worker->>DB: Insert inbox item and commit in-app result
+    Worker->>SMTP: Try separately with UUID-to-email mapping
+    Worker->>DB: Commit email result or retry schedule
+  end
+  User->>HTTP: GET /notifications (session)
+  HTTP->>Identity: Check session account is still active
+  HTTP->>DB: Read own inbox through NotificationInboxQueries
+  HTTP-->>User: Existing notification array
+  User->>HTTP: GET /audit-log with filters (session)
+  HTTP->>Identity: Require active session account
+  HTTP->>DB: Read only through AuditQueries
+  HTTP-->>User: Filtered page
+```
+
+Bounded list and dashboard queries are described in §14.12. This delivery does not add screens or establish deployment or load evidence. Policy configuration, live provider proof, broader integration acceptance and operational controls remain separate from the implemented notification and audit seams.
+
+### 14.12 Bounded season queries and dashboard
+
+The existing list and history routes keep their array JSON. The following additive read routes use the same session authentication and require an active account. Material history retains the Chief Guardian/planner-owner restriction. The report page and existing report reads share the report role and owner check. The owner-scoped generate and presentation commands use the same identity rule under the plan lock without changing the recorded actor fields (§14.7). Read access does not grant approval or archive authority. Reads on an unknown season return 404; authentication or access failures do not fall back to a different season or user.
+
+| GET route | Owner contract | Filter and stable order |
+|---|---|---|
+| `/season-plans/search` | `SeasonBrowseQueries` | `status`, exact `territory`, exact persisted `user` (creator or last editor), `q` (exact UUID or literal case-insensitive season-type prefix). Updated time and UUID descending. |
+| `/season-plans/{id}/material-history/page` | `SeasonBrowseQueries` | Material revision ascending; each result is an immutable stored snapshot. |
+| `/season-plans/{id}/tasks/page` | `WorkTaskQueries` | `status`, exact required `talent`, exact participant ID `assignee` on a non-superseded assignment. UUID ascending. The older `/task-search` keeps its array, parameter names, and signed Java UUID ordering, with filters and row limits applied in PostgreSQL. |
+| `/season-plans/{id}/incidents/page` | `IncidentQueries` | `severity`, `status`; opened time and UUID descending. |
+| `/season-plans/{id}/response-history/page` | `ResponseHistoryQueries` | Exact `incidentId` if supplied; recorded time and operation UUID descending. |
+| `/season-plans/{id}/measurements/page` | `MetricHistoryQueries` | Catalog key `metric`, exact evidence `territory`, ISO instant `from` inclusive and `to` exclusive. Observed time and UUID descending. Joined evidence and persisted assessment are absent when not recorded. The read never reclassifies a measurement. |
+| `/season-plans/{id}/reports/page` | `ReportHistoryQueries` | Version and status descending. Entries contain report ID, version, title and status. Version, export and legacy full snapshot routes keep their response shapes. |
+| `/audit-log` | `AuditQueries` | Existing date/actor/action/season/object page, see §14.11. |
+
+New pages return `{items, hasMore}`. `limit` defaults to 50 (1–100), `offset` defaults to 0 (0–100,000). Owner JDBC adapters bind filter values and fetch at most `limit + 1` rows. `hasMore` does not require a count. Migration 043 adds indexes only; it changes no privileges or business evidence. The material and report pages reuse existing keys. Offset pages are deterministic for unchanged data, not frozen across requests. Old incident/metric rows that lack canonical metadata are not assigned new evidence; affected new reads return 409 with `LEGACY_EXECUTION_METADATA_REQUIRED`.
+
+`GET /season-plans/{id}/dashboard` composes the season summary, local pollen snapshot, critical-incident presence, active incident and overdue task pages, and the most recent stored observation per catalog key (not an aggregate across territories). Active means open or in progress. Overdue means the stored task end is before the snapshot time and the task is neither completed nor cancelled. The two dashboard pages share `limit` (default 20) and have independent `incidentOffset` and `taskOffset`. The critical flag checks all active incidents, not only the returned page. No new risk score, thresholds, state transitions or permissions for commands are inferred from the summary.
+
+`LocalPollenQueries` shows the latest applied reservation receipt for the current material revision, ordered by intent creation time and ID. Its request and confirmation amounts are the receipt amounts in grams, not stock. `recordedConsumptionGrams` is a database sum of locally applied exact-event receipt amounts for the season, not the Tree's cumulative total. Missing receipts return null amounts, not zero. Row timestamps and `asOf` refer to local recorded/snapshot time; the pending flags include unresolved operations from either resource journal, including quarantined consumption. The dashboard never calls the Tree or uses local receipts as funding. Live authority remains with the existing Tree-backed resource queries and commands.
+
+```mermaid
+flowchart LR
+  HTTP[BoundedReadController] --> Identity[identity: UserReferenceQueries]
+  HTTP --> Season[season: SeasonBrowseQueries]
+  HTTP --> Work[work: WorkTaskQueries]
+  HTTP --> Response[response: IncidentQueries and ResponseHistoryQueries]
+  HTTP --> Metrics[monitoring: MetricHistoryQueries]
+  HTTP --> Reports[reporting: ReportHistoryQueries]
+  Reports --> Season
+  HTTP --> Dashboard[workflow: SeasonDashboard]
+  Dashboard --> Season
+  Dashboard --> Work
+  Dashboard --> Response
+  Dashboard --> Metrics
+  Dashboard --> Local[pollen: LocalPollenQueries]
+  AuditHTTP[AuditQueryController] --> Audit[audit: AuditQueries]
+  AuditHTTP --> Identity
+```
+
+```mermaid
+sequenceDiagram
+  participant Browser
+  participant HTTP as BoundedReadController
+  participant ID as UserReferenceQueries
+  participant View as SeasonDashboard
+  participant Owner as Season / pollen / response / work / monitoring owners
+  participant DB as PostgreSQL
+  Browser->>HTTP: GET /season-plans/{id}/dashboard (session)
+  HTTP->>ID: Confirm active UUID
+  HTTP->>View: Read bounded dashboard pages
+  Note over View,DB: Bootstrap uses a read-only repeatable-read transaction
+  View->>Owner: Get season summary and material revision
+  View->>Owner: Read local pollen snapshot and both pending flags
+  View->>Owner: Check active critical incident and read current incident page
+  View->>Owner: Read overdue tasks and latest observations
+  Owner->>DB: Indexed SELECTs only; no provider calls
+  View-->>Browser: Detached facts and independent page metadata
+```
+
+No React screen, operational deployment, or measured performance claim is part of this query slice.
+
+### 14.13 As-built assembly and use-case index
+
+`com.seasonplan.SeasonPlanApplication` starts one Spring Boot 3.2 application. One Maven build packages the Java 17 JAR; Liquibase migrates one PostgreSQL 14 database. The component/port and sequence views for UC-1 are in §14.9; UC-2 is below; UC-3 is in §§14.5, 14.9 and 14.10; UC-4 is in §§14.6, 14.8 and 14.10; UC-5 is in §14.7. Audit and delivery (§14.11) and read models (§14.12) are shared capabilities, not a second execution path.
+
+| Owner | Current data (PostgreSQL table names or prefixes) | Adapter and composition |
+|---|---|---|
+| Season | `season_plans`, `season_plan_*`, `readiness_checklist_items`, `season_planning_acceptance`, `season_readiness_evidence`, `season_operational_receipts` | `JdbcSeasonPlanRepository`, `JdbcSeasonBrowseQueries`, `JdbcOperationalSeasonReceipts`; `LifecycleConfiguration`, `OperationalControlConfiguration`, `BoundedReadConfiguration` |
+| Pollen | `pollen_operations`, `pollen_reservation_bindings`, `pollen_consumption_operations`, `pollen_demand_receipts`; the original `pollen_reservations` is not live stock | `JdbcPollenIntentRepository`, `JdbcPollenDemandReceipts`, `JdbcLocalPollenQueries`; `LifecycleConfiguration`, `OperationalControlConfiguration`, `PollenTreeIntegrationConfiguration` |
+| Work | `magic_tasks`, `fairy_assignments`, `work_participant*`, `work_participation_confirmations`, `work_assignment_replacements`, `work_execution_*`, `task_deadline_*` | Owner JDBC preparation, directory, replacement and execution adapters; `LifecycleConfiguration`, `DeadlineJobsConfiguration`, `BoundedReadConfiguration` |
+| Ritual | `ritual_sessions`, `ritual_session_participants`, `ritual_session_events`, `ritual_start_operations` | `JdbcRitualSessionRepository`, `JdbcRitualStartRepository`; `LifecycleConfiguration` |
+| Monitoring | `climate_metrics`, `measurement_evidence`, `metric_import_jobs` | `JdbcClimateMetricRepository`, `JdbcMeasurementEvidenceRepository`, `JdbcMetricHistoryQueries`, `JdbcMetricImportJobs`; `LifecycleConfiguration`, `MetricSourceConfiguration`, `BoundedReadConfiguration` |
+| Response | `magic_incidents`, `correction_actions`, `response_command_history`, `correction_escalation_*` | Owner JDBC commands, current incident and history queries; `LifecycleConfiguration`, `DeadlineJobsConfiguration`, `BoundedReadConfiguration` |
+| Reporting | `season_report_versions`; old `season_reports` is not the version store | `JdbcSeasonReportRepository`, `SnapshotReportExporter`; `ReportingConfiguration`, `BoundedReadConfiguration` |
+| Reference | `calendar_validation_evidence`; configured rule/catalog policies | `RestNaturalCalendarClient`, `JdbcCalendarEvidenceRepository`; `ExternalDataConfiguration`, `LifecycleConfiguration` |
+| Identity | `users`, `local_credentials`, `user_roles`, Spring JDBC `spring_session*` | Session, credential and directory adapters; `SecurityConfiguration`, `AccountAdministrationConfiguration` |
+| Audit | `audit_log_entries` | `JdbcAuditLogRepository`; `AuditConfiguration` |
+| Notification | `notification_outbox`, `notification_recipient_resolutions`, `notification_user_deliveries`, `notification_inbox`; legacy delivery history is retained | `JdbcNotificationOutbox`, `JdbcNotificationDeliveryWorker`, `JdbcNotificationDeliveryGateway`, optional `SmtpNotificationEmailGateway`; `NotificationDeliveryConfiguration` |
+
+Owner APIs exchange detached values (IDs, immutable records, copied collections); they do not share mutable aggregates or repositories. Spring HTTP input and scheduler adapters call these contracts. Direct calls include response to `SeasonLifecycle`, monitoring to `MetricReactions`, and producers to `AuditTrail` and `NotificationOutbox`. Workflow adapters bridge the required ports for season funding, readiness, recovery and report sources, approved archived pollen demand evidence, identity recipient resolution and dashboard composition. Bootstrap constructs these adapters; the business package graph is acyclic and has no dependency back to `workflows`. The dashboard's multi-owner transaction is read-only; neither it nor a report makes authoritative pollen decisions from local history. Local report persistence does not make the Tree part of the local transaction. The archived report candidate query filters by season state via a read-only SQL join; task and correction job seeding also joins season status as a candidate filter. Jobs recheck current eligibility through the season API under the command lock before acting. None of these adapters writes season rows. The durable pollen and scheduled phases are specified in §§14.3, 14.8, 14.10 and 14.11.
+
+**UC-2 component and interface view:** `LifecycleController` uses the same authenticated plan routes as UC-1, including review history/readiness and explicit `/verify`, `/approve` and `/return`. The current implementation does not approve directly from SUBMITTED. Missing authoritative confirmation blocks approval without silently returning the plan. The Chief's reasoned return remains available. A qualifying applied resource rejection returns the plan atomically, as shown below. Conditional approval stores requirements that fresh readiness checks against validated evidence (§14.14).
+
+```mermaid
+flowchart LR
+  Web[LifecycleController and trusted session actor] --> API[season provided: SeasonPlanning]
+  API --> Owner[SeasonPlanService and SeasonPlanPolicy]
+  Owner --> Funding[season required: ResourceEvidenceSource]
+  Pollen --> Return[season provided: ReservationRejection under same write transaction]
+  Return --> Owner
+  Adapter[PollenResourceEvidenceSource] -. implements .-> Funding
+  Adapter --> Pollen[pollen provided: PollenOperations]
+  Pollen --> Tree[pollen required: PollenTreeClient]
+  Owner --> Calendar[reference provided: NaturalCalendarValidation]
+  Owner --> Store[Private season JDBC and CommandTransaction]
+  Owner --> Audit[audit provided: AuditTrail]
+  Owner --> Notice[notification provided: NotificationOutbox]
+```
+
+```mermaid
+sequenceDiagram
+  actor Chief as Chief Guardian
+  participant HTTP as LifecycleController
+  participant S as Season owner
+  participant F as Resource evidence via pollen API
+  participant DB as PostgreSQL
+  Chief->>HTTP: inspect plan, review history and readiness
+  HTTP->>S: authorized reads
+  Chief->>HTTP: explicit verify, then approve or return
+  HTTP->>S: business decision + session actor
+  S->>DB: lock season and reread material/status
+  alt Approve after VERIFIED
+    S->>F: validate current-material confirmed funding
+    S->>S: recheck planning evidence and conditions
+    S->>DB: approved plan, acceptance, audit and planner notice if valid
+  else Explicit reasoned return
+    S->>DB: DRAFT decision, audit and planner notice
+  end
+  DB-->>HTTP: atomic local commit, or no successful decision
+  Note over S,DB: A live rejection lookup never authorizes a return
+  F->>DB: Persist definitive rejection receipt before local application
+  F->>S: Apply scoped rejection under season lock
+  alt Current bound reservation and review cycle, no other possible funding
+    S->>DB: DRAFT + reason + audit and planner notice; commit with local receipt application
+  else Stale, not in review, scope indeterminate, or possible funding remains
+    S-->>F: No season state change
+  end
+```
+
+Production needs approved policies, restricted runtime database credentials, a trusted provider configuration and a protected ingress. The Java 17/PostgreSQL test environment is not a Helios deployment rehearsal. Provider proposals, development profiles and test-only approved policy fixtures establish adapter and application behavior only. No measured throughput, restore, availability, independent acceptance or release claim follows from this inventory.
+
+
+### 14.14 Approval evidence and remediation limits
+
+| Additive authenticated command | Owner behavior |
+|---|---|
+| `POST /season-plans/{id}/approval-conditions/{key}/evidence` | The condition owner role supplies `materialRevision` and an `evidenceReference`. An approved `ApprovalConditionPolicy` validates the reference and scope. Season appends actor, time, version and audit under the plan lock. The standard checklist cannot satisfy these conditions. |
+| `POST /season-plans/{id}/calendar-renewals` | The Chief Keeper supplies `materialRevision`. An approved `CalendarRenewalPolicy` authorizes the action and the replacement. Reference evaluates the exact accepted scope outside the write lock. Season rechecks scope, approval, revision, eligible state, policy and prior receipt, then appends the link and audit without changing approval or material. |
+| `POST /season-plans/{id}/ritual-sanctions` | The Chief Keeper supplies `materialRevision` and an `operationId`. Season records the current approval, actor and time. This does not change readiness, start a session, or establish success. A start needs the latest sanction for its approval, which must still be unused, as well as the existing readiness and authority checks. |
+
+Migration 045 adds append-only `season_condition_evidence`, `season_calendar_renewals` and `season_launch_sanctions`, guards their approval scope and extends `ritual_start_operations` with a unique Chief sanction reference. The readiness guard uses the current approved calendar chain and validated condition evidence. Old approval, receipt, report and ritual rows receive no invented provenance. Readiness queries remain observational. These commands do not change the edit token or material revision. Existing HTTP shapes are retained, with optional additive evidence on reports.
+
+A generic Tree mutation `404` is uncertain, not a definitive denial. An unresolved dispatched intent blocks conflicting reservation and consumption activity; retry does not redispatch it. Automatic UC-2 return needs locally applied provider rejection evidence for the latest proven bound reservation, current material and current review cycle in `SUBMITTED`/`VERIFIED`. A distinct applied confirmation for the same revision that may still be authoritative prevents automatic return; it does not authorize approval or readiness. The Tree remains the authority for funding. Local receipt application, return, audit and planner notice are atomic. Delayed or repeated application, a superseded binding or indeterminate order cannot return a later review cycle.
+
+Open limitations: a finished task reminder does not rearm after an edited deadline; unsupported exact consumption lookup can create a pending operation without dispatch; descriptive amendment ordering may not match commit ordering; group task operations in SRS §3.6.1 are not implemented. These are not represented as delivered policy gates. No live calendar, metric, Tree or mail provider capability has been verified.

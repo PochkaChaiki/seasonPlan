@@ -23,10 +23,11 @@ record SeasonPlanRequest(
         List<String> targetTerritories,
         List<TimeWindow> timeWindows,
         Map<String, String> naturalPhenomenonParameters,
-        Map<String, Double> targetClimateMetrics
+        Map<String, Double> targetClimateMetrics,
+        com.seasonplan.shared.domain.SeasonSchedule schedule
 ) {
     SeasonDraft toDraft() {
-        return new SeasonDraft(seasonType, targetTerritories, timeWindows, naturalPhenomenonParameters, targetClimateMetrics);
+        return new SeasonDraft(seasonType, targetTerritories, timeWindows, naturalPhenomenonParameters, targetClimateMetrics, schedule);
     }
 
 }

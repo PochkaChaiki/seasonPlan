@@ -5,6 +5,7 @@ import java.util.Set;
 
 /** Existing educational requirements, moved unchanged from configuration. Selected rules are pinned in each plan. */
 public final class SeasonalRequirementsCatalog {
+    public static final String EDUCATIONAL_VERSION = "educational-seasonal-catalog-v1";
     public static final String POLICY_VERSION = "legacy-preparation-v1";
     private SeasonalRequirementsCatalog() { }
     public static Map<String, ExecutionRuleSnapshot.SeasonRequirements> requirements() {

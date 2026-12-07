@@ -24,7 +24,7 @@ public final class RitualReadinessPolicy implements ReadinessEvaluation {
         return latest.filter(r -> !r.unresolvedOperation() && id.equals(r.seasonPlanId()) && (r.status() == PollenReservationStatus.CONFIRMED || r.status() == PollenReservationStatus.REJECTED)).isPresent();
     }
     @Override public Readiness evaluate(SeasonFacts plan, Optional<ReservationFacts> latest, Optional<ReservationFacts> authoritative,
-                                     List<TaskFacts> tasks, List<MagicIncident> incidents) {
+                                     List<TaskFacts> tasks, List<MagicIncident> incidents, Set<String> satisfiedConditions) {
         requireCatalog(plan);
         var rules = plan.executionRules();
         var season = rules.seasons().get(plan.seasonType());
@@ -58,7 +58,8 @@ public final class RitualReadinessPolicy implements ReadinessEvaluation {
         }
         for (String role : new TreeSet<>(season.roles())) if (!confirmedRoles.contains(role)) blockers.add("role:" + role);
         if (plan.readinessChecklist().isEmpty() || plan.readinessChecklist().stream().anyMatch(item -> !item.complete())) blockers.add("readinessChecklist");
-        for (ApprovalCondition condition : plan.approvalConditions()) blockers.add(condition.key());
+        for (ApprovalCondition condition : plan.approvalConditions())
+            if (!satisfiedConditions.contains(condition.key())) blockers.add(condition.key());
         if (incidents.stream().anyMatch(MagicIncident::critical)) blockers.add("critical-incident");
         var sorted = participants.stream().sorted(Comparator.comparing(RitualSession.Participant::fairyId)
                 .thenComparing(RitualSession.Participant::role).thenComparing(RitualSession.Participant::confirmedAt)).toList();

@@ -7,8 +7,9 @@ export function setCsrfToken(token, headerName = 'X-XSRF-TOKEN') {
   csrfHeaderName = headerName;
 }
 
-export async function apiRequest(path, { method = 'GET', body } = {}) {
+export async function apiRequest(path, { method = 'GET', body, editToken, planSnapshot = false } = {}) {
   const headers = { Accept: 'application/json' };
+  if (editToken) headers['If-Match'] = editToken;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && method !== 'HEAD' && csrfToken) headers[csrfHeaderName] = csrfToken;
   let response;
@@ -21,19 +22,19 @@ export async function apiRequest(path, { method = 'GET', body } = {}) {
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw { status: response.status, code: data.code, message: data.message ?? `Request failed with status ${response.status}`, errors: data.errors ?? {} };
-  return data;
+  return planSnapshot ? { ...data, editToken: response.headers.get('ETag') } : data;
 }
 
 export const lifecycleApi = {
   listNotifications: () => apiRequest('/notifications'),
-  createPlan: (payload) => apiRequest('/season-plans', { method: 'POST', body: payload }),
-  updatePlan: (id, payload) => apiRequest(`/season-plans/${id}`, { method: 'PATCH', body: payload }),
+  createPlan: (payload) => apiRequest('/season-plans', { method: 'POST', body: payload, planSnapshot: true }),
+  updatePlan: (id, payload, editToken) => apiRequest(`/season-plans/${id}`, { method: 'PATCH', body: payload, editToken, planSnapshot: true }),
   submitPlan: (id) => apiRequest(`/season-plans/${id}/submit`, { method: 'POST' }),
   getReviewHistory: (id) => apiRequest(`/season-plans/${id}/review-history`),
   verifyPlan: (id) => apiRequest(`/season-plans/${id}/verify`, { method: 'POST' }),
   approvePlan: (id, payload) => apiRequest(`/season-plans/${id}/approve`, { method: 'POST', body: payload }),
   returnPlan: (id, payload) => apiRequest(`/season-plans/${id}/return`, { method: 'POST', body: payload }),
-  listPlans: () => apiRequest('/season-plans'), getPlan: (id) => apiRequest(`/season-plans/${id}`),
+  listPlans: () => apiRequest('/season-plans'), getPlan: (id) => apiRequest(`/season-plans/${id}`, { planSnapshot: true }),
   getReadiness: (id) => apiRequest(`/season-plans/${id}/readiness`), listTasks: (id) => apiRequest(`/season-plans/${id}/tasks`),
   requestReservation: (id, payload) => apiRequest(`/season-plans/${id}/pollen-reservations`, { method: 'POST', body: payload }),
   confirmReservation: (id, payload) => apiRequest(`/pollen-reservations/${id}/confirm`, { method: 'POST', body: payload }),

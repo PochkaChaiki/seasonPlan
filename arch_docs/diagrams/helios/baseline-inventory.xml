@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<native-project name="SeasonPlan — архитектурные представления">
+    <diagram elements="20" id="5UZtsEWFYEwAARZB" name="02-U-UC4-classes · UC-4 · Выполнение и контроль сезона" type="ClassDiagram"/>
+    <diagram elements="8" id="7DZtsEWFYEwAARkt" name="03-I-UC1-state · UC-1 · Планирование сезона" type="StateDiagram"/>
+    <diagram elements="49" id="A9FtsEWFYEwAASxy" name="04-I-UC2-approval-detail · UC-2 · SeasonPlanService.approve callback" type="ActivityDiagram"/>
+    <diagram elements="22" id="Am5tsEWFYEwAARzi" name="05-U-UC3-sequence · UC-3 · Подготовка сезона к запуску" type="InteractionDiagram"/>
+    <diagram elements="8" id="CtZtsEWFYEwAARj1" name="03-L-UC1-state · UC-1 · Планирование сезона" type="StateDiagram"/>
+    <diagram elements="42" id="Ed5tsEWFYEwAAR7Q" name="05-I-UC3-sequence · UC-3 · Подготовка сезона к запуску" type="InteractionDiagram"/>
+    <diagram elements="31" id="JbFtsEWFYEwAAS2b" name="05-I-UC3-readiness · UC-3 · Сбор фактов и оценка готовности" type="InteractionDiagram"/>
+    <diagram elements="16" id="L75tsEWFYEwAASAH" name="06-U-UC5-communication · UC-5 · Завершение сезона" type="CommunicationDiagram"/>
+    <diagram elements="42" id="Ox5tsEWFYEwAAR2U" name="05-L-UC3-sequence · UC-3 · Подготовка сезона к запуску" type="InteractionDiagram"/>
+    <diagram elements="48" id="P85tsEWFYEwAARvH" name="04-I-UC2-activity · UC-2 · Согласование сезонного плана" type="ActivityDiagram"/>
+    <diagram elements="38" id="YqZtsEWFYEwAARbb" name="02-L-UC4-classes · UC-4 · Выполнение и контроль сезона" type="ClassDiagram"/>
+    <diagram elements="57" id="ZSFtsEWFYEwAASMJ" name="07-I-logical-ER · Даталогическая модель" type="ERDiagram"/>
+    <diagram elements="48" id="eY5tsEWFYEwAARqy" name="04-L-UC2-activity · UC-2 · Согласование сезонного плана" type="ActivityDiagram"/>
+    <diagram elements="71" id="f7ptsEWFYEwAARS_" name="01-L-packages · Модули системы" type="PackageDiagram"/>
+    <diagram elements="25" id="jPFtsEWFYEwAAS6B" name="06-I-UC5-snapshot · UC-5 · Источники SeasonReport.Snapshot" type="CommunicationDiagram"/>
+    <diagram elements="22" id="lMFtsEWFYEwAASJ." name="07-U-conceptual-ER · Инфологическая модель данных" type="ERDiagram"/>
+    <diagram elements="30" id="moFtsEWFYEwAASGE" name="06-I-UC5-communication · UC-5 · Завершение сезона" type="CommunicationDiagram"/>
+    <diagram elements="9" id="orZtsEWFYEwAARlp" name="03-L-UC5-state · UC-5 · Завершение и архивирование" type="StateDiagram"/>
+    <diagram elements="30" id="qf5tsEWFYEwAASCV" name="06-L-UC5-communication · UC-5 · Завершение сезона" type="CommunicationDiagram"/>
+    <diagram elements="44" id="tHZtsEWFYEwAARmn" name="04-U-UC2-activity · UC-2 · Согласование сезонного плана" type="ActivityDiagram"/>
+    <diagram elements="57" id="vBFtsEWFYEwAASe_" name="07-I-physical-ER · Полная ER-модель PostgreSQL" type="ERDiagram"/>
+    <diagram elements="8" id="x5ZtsEWFYEwAARi4" name="03-U-UC1-state · UC-1 · Планирование сезона" type="StateDiagram"/>
+    <diagram elements="38" id="zeZtsEWFYEwAARfK" name="02-I-UC4-classes · UC-4 · Выполнение и контроль сезона" type="ClassDiagram"/>
+</native-project>

@@ -51,7 +51,7 @@ export default function SeasonPlanningPage({ currentActor }) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState(null);
 
-  const editableCachedPlan = plan?.id && plan.status === 'DRAFT';
+  const editableCachedPlan = plan?.editToken && plan.status === 'DRAFT';
 
   useEffect(() => {
     let active = true;
@@ -137,6 +137,7 @@ export default function SeasonPlanningPage({ currentActor }) {
     try {
       const result = await command();
       setPlan(result);
+      if (result.editToken) setForm(planToForm(result));
       setSelectedPlanId(result.id);
       setAvailablePlans((current) =>
         current.some((item) => item.id === result.id)
@@ -225,7 +226,7 @@ export default function SeasonPlanningPage({ currentActor }) {
               Сохранить новый черновик
             </button>
             {editableCachedPlan && (
-              <button disabled={busy} onClick={() => runCommand(() => lifecycleApi.updatePlan(plan.id, payload(), actor), (result) => `Обновлен черновик ${result.id}`)}>
+              <button disabled={busy} onClick={() => runCommand(() => lifecycleApi.updatePlan(plan.id, payload(), plan.editToken), (result) => `Обновлен черновик ${result.id}`)}>
                 Обновить текущий черновик
               </button>
             )}

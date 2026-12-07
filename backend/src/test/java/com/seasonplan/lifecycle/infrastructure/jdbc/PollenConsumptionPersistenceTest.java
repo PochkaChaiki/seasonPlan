@@ -79,7 +79,7 @@ class PollenConsumptionPersistenceTest {
     PollenOperations owner(PollenTreeClient client, AuditTrail trail, NotificationOutbox notifications) {
         return new PollenOperationsFacade(new PollenService(new SeasonQueryService(new JdbcSeasonPlanRepository(jdbc, mapper)),
                 client, () -> notifications, new JdbcCommandTransaction(jdbc, new DataSourceTransactionManager(source)), trail,
-                Clock.systemUTC(), new JdbcPollenIntentRepository(jdbc, mapper), new SpringRemoteCommandBoundary()));
+                Clock.systemUTC(), new JdbcPollenIntentRepository(jdbc, mapper), new SpringRemoteCommandBoundary(), new com.seasonplan.pollen.adapter.out.fake.EducationalPollenWarningPolicy(), com.seasonplan.season.api.EmergencyRestrictions.unconfigured(), evidence -> { }));
     }
     PollenOperations owner() { return owner(provider, audit, outbox); }
     PollenUsage spend(PollenOperations service, UUID key, String grams) {

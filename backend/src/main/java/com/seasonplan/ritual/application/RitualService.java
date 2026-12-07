@@ -34,9 +34,16 @@ public class RitualService {
     private final CommandTransaction transactions;
     private final AuditTrail audit;
     private final Clock clock;
+    private final com.seasonplan.season.api.EmergencyRestrictions emergency;
 
     public RitualService(SeasonQueries seasons, SeasonLifecycle lifecycle, RitualSessionRepository rituals, ResponseQueries response,
                          RitualReadinessChecker readiness, CommandTransaction transactions, AuditTrail audit, Clock clock) {
+        this(seasons, lifecycle, rituals, response, readiness, transactions, audit, clock, com.seasonplan.season.api.EmergencyRestrictions.unconfigured());
+    }
+    public RitualService(SeasonQueries seasons, SeasonLifecycle lifecycle, RitualSessionRepository rituals, ResponseQueries response,
+                         RitualReadinessChecker readiness, CommandTransaction transactions, AuditTrail audit, Clock clock,
+                         com.seasonplan.season.api.EmergencyRestrictions emergency) {
+        this.emergency = emergency;
         this.seasons = seasons; this.lifecycle = lifecycle; this.rituals = rituals; this.response = response; this.readiness = readiness;
         this.transactions = transactions; this.audit = audit; this.clock = clock;
     }
@@ -50,7 +57,7 @@ public class RitualService {
             RitualSession session = RitualPolicy.start(UUID.randomUUID(), planId, previous, check,
                     response.incidentsForPlan(planId).stream().anyMatch(MagicIncident::critical), actorId, clock.instant());
             rituals.save(session);
-            audit.append(planId, AuditAction.RITUAL_SESSION_STARTED, actorId, session.id().toString());
+            audit.appendForObject(planId, session.id().toString(), AuditAction.RITUAL_SESSION_STARTED, actorId, session.id().toString());
             return session;
         });
     }
@@ -58,25 +65,34 @@ public class RitualService {
         LifecycleAccessPolicy.require(role, LifecyclePermission.RECORD_RITUAL_EVENT);
         return transactions.execute(get(id).seasonPlanId(), () -> {
             RitualSession session = get(id);
-            RitualPolicy.requireDiagnosticStatus(seasons.get(session.seasonPlanId()).status());
-            RitualSession updated = session.addEvent(new RitualSession.Event(clock.instant(), type, payload));
+            var plan = seasons.get(session.seasonPlanId());
+            RitualPolicy.requireDiagnosticStatus(plan.status());
+            emergency.requireAllowed(plan, new com.seasonplan.season.api.EmergencyRestrictions.Attempt(
+                    com.seasonplan.season.api.EmergencyRestrictions.Operation.RITUAL_PROTOCOL_EVENT, id, type), java.util.Set.of(role), actorId);
+            RitualSession updated = session.addEvent(new RitualSession.Event(clock.instant(), type, payload, actorId));
             rituals.save(updated);
-            audit.append(session.seasonPlanId(), AuditAction.RITUAL_EVENT_RECORDED, actorId, type);
+            audit.appendForObject(session.seasonPlanId(), session.id().toString(), AuditAction.RITUAL_EVENT_RECORDED, actorId, type);
             return updated;
         });
     }
     public RitualSession finish(UUID id, String failureCode, String failureMessage, ActorRole role, String actorId) {
+        return finishAuthorized(id, failureCode, failureMessage, role, actorId, (plan, session) -> "LEGACY_EDUCATIONAL_COMPLETION");
+    }
+    public RitualSession finishAuthorized(UUID id, String failureCode, String failureMessage, ActorRole role, String actorId,
+            java.util.function.BiFunction<SeasonFacts, RitualSession, String> authority) {
         LifecycleAccessPolicy.require(role, LifecyclePermission.FINISH_RITUAL);
         RitualPolicy.validateFailure(failureCode, failureMessage);
         return transactions.execute(get(id).seasonPlanId(), () -> {
             RitualSession session = get(id);
             SeasonFacts plan = seasons.get(session.seasonPlanId());
             RitualPolicy.requireFinishable(plan.status(), failureCode);
+            String policyVersion = authority.apply(plan, session);
+            if (policyVersion == null || policyVersion.isBlank()) throw new IllegalArgumentException("completion evidence version required");
             var check = RitualPolicy.needsReadiness(failureCode) ? readiness.inspect(plan.id()) : null;
             boolean critical = check != null && check.blockers().isEmpty() && response.incidentsForPlan(plan.id()).stream().anyMatch(MagicIncident::critical);
             RitualSession completed = RitualPolicy.finish(session, plan.status(), failureCode, failureMessage, check, critical, clock.instant());
             rituals.save(completed);
-            audit.append(plan.id(), AuditAction.RITUAL_SESSION_FINISHED, actorId, completed.result().name());
+            audit.appendForObject(plan.id(), completed.id().toString(), AuditAction.RITUAL_SESSION_FINISHED, actorId, completed.id() + ":" + completed.result().name() + ":" + policyVersion);
             if (completed.result() == RitualSession.Result.SUCCESS) {
                 lifecycle.activate(plan.id(), new SeasonLifecycle.RitualEvidence(completed.id(), completed.seasonPlanId(),
                         completed.result() == RitualSession.Result.SUCCESS), actorId);

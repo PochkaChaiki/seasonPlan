@@ -36,8 +36,13 @@ class ComputedRitualReadinessCheckerTest {
         when(pollen.findAuthoritativeConfirmedBySeasonPlanId(id)).thenReturn(Optional.of(reservationFacts(reservation, plan.materialRevision())));
         when(incidents.forPlan(id)).thenReturn(List.of());
         MagicTask weather = new MagicTask("weather", "", "talent", null, MagicTaskStatus.READY, "WEATHER"); weather.setId(UUID.randomUUID()); weather.setSeasonPlanId(id); tasks.save(weather, "a");
-        var checker = new ComputedRitualReadinessChecker(new com.seasonplan.season.application.SeasonQueryService(plans), new com.seasonplan.work.application.WorkQueryService(tasks, assignments), pollen,
-                new com.seasonplan.response.application.ResponseQueryService(incidents, mock(com.seasonplan.response.application.port.CorrectionActionRepository.class)), new com.seasonplan.ritual.domain.RitualReadinessPolicy());
+        UUID calendarReceipt = UUID.randomUUID();
+        var calendarBlockers = new java.util.concurrent.atomic.AtomicReference<List<String>>(List.of());
+        var seasons = new com.seasonplan.season.application.SeasonQueryService(plans);
+        var response = new com.seasonplan.response.application.ResponseQueryService(incidents, mock(com.seasonplan.response.application.port.CorrectionActionRepository.class));
+        var checker = new ComputedRitualReadinessChecker(seasons, new com.seasonplan.work.application.WorkQueryService(tasks, assignments), pollen,
+                response, new com.seasonplan.ritual.domain.RitualReadinessPolicy(),
+                ignored -> new com.seasonplan.season.api.SeasonCalendarStatus.Assessment(calendarReceipt, calendarBlockers.get()));
         assertThat(checker.inspect(id).blockers()).contains("category:POLLEN", "task:" + weather.id(), "role:RITUAL_LEAD", "role:WEATHER_WEAVER");
         weather.updateFrom(new MagicTask("weather", "", "talent", null, MagicTaskStatus.COMPLETED, "WEATHER"));
         MagicTask pollenTask = new MagicTask("pollen", "", "talent", null, MagicTaskStatus.COMPLETED, "POLLEN"); pollenTask.setId(UUID.randomUUID()); pollenTask.setSeasonPlanId(id); tasks.save(pollenTask, "a");
@@ -51,6 +56,18 @@ class ComputedRitualReadinessCheckerTest {
         MagicTask optional = new MagicTask("optional", "", "talent", null, MagicTaskStatus.TODO, "WATER"); optional.setId(UUID.randomUUID()); optional.setSeasonPlanId(id); tasks.save(optional, "a");
         assertThat(checker.inspect(id).blockers()).isEmpty();
         assertThat(checker.inspect(id).participants()).hasSize(3);
+        assertThat(checker.assess(id).calendarReceiptId()).isEqualTo(calendarReceipt);
+        plan.markRitualReady("coordinator", now); plans.save(plan);
+        calendarBlockers.set(List.of("calendar-evidence"));
+        assertThat(checker.blockers(id)).containsExactly("calendar-evidence");
+        var sessions = mock(com.seasonplan.ritual.application.port.RitualSessionRepository.class);
+        var ritual = new com.seasonplan.ritual.application.RitualService(seasons, null, sessions, response, checker, new DirectTestTransaction(), null,
+                java.time.Clock.fixed(now, java.time.ZoneOffset.UTC));
+        assertThatThrownBy(() -> ritual.start(id, com.seasonplan.identity.api.ActorRole.TALENT_COORDINATOR, "coordinator"))
+                .isInstanceOfSatisfying(DomainValidationException.class,
+                        error -> assertThat(error.fieldErrors()).containsKey("readiness"));
+        verify(sessions, never()).save(any());
+        calendarBlockers.set(List.of());
         MagicTask unknown = new MagicTask("unknown", "", "talent", null, MagicTaskStatus.TODO, null); unknown.setId(UUID.randomUUID()); unknown.setSeasonPlanId(id); tasks.save(unknown, "a");
         assertThat(checker.inspect(id).blockers()).contains("task-category:" + unknown.id());
         when(incidents.forPlan(id)).thenReturn(List.of(new MagicIncident(UUID.randomUUID(), id, MagicIncident.Type.CLIMATE, MagicIncident.Severity.CRITICAL, MagicIncident.Status.OPEN, "cause", "impact", "actor", now)));

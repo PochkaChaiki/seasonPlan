@@ -6,5 +6,20 @@ import java.util.Map;
 
 /** Authoritative provider denial BEFORE mutation, never used for transport or malformed responses. */
 public final class PollenProviderRejectedException extends DomainValidationException {
-    public PollenProviderRejectedException(Map<String, List<String>> errors) { super(errors); }
+    private final boolean capacityDeficit;
+
+    public PollenProviderRejectedException(Map<String, List<String>> errors) {
+        this(errors, false);
+    }
+
+    private PollenProviderRejectedException(Map<String, List<String>> errors, boolean capacityDeficit) {
+        super(errors);
+        this.capacityDeficit = capacityDeficit;
+    }
+
+    public static PollenProviderRejectedException insufficientCapacity(String field) {
+        return new PollenProviderRejectedException(Map.of(field, List.of("insufficient Pollen Tree capacity")), true);
+    }
+
+    public boolean capacityDeficit() { return capacityDeficit; }
 }

@@ -23,7 +23,7 @@ class PollenConsumptionSafetyTest {
     final InMemoryPollenIntentRepository store = new InMemoryPollenIntentRepository();
     final FakePollenTreeClient provider = spy(new FakePollenTreeClient(new BigDecimal("5000")));
     PollenService service() { return new PollenService(new SeasonQueryService(f.plans), provider, () -> f.outbox,
-            f.transactions, f.audit, f.clock, store, new SpringRemoteCommandBoundary()); }
+            f.transactions, f.audit, f.clock, store, new SpringRemoteCommandBoundary(), new com.seasonplan.pollen.adapter.out.fake.EducationalPollenWarningPolicy(), com.seasonplan.season.api.EmergencyRestrictions.unconfigured(), evidence -> { }); }
     void confirmed(UUID plan) {
         var r = provider.requestReservation(plan, UUID.randomUUID(), 100, "guardian");
         provider.confirmReservation(r.id(), 100, "ok", "guardian");
@@ -74,7 +74,7 @@ class PollenConsumptionSafetyTest {
     }
     @Test void missingOutboxFailsBeforeAnyProviderAccess() {
         var missing = new PollenService(new SeasonQueryService(f.plans), provider, () -> null, f.transactions,
-                f.audit, f.clock, store, new SpringRemoteCommandBoundary());
+                f.audit, f.clock, store, new SpringRemoteCommandBoundary(), new com.seasonplan.pollen.adapter.out.fake.EducationalPollenWarningPolicy(), com.seasonplan.season.api.EmergencyRestrictions.unconfigured(), evidence -> { });
         assertThatThrownBy(() -> missing.recordConsumption(f.plan.id(), UUID.randomUUID(), BigDecimal.ONE,
                 ActorRole.POLLEN_GUARDIAN, "guardian")).isInstanceOf(RuntimeException.class);
         verifyNoInteractions(provider);
@@ -92,5 +92,29 @@ class PollenConsumptionSafetyTest {
                     ActorRole.POLLEN_GUARDIAN, "guardian")).isInstanceOf(IllegalStateException.class);
             verifyNoInteractions(provider);
         } finally { org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(false); }
+    }
+    @Test void warningPolicyUnavailableBeforeDispatchAndCapturedVersionSurvivesReceiptReconciliation() {
+        var warningPolicy = mock(PollenConsumptionWarningPolicy.class);
+        var owner = new PollenService(new SeasonQueryService(f.plans), provider, () -> f.outbox, f.transactions,
+                f.audit, f.clock, store, new SpringRemoteCommandBoundary(), warningPolicy,
+                com.seasonplan.season.api.EmergencyRestrictions.unconfigured(), evidence -> { });
+        var key = UUID.randomUUID();
+        assertThatThrownBy(() -> owner.recordConsumption(f.plan.id(), key, BigDecimal.ONE, ActorRole.POLLEN_GUARDIAN, "guardian"))
+                .isInstanceOf(PollenPolicyUnavailableException.class);
+        verifyNoInteractions(provider);
+        confirmed(f.plan.id()); clearInvocations(provider);
+        when(warningPolicy.version()).thenReturn("approved-warning-v1");
+        when(warningPolicy.warnings(eq("approved-warning-v1"), any())).thenThrow(new PollenPolicyUnavailableException("pinned-warning-v1"));
+        assertThatThrownBy(() -> owner.recordConsumption(f.plan.id(), key, BigDecimal.ONE, ActorRole.POLLEN_GUARDIAN, "guardian"))
+                .isInstanceOf(PollenPolicyUnavailableException.class);
+        var opId = store.unresolvedConsumption(f.plan.id()).orElseThrow();
+        assertThat(store.findConsumption(opId).orElseThrow().state()).isEqualTo(ConsumptionIntent.State.RECEIVED);
+        when(warningPolicy.version()).thenReturn("new-warning-v2");
+        doReturn(List.of(new PollenConsumptionWarningPolicy.Notice("TEST_LIMIT", Set.of("POLLEN_GUARDIAN"), "test notice")))
+                .when(warningPolicy).warnings(eq("approved-warning-v1"), any());
+        assertThat(owner.reconcileConsumption(opId, ActorRole.POLLEN_GUARDIAN, "guardian").actualGrams()).isEqualByComparingTo("1");
+        assertThat(store.findConsumption(opId).orElseThrow().warningPolicyVersion()).isEqualTo("approved-warning-v1");
+        assertThat(store.unresolvedConsumption(f.plan.id())).isEmpty();
+        verify(provider, times(1)).recordConsumption(any(), any(), any());
     }
 }

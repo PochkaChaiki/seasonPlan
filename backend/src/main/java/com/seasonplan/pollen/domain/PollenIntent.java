@@ -1,26 +1,48 @@
 package com.seasonplan.pollen.domain;
 
 import com.seasonplan.shared.domain.DomainValidationException;
+import com.seasonplan.pollen.api.PollenResources.AmendmentMode;
+import com.seasonplan.pollen.api.PollenResources.Amend;
 import java.time.Instant;
 import java.util.*;
 
 /** Immutable intent and monotonic recovery state. Provider dispatch is never replayed from uncertainty. */
 public record PollenIntent(UUID id, Payload payload, State state, ReservationReceipt receipt, String denialField, Instant createdAt) {
-    public enum Kind { REQUEST, CONFIRM, REJECT }
+    public enum Kind { REQUEST, CONFIRM, REJECT, AMEND }
     public enum State { DISPATCHED, UNKNOWN, RECEIVED, APPLIED, OBSOLETE, DENIED }
     public enum Step { RECONCILE, APPLY, RETURN, OBSOLETE, DENIED }
+    public record Amendment(AmendmentMode mode, int previousGrams, String policyVersion, String capabilityVersion) {
+        public Amendment {
+            Objects.requireNonNull(mode);
+            if (previousGrams <= 0 || policyVersion == null || policyVersion.isBlank() || capabilityVersion == null || capabilityVersion.isBlank())
+                invalid("amendment", "versioned amendment evidence is required");
+        }
+    }
     public record Payload(Kind kind, UUID planId, long materialRevision, UUID clientKey, UUID providerKey,
-                          UUID reservationId, Integer amount, String comment, String actorId) {
+                          UUID reservationId, Integer amount, String comment, String actorId, Amendment amendment) {
+        public Payload(Kind kind, UUID planId, long materialRevision, UUID clientKey, UUID providerKey,
+                       UUID reservationId, Integer amount, String comment, String actorId) {
+            this(kind, planId, materialRevision, clientKey, providerKey, reservationId, amount, comment, actorId, null);
+        }
         public Payload {
             Objects.requireNonNull(kind); Objects.requireNonNull(planId); Objects.requireNonNull(clientKey);
             if (materialRevision < 0) invalid("materialRevision", "material revision is required");
             if (actorId == null || actorId.isBlank()) invalid("actorId", "operation actor is required");
-            if (kind == Kind.REQUEST) Objects.requireNonNull(providerKey);
-            else Objects.requireNonNull(reservationId);
+            if (kind == Kind.REQUEST || kind == Kind.AMEND) Objects.requireNonNull(providerKey);
+            if (kind != Kind.REQUEST) Objects.requireNonNull(reservationId);
+            if ((kind == Kind.AMEND) != (amendment != null)) invalid("amendment", "amendment evidence mismatch");
+            if (amendment != null && (Objects.equals(amount, amendment.previousGrams()) || comment == null || comment.isBlank()))
+                invalid("requestedAmount", "changed amount and amendment reason are required");
             if (kind != Kind.REJECT) {
                 if (amount == null) invalid("amount", "amount is required");
-                PollenConsumptionPolicy.requirePositive(amount, kind == Kind.REQUEST ? "requestedAmount" : "confirmedAmount");
+                PollenConsumptionPolicy.requirePositive(amount, kind == Kind.CONFIRM ? "confirmedAmount" : "requestedAmount");
             } else if (comment == null || comment.isBlank()) invalid("comment", "rejection reason is required");
+        }
+        public void requireAmendmentReplay(Amend command, String actor) {
+            if (kind != Kind.AMEND || !planId.equals(command.planId()) || !clientKey.equals(command.operationId())
+                    || !reservationId.equals(command.reservationId()) || amount != command.requestedAmount()
+                    || !comment.equals(command.reason()) || !actorId.equals(actor))
+                invalid("operationId", "amendment key cannot be reused with a changed payload");
         }
         public void requireSameInput(Payload other) {
             if (kind != other.kind || !planId.equals(other.planId) || !clientKey.equals(other.clientKey)
@@ -64,8 +86,13 @@ public record PollenIntent(UUID id, Payload payload, State state, ReservationRec
         return new PollenIntent(id, payload, currentRevision == payload.materialRevision && !terminalSeason ? State.APPLIED : State.OBSOLETE,
                 receipt, null, createdAt);
     }
+    public boolean matchesExplicitRejection() {
+        return payload.kind() == Kind.REJECT && receipt != null && receipt.status() == PollenReservationStatus.REJECTED
+                && payload.actorId().equals(receipt.confirmedBy()) && payload.comment().equals(receipt.comment());
+    }
     public Optional<com.seasonplan.audit.api.AuditAction> auditAction() {
         if (receipt == null) return Optional.empty();
+        if (payload.kind() == Kind.AMEND) return Optional.of(com.seasonplan.audit.api.AuditAction.POLLEN_RESERVATION_AMENDED);
         return switch (receipt.status()) {
             case CONFIRMED -> Optional.of(com.seasonplan.audit.api.AuditAction.POLLEN_RESERVATION_CONFIRMED);
             case REJECTED -> Optional.of(com.seasonplan.audit.api.AuditAction.POLLEN_RESERVATION_REJECTED);
@@ -77,8 +104,11 @@ public record PollenIntent(UUID id, Payload payload, State state, ReservationRec
         return new PollenIntent(id, payload, State.DENIED, null, Objects.requireNonNull(field), createdAt);
     }
     private static void validateReceipt(Payload payload, ReservationReceipt result) {
-        if (!payload.planId.equals(result.seasonPlanId()) || (payload.reservationId != null && !payload.reservationId.equals(result.id())))
+        boolean replacement = payload.amendment() != null && payload.amendment().mode() == AmendmentMode.ATOMIC_PENDING_REPLACEMENT;
+        if (!payload.planId.equals(result.seasonPlanId()) || (payload.reservationId != null && payload.reservationId.equals(result.id()) == replacement))
             invalid("reservation", "provider returned a different agreement identity");
+        if (payload.kind() == Kind.AMEND && (result.status() != PollenReservationStatus.PENDING || result.requestedAmount() != payload.amount()))
+            invalid("reservation", "provider did not return the requested pending amendment");
         if (payload.kind == Kind.CONFIRM && result.status() != PollenReservationStatus.CONFIRMED
                 || payload.kind == Kind.REJECT && result.status() != PollenReservationStatus.REJECTED)
             invalid("reservation", "provider returned a different decision");

@@ -45,6 +45,19 @@ public final class SeasonLifecycleService implements SeasonLifecycle {
             return null;
         });
     }
+    @Override public void enterMetricCorrection(UUID planId, MetricCorrectionEvidence evidence, String actorId) {
+        transactions.execute(planId, () -> {
+            var plan = ServiceSupport.copy(ServiceSupport.plan(plans, planId));
+            if (plan.enterMetricCorrection(evidence, actorId, clock.instant())) {
+                plans.save(plan);
+                audit.appendForObject(planId, evidence.metricId().toString(), AuditAction.SEASON_OPERATIONAL_DECISION, actorId,
+                        "ENTER_CORRECTION metric=%s incident=%s correction=%s targetRevision=%d rule=%s assessment=%s".formatted(
+                                evidence.metricId(), evidence.incidentId(), evidence.correctionId(), evidence.targetRevision(),
+                                evidence.ruleVersion(), evidence.assessmentPolicyVersion()));
+            }
+            return null;
+        });
+    }
     @Override public void enterEmergency(UUID planId, String actorId) {
         transactions.execute(planId, () -> {
             var plan = ServiceSupport.copy(ServiceSupport.plan(plans, planId));

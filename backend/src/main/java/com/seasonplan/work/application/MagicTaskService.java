@@ -20,9 +20,18 @@ public class MagicTaskService {
     private final AuditTrail audit;
     private final CommandTransaction transactions;
     private final Clock clock;
+    private final com.seasonplan.season.api.EmergencyRestrictions emergency;
+
+    private final AssignmentConfirmationNotices notices;
+    private final com.seasonplan.work.api.ParticipantQueries participants;
 
     public MagicTaskService(MagicTaskRepository tasks, FairyAssignmentRepository assignments, SeasonQueries seasons,
-                            AuditTrail audit, CommandTransaction transactions, Clock clock) {
+                            AuditTrail audit, CommandTransaction transactions, Clock clock,
+                            com.seasonplan.season.api.EmergencyRestrictions emergency, AssignmentConfirmationNotices notices,
+                            com.seasonplan.work.api.ParticipantQueries participants) {
+        this.participants = participants;
+        this.emergency = emergency;
+        this.notices = notices;
         this.tasks = tasks; this.assignments = assignments; this.seasons = seasons;
         this.audit = audit; this.transactions = transactions; this.clock = clock;
     }
@@ -35,7 +44,7 @@ public class MagicTaskService {
             TaskPreparationPolicy.validateCreation(draft, plan.executionRules());
             TaskPreparationPolicy.initialize(draft, UUID.randomUUID(), planId);
             MagicTask saved = tasks.save(draft, actorId);
-            audit.append(planId, AuditAction.MAGIC_TASK_CREATED, actorId, draft.title());
+            audit.appendForObject(planId, saved.id().toString(), AuditAction.MAGIC_TASK_CREATED, actorId, draft.title());
             return saved;
         });
     }
@@ -49,14 +58,19 @@ public class MagicTaskService {
             TaskPreparationPolicy.requirePlanStatus(plan.status(), false);
             var attached = assignments.findByMagicTaskId(id);
             TaskPreparationPolicy.validateUpdate(existing, draft, plan.executionRules(), attached);
-            var participants = TaskPreparationPolicy.confirmedParticipants(attached);
-            assignments.lockParticipants(participants);
-            for (String participant : participants) {
+            if (draft.status() == MagicTaskStatus.COMPLETED)
+                emergency.requireAllowed(plan, new com.seasonplan.season.api.EmergencyRestrictions.Attempt(
+                        com.seasonplan.season.api.EmergencyRestrictions.Operation.TASK_COMPLETE, id, draft.category()), java.util.Set.of(role), actorId);
+            var confirmed = TaskPreparationPolicy.confirmedParticipants(attached);
+            var affected = TaskPreparationPolicy.changedEligibilityParticipants(existing, draft, attached);
+            assignments.lockParticipants(java.util.stream.Stream.concat(confirmed.stream(), affected.stream()).distinct().sorted().toList());
+            affected.forEach(idToCheck -> ProvisionedParticipantEligibility.require(participants, idToCheck, draft));
+            for (String participant : confirmed) {
                 TaskPreparationPolicy.requireReschedulable(id, draft.timeWindow(), assignedTasks(participant));
             }
             existing.updateFrom(draft);
             MagicTask saved = tasks.save(existing, actorId);
-            audit.append(planId, AuditAction.MAGIC_TASK_UPDATED, actorId, id.toString());
+            audit.appendForObject(planId, id.toString(), AuditAction.MAGIC_TASK_UPDATED, actorId, id.toString());
             return saved;
         });
     }
@@ -74,8 +88,10 @@ public class MagicTaskService {
             boolean conflict = TaskPreparationPolicy.needsScheduleCheck(status)
                     && TaskPreparationPolicy.scheduleConflict(taskId, task.timeWindow(), assignedTasks(fairyId));
             var assignment = TaskPreparationPolicy.assignment(UUID.randomUUID(), task, fairyId, taskRole, talent, status, conflict, clock.instant());
+            ProvisionedParticipantEligibility.require(participants, fairyId, task);
             assignments.save(assignment, actorId);
-            audit.append(planId, AuditAction.FAIRY_ASSIGNED, actorId, fairyId);
+            var entry = audit.appendForObject(planId, assignment.id().toString(), AuditAction.FAIRY_ASSIGNED, actorId, fairyId);
+            notices.proposed(planId, assignment, actorId, entry.createdAt());
             return assignment;
         });
     }

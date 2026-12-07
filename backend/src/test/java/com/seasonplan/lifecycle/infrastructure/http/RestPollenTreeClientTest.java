@@ -189,10 +189,10 @@ class RestPollenTreeClientTest {
     }
 
     @Test
-    void nonexistentMutationIsNotFound() {
+    void genericMutation404IsUncertain() {
         pending();
         server.expect(requestTo(BASE + "/reservations/" + ID + "/confirm")).andRespond(withResourceNotFound());
-        assertThatThrownBy(() -> tree.confirmReservation(ID, 1200, "ok", "guardian")).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> tree.confirmReservation(ID, 1200, "ok", "guardian")).isInstanceOf(PollenTreeUnavailableException.class);
         server.verify();
     }
 
@@ -352,6 +352,21 @@ class RestPollenTreeClientTest {
         server.verify();
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void onlyExactVersionedCapacityDenialIsTyped(boolean supportedVersion) {
+        String version = supportedVersion ? "pollen-tree-v1" : "unknown";
+        server.expect(requestTo(BASE + "/reservations")).andRespond(withStatus(HttpStatus.CONFLICT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("""
+                        {"contractVersion":"%s","code":"INSUFFICIENT_CAPACITY"}
+                        """.formatted(version)));
+        assertThatThrownBy(() -> tree.requestReservation(PLAN, REQUEST, 20, "actor"))
+                .isInstanceOfSatisfying(com.seasonplan.pollen.application.port.PollenProviderRejectedException.class,
+                        denial -> assertThat(denial.capacityDeficit()).isEqualTo(supportedVersion));
+        server.verify();
+    }
+
     @Test
     void confirmationCapacityDenialIsSafeFieldValidation() {
         pending();
@@ -364,11 +379,11 @@ class RestPollenTreeClientTest {
     }
 
     @Test
-    void missingPreflightAndMissingConsumptionAreNotFound() {
+    void missingPreflightIsNotFoundButConsumptionMutation404IsUncertain() {
         server.expect(requestTo(BASE + "/reservations/" + ID)).andRespond(withResourceNotFound());
         server.expect(requestTo(BASE + "/season-plans/" + PLAN + "/consumptions")).andRespond(withResourceNotFound());
         assertThatThrownBy(() -> tree.rejectReservation(ID, "ok", "guardian")).isInstanceOf(NotFoundException.class);
-        assertThatThrownBy(() -> tree.recordConsumption(PLAN, REQUEST, BigDecimal.ONE)).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> tree.recordConsumption(PLAN, REQUEST, BigDecimal.ONE)).isInstanceOf(PollenTreeUnavailableException.class);
         server.verify();
     }
 

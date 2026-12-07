@@ -4,6 +4,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seasonplan.pollen.adapter.out.persistence.*;
 import com.seasonplan.pollen.adapter.out.fake.FakePollenTreeClient;
 import com.seasonplan.pollen.application.PollenService;
+import com.seasonplan.pollen.application.PollenResourcesService;
+import com.seasonplan.pollen.api.PollenResources.*;
+import com.seasonplan.season.api.OperationalSeasonControl.*;
+import com.seasonplan.season.application.OperationalSeasonControlService;
+import com.seasonplan.season.application.port.OperationalSeasonPolicy;
 import com.seasonplan.pollen.application.port.*;
 import com.seasonplan.pollen.domain.*;
 import com.seasonplan.pollen.api.*;
@@ -58,7 +63,7 @@ class PollenJournalPersistenceTest {
         commands.create(() -> plans.save(plan));
         audit = mock(AuditTrail.class);
     }
-    PollenService service(PollenTreeClient client) { return new PollenService(new SeasonQueryService(new JdbcSeasonPlanRepository(jdbc, mapper)), client, () -> event -> {}, commands, audit, Clock.systemUTC(), new JdbcPollenIntentRepository(jdbc, mapper), new SpringRemoteCommandBoundary()); }
+    PollenService service(PollenTreeClient client) { return new PollenService(new SeasonQueryService(new JdbcSeasonPlanRepository(jdbc, mapper)), client, () -> event -> {}, commands, audit, Clock.systemUTC(), new JdbcPollenIntentRepository(jdbc, mapper), new SpringRemoteCommandBoundary(), new com.seasonplan.pollen.adapter.out.fake.EducationalPollenWarningPolicy(), com.seasonplan.season.api.EmergencyRestrictions.unconfigured(), evidence -> { }); }
     void probe() {
         assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
         try (var connection = source.getConnection(); var statement = connection.createStatement()) {
@@ -214,16 +219,17 @@ class PollenJournalPersistenceTest {
         var pollen = new com.seasonplan.pollen.application.PollenOperationsFacade(service(provider));
         var planning = new com.seasonplan.season.application.SeasonPlanService(plans,
                 new com.seasonplan.workflows.application.PollenResourceEvidenceSource(pollen), audit, commands, event -> {}, input -> List.of(),
-                Clock.systemUTC(), com.seasonplan.lifecycle.service.TestExecutionRules::snapshot, id -> List.of());
+                Clock.systemUTC(), com.seasonplan.lifecycle.service.TestExecutionRules::snapshot, id -> List.of(),
+                new com.seasonplan.season.adapter.out.fake.EducationalSeasonWindowConflictPolicy(), null, null, true, false);
         planning.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, "planner");
         var old = pollen.requestReservation(plan.id(), 100, ActorRole.POLLEN_GUARDIAN, "original");
         pollen.confirmReservation(old.id(), 100, "ok", ActorRole.POLLEN_GUARDIAN, "original");
         planning.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "chief");
-        planning.returnForRevision(plan.id(), "change climate", ActorRole.CHIEF_GUARDIAN, "chief");
+        var returned = planning.returnForRevision(plan.id(), "change climate", ActorRole.CHIEF_GUARDIAN, "chief");
         var changed = SeasonPlanTestFixture.validPlanDraft("planner");
         changed.setTargetTerritories(plan.targetTerritories());
         changed.setTargetClimateMetrics(Map.of("temperature", 19.0, "humidity", 60.0, "pollen_density", 1.0));
-        planning.updateDraft(plan.id(), changed, ActorRole.FAIRY_PLANNER, "planner");
+        planning.updateDraft(plan.id(), returned.editVersion(), changed, ActorRole.FAIRY_PLANNER, "planner");
         planning.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, "planner");
         planning.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "chief");
         assertThatThrownBy(() -> planning.approve(plan.id(), "old funds", ActorRole.CHIEF_GUARDIAN, "chief")).isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
@@ -383,5 +389,172 @@ class PollenJournalPersistenceTest {
         assertThatThrownBy(() -> service(provider).recordConsumption(plan.id(), key, java.math.BigDecimal.ONE, ActorRole.POLLEN_GUARDIAN, "original")).isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
         assertThat(jdbc.queryForObject("select count(*) from pollen_reservation_bindings where season_plan_id = ?", Integer.class, plan.id())).isZero();
         verify(provider, times(1)).recordConsumption(any(), any(), any());
+    }
+    @Test void approvedControlSerializesChangesAndRollsBackEvidenceWithAudit() throws Exception {
+        audit = new com.seasonplan.audit.application.AuditLogService(new com.seasonplan.audit.adapter.out.persistence.JdbcAuditLogRepository(jdbc), Clock.systemUTC());
+        var controlReceipts = new JdbcOperationalSeasonReceipts(jdbc, mapper);
+        var clock = Clock.systemUTC();
+        commands.execute(plan.id(), () -> {
+            var current = plans.findById(plan.id()).orElseThrow();
+            current.submit("planner", clock.instant()); current.verify("chief", clock.instant());
+            current.approve("approved", "chief", clock.instant()); current.markRitualReady("coordinator", clock.instant());
+            current.activate(new com.seasonplan.season.api.SeasonLifecycle.RitualEvidence(UUID.randomUUID(), current.id(), true), "coordinator", clock.instant());
+            return plans.save(current);
+        });
+        var actor = new com.seasonplan.identity.api.CurrentActor(UUID.randomUUID(), "operator", Set.of());
+        var evidence = new Evidence(List.of(), List.of(), List.of(), List.of(), null);
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        OperationalSeasonPolicy policy = (cmd, season, facts, who, now, prev) -> {
+            if (cmd.reason().equals("first")) {
+                started.countDown();
+                try { if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("test wait timed out"); }
+                catch (InterruptedException failure) { Thread.currentThread().interrupt(); throw new IllegalStateException(failure); }
+            }
+            return new Decision(true, "approved-control-test-v1", "checked owner evidence");
+        };
+        var service = new OperationalSeasonControlService(plans, controlReceipts, commands, (id, kind) -> evidence, policy, audit, clock);
+        var token = plans.findById(plan.id()).orElseThrow().editVersion();
+        var first = new Command(UUID.randomUUID(), plan.id(), token, Kind.ENTER_CORRECTION, "first", null);
+        var competing = new Command(UUID.randomUUID(), plan.id(), token, Kind.ENTER_CORRECTION, "competing", null);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var accepted = executor.submit(() -> service.execute(first, actor));
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+            var competingStarted = new CountDownLatch(1);
+            var rejected = executor.submit(() -> { competingStarted.countDown(); return service.execute(competing, actor); });
+            assertThat(competingStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            release.countDown();
+            var entered = accepted.get(5, TimeUnit.SECONDS);
+            assertThat(entered.after().name()).isEqualTo("CORRECTION");
+            assertThatThrownBy(() -> rejected.get(5, TimeUnit.SECONDS)).hasCauseInstanceOf(com.seasonplan.season.api.StalePlanEditException.class);
+            assertThat(controlReceipts.find(competing.operationId())).isEmpty();
+            assertThat(audit.entriesFor(plan.id())).hasSize(1);
+            var restarted = new OperationalSeasonControlService(plans, new JdbcOperationalSeasonReceipts(jdbc, mapper), commands,
+                    (id, kind) -> evidence, policy, audit, clock);
+            assertThat(restarted.execute(first, actor)).isEqualTo(entered);
+            var check = new Command(UUID.randomUUID(), plan.id(), entered.resultingVersion(), Kind.STABILIZE, "measure", null);
+            restarted.execute(check, actor);
+            var resume = new Command(UUID.randomUUID(), plan.id(), entered.resultingVersion(), Kind.RESUME, "resume", check.operationId());
+            var failing = mock(AuditTrail.class);
+            doThrow(new IllegalStateException("audit offline")).when(failing).append(any(), any(), any(), any());
+            var fails = new OperationalSeasonControlService(plans, controlReceipts, commands, (id, kind) -> evidence, policy, failing, clock);
+            assertThatThrownBy(() -> fails.execute(resume, actor)).hasMessage("audit offline");
+            assertThat(controlReceipts.find(resume.operationId())).isEmpty();
+            assertThat(plans.findById(plan.id()).orElseThrow().status().name()).isEqualTo("CORRECTION");
+            assertThat(restarted.execute(resume, actor).after().name()).isEqualTo("ACTIVE");
+            assertThatThrownBy(() -> jdbc.update("update season_operational_receipts set recorded_at=now() where operation_id=?", first.operationId()))
+                    .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        } finally { release.countDown(); executor.shutdownNow(); }
+    }
+
+    @Test void versionedDemandPersistsInputsAndDoesNotUseStaleMaterialOrAnUnapprovedFormula() {
+        audit = new com.seasonplan.audit.application.AuditLogService(new com.seasonplan.audit.adapter.out.persistence.JdbcAuditLogRepository(jdbc), Clock.systemUTC());
+        var receipts = new JdbcPollenDemandReceipts(jdbc, mapper);
+        var current = plans.findById(plan.id()).orElseThrow();
+        var actor = new com.seasonplan.identity.api.CurrentActor(UUID.randomUUID(), "guardian", Set.of(ActorRole.POLLEN_GUARDIAN));
+        var command = new Calculate(UUID.randomUUID(), plan.id(), current.materialRevision());
+        var policy = mock(PollenDemandPolicy.class);
+        var formulaService = new PollenResourcesService(service(mock(PollenTreeClient.class)), receipts, List::of,
+                policy, mock(PollenAmendmentPolicy.class), new SeasonQueryService(plans), commands, audit, Clock.systemUTC());
+        assertThatThrownBy(() -> formulaService.calculate(command, actor)).isInstanceOf(PollenPolicyUnavailableException.class);
+        assertThat(receipts.find(command.operationId())).isEmpty();
+        assertThatThrownBy(() -> formulaService.calculate(new Calculate(UUID.randomUUID(), plan.id(), current.materialRevision() + 1), actor))
+                .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+        when(policy.calculate(any(), eq(actor))).thenReturn(new Estimate(64, "approved-demand-test-v1"));
+        var first = formulaService.calculate(command, actor);
+        assertThat(first.estimate().grams()).isEqualTo(64);
+        assertThat(receipts.find(command.operationId())).contains(first);
+        assertThat(formulaService.calculate(command, actor)).isEqualTo(first);
+        verify(policy, times(2)).calculate(any(), eq(actor));
+        assertThat(audit.entriesFor(plan.id())).extracting(e -> e.action().name()).containsExactly("POLLEN_DEMAND_CALCULATED");
+        assertThatThrownBy(() -> jdbc.update("delete from pollen_demand_receipts where operation_id=?", command.operationId()))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
+    }
+    @Test void replacementUsesExactDurableReceiptAndUnknownNeverRedispatchesOrReleases() {
+        audit = new com.seasonplan.audit.application.AuditLogService(new com.seasonplan.audit.adapter.out.persistence.JdbcAuditLogRepository(jdbc), Clock.systemUTC());
+        var client = mock(PollenTreeClient.class);
+        var provider = mock(PollenAmendmentClient.class);
+        var sent = new java.util.concurrent.atomic.AtomicReference<PollenAmendmentClient.Request>();
+        var original = new PollenReservation(UUID.randomUUID(), plan.id(), 40);
+        var replacement = new PollenReservation(UUID.randomUUID(), plan.id(), 60);
+        var actor = new com.seasonplan.identity.api.CurrentActor(UUID.randomUUID(), "guardian", Set.of(ActorRole.POLLEN_GUARDIAN));
+        when(client.requestReservation(eq(plan.id()), any(), eq(40), any())).thenReturn(original);
+        when(client.findById(original.id())).thenReturn(Optional.of(original));
+        var owner = service(client);
+        owner.requestReservation(plan.id(), UUID.randomUUID(), 40, ActorRole.POLLEN_GUARDIAN, actor.userId().toString());
+        var policy = mock(PollenAmendmentPolicy.class);
+        var resources = new PollenResourcesService(owner, mock(PollenDemandReceipts.class), List::of,
+                mock(PollenDemandPolicy.class), policy, new SeasonQueryService(plans), commands, audit, Clock.systemUTC());
+        var command = new Amend(UUID.randomUUID(), plan.id(), original.id(), 60, "revise requested grams");
+        assertThatThrownBy(() -> resources.amend(command, actor)).isInstanceOf(PollenPolicyUnavailableException.class);
+        verifyNoInteractions(policy, provider);
+        when(client.amendmentClient()).thenReturn(Optional.of(provider));
+        when(provider.capabilities()).thenReturn(new PollenAmendmentClient.Capabilities("provider-contract-test-v1", Set.of(AmendmentMode.ATOMIC_PENDING_REPLACEMENT)));
+        when(policy.decide(eq(command), any(), any(), any(), eq(actor)))
+                .thenReturn(new PollenAmendmentPolicy.Decision(true, AmendmentMode.ATOMIC_PENDING_REPLACEMENT, "approved-replacement-test-v1"));
+        when(provider.amend(any())).thenAnswer(call -> {
+            probe();
+            var request = call.<PollenAmendmentClient.Request>getArgument(0);
+            assertThat(request.previousGrams()).isEqualTo(40);
+            assertThat(request.requestedGrams()).isEqualTo(60);
+            sent.set(request);
+            throw new com.seasonplan.shared.application.NotFoundException("generic provider 404");
+        });
+        var pending = catchThrowableOfType(() -> resources.amend(command, actor), PollenCommandPendingException.class);
+        assertThat(resources.operation(plan.id(), pending.operationId()).state()).isEqualTo(OperationState.UNKNOWN);
+        assertThatThrownBy(() -> resources.operation(UUID.randomUUID(), pending.operationId())).isInstanceOf(com.seasonplan.shared.application.NotFoundException.class);
+        assertThatThrownBy(() -> resources.cancellationClearance(plan.id())).isInstanceOf(PollenCommandPendingException.class);
+        assertThatThrownBy(() -> owner.requestReservation(plan.id(), UUID.randomUUID(), 10, ActorRole.POLLEN_GUARDIAN, actor.userId().toString()))
+                .isInstanceOf(PollenCommandPendingException.class);
+        var request = sent.get();
+        when(provider.lookup(request.providerOperationId())).thenReturn(Optional.of(new PollenAmendmentClient.Receipt(UUID.randomUUID(), original.id(),
+                request.mode(), request.capabilitiesVersion(), ReservationReceipt.copyOf(replacement))));
+        assertThatThrownBy(() -> resources.amend(command, actor)).isInstanceOf(PollenCommandPendingException.class);
+        assertThat(intents.binding(replacement.id())).isEmpty();
+        when(provider.lookup(request.providerOperationId())).thenReturn(Optional.of(new PollenAmendmentClient.Receipt(request.providerOperationId(), original.id(),
+                request.mode(), request.capabilitiesVersion(), ReservationReceipt.copyOf(replacement))));
+        var restart = service(client);
+        assertThat(restart.reconcileOperation(pending.operationId(), ActorRole.POLLEN_GUARDIAN, actor.userId().toString()).id()).isEqualTo(replacement.id());
+        assertThat(resources.operation(plan.id(), pending.operationId()).policyVersion()).isEqualTo("approved-replacement-test-v1");
+        assertThat(resources.operation(plan.id(), pending.operationId()).state()).isEqualTo(OperationState.APPLIED);
+        assertThat(intents.binding(replacement.id()).orElseThrow().materialRevision()).isEqualTo(plan.materialRevision());
+        assertThatThrownBy(() -> restart.confirmReservation(original.id(), 40, "ok", ActorRole.POLLEN_GUARDIAN, actor.userId().toString()))
+                .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+        verify(client, never()).confirmReservation(any(), anyInt(), any(), any());
+        verify(provider, times(1)).amend(any());
+        assertThat(resources.amend(command, actor).operation().id()).isEqualTo(pending.operationId());
+        assertThat(audit.entriesFor(plan.id())).extracting(e -> e.action().name()).containsExactly("POLLEN_RESERVATION_AMENDED");
+        assertThatThrownBy(() -> resources.amend(new Amend(command.operationId(), plan.id(), original.id(), 61, command.reason()), actor))
+                .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+        verify(client, times(1)).requestReservation(any(), any(), anyInt(), any());
+    }
+    @Test void cancellationRequiresPolicyAndClearanceAndFreezesSubsequentProviderMutation() {
+        audit = new com.seasonplan.audit.application.AuditLogService(new com.seasonplan.audit.adapter.out.persistence.JdbcAuditLogRepository(jdbc), Clock.systemUTC());
+        var client = mock(PollenTreeClient.class);
+        var owner = service(client);
+        var resources = new PollenResourcesService(owner, mock(PollenDemandReceipts.class), List::of,
+                mock(PollenDemandPolicy.class), mock(PollenAmendmentPolicy.class), new SeasonQueryService(plans), commands, audit, Clock.systemUTC());
+        var source = new com.seasonplan.workflows.application.OperationalSeasonEvidenceSource(mock(com.seasonplan.monitoring.api.MetricIngestion.class),
+                mock(com.seasonplan.response.api.ResponseQueries.class), mock(com.seasonplan.ritual.api.RitualQueries.class), resources);
+        var receipts = new JdbcOperationalSeasonReceipts(jdbc, mapper);
+        var policy = mock(OperationalSeasonPolicy.class);
+        var operator = new com.seasonplan.identity.api.CurrentActor(UUID.randomUUID(), "operator", Set.of());
+        var command = new Command(UUID.randomUUID(), plan.id(), plan.editVersion(), Kind.CANCEL, "reviewed reason", null);
+        var control = new OperationalSeasonControlService(plans, receipts, commands, source::inspect, policy, audit, Clock.systemUTC());
+        assertThatThrownBy(() -> control.execute(command, operator)).isInstanceOf(com.seasonplan.season.api.OperationalPolicyUnavailableException.class);
+        when(policy.decide(eq(command), any(), any(), eq(operator), any(), any())).thenReturn(new Decision(true, "approved-cancellation-test-v1", "clearance required"));
+        assertThatThrownBy(() -> control.execute(command, operator)).isInstanceOf(com.seasonplan.season.api.OperationalPolicyUnavailableException.class);
+        when(client.cancellationClearance(plan.id())).thenReturn(Optional.of(new PollenTreeClient.CancellationClearance(plan.id(), "provider-test-v1", "outstanding", false)));
+        assertThatThrownBy(() -> control.execute(command, operator)).isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+        assertThat(receipts.find(command.operationId())).isEmpty();
+        when(client.cancellationClearance(plan.id())).thenReturn(Optional.of(new PollenTreeClient.CancellationClearance(plan.id(), "provider-test-v1", "clearance-1", true)));
+        var result = control.execute(command, operator);
+        assertThat(result.after().name()).isEqualTo("CANCELLED");
+        assertThat(receipts.find(command.operationId()).orElseThrow().evidence().resourceClearance().receiptId()).isEqualTo("clearance-1");
+        assertThat(control.execute(command, operator)).isEqualTo(result);
+        assertThatThrownBy(() -> owner.requestReservation(plan.id(), UUID.randomUUID(), 100, ActorRole.POLLEN_GUARDIAN, "guardian"))
+                .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+        verify(client, never()).requestReservation(any(), any(), anyInt(), any());
     }
 }

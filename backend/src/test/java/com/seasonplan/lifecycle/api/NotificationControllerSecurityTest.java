@@ -3,7 +3,7 @@ package com.seasonplan.lifecycle.api;
 import com.seasonplan.notification.adapter.in.web.NotificationController;
 
 import com.seasonplan.identity.api.CurrentActorProvider;
-import com.seasonplan.notification.application.port.NotificationInboxRepository;
+import com.seasonplan.notification.api.NotificationInboxQueries;
 import com.seasonplan.bootstrap.SecurityConfiguration;
 import com.seasonplan.identity.api.ActorRole;
 import com.seasonplan.identity.api.CurrentActor;
@@ -29,10 +29,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(controllers = NotificationController.class)
 @Import(SecurityConfiguration.class)
 class NotificationControllerSecurityTest {
+    @MockBean com.seasonplan.identity.api.UserReferenceQueries activeAccounts;
+
+    @org.junit.jupiter.api.BeforeEach
+    void stubActiveSessionDirectory() {
+        org.mockito.Mockito.when(activeAccounts.findActiveUser(org.mockito.ArgumentMatchers.any(java.util.UUID.class))).thenAnswer(request ->
+                java.util.Optional.of(new com.seasonplan.identity.api.UserReferenceQueries.UserReference(request.getArgument(0), "Test Account")));
+    }
+
     @Autowired private MockMvc mvc;
     @MockBean private UserDetailsService userDetailsService;
     @MockBean private CurrentActorProvider actors;
-    @MockBean private NotificationInboxRepository inbox;
+    @MockBean private NotificationInboxQueries inbox;
 
     @Test void unauthenticatedCallerCannotReadNotificationsOrSpoofActor() throws Exception {
         mvc.perform(get("/notifications").header("X-Actor-Id", UUID.randomUUID().toString()))

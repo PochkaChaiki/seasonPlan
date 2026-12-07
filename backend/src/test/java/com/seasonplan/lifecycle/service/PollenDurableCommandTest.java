@@ -21,7 +21,7 @@ class PollenDurableCommandTest {
     @Test void provenFakeCapacityDenialIsTerminalNotUnknown() {
         var f = new ExecutionTestFixture(SeasonPlanStatus.DRAFT);
         var store = new com.seasonplan.pollen.adapter.out.fake.InMemoryPollenIntentRepository();
-        var service = new PollenService(new SeasonQueryService(f.plans), new com.seasonplan.pollen.adapter.out.fake.FakePollenTreeClient(java.math.BigDecimal.ONE), () -> f.outbox, f.transactions, f.audit, f.clock, store, () -> {});
+        var service = new PollenService(new SeasonQueryService(f.plans), new com.seasonplan.pollen.adapter.out.fake.FakePollenTreeClient(java.math.BigDecimal.ONE), () -> f.outbox, f.transactions, f.audit, f.clock, store, () -> {}, new com.seasonplan.pollen.adapter.out.fake.EducationalPollenWarningPolicy(), com.seasonplan.season.api.EmergencyRestrictions.unconfigured(), evidence -> { });
         assertThatThrownBy(() -> service.requestReservation(f.plan.id(), UUID.randomUUID(), 100, ActorRole.POLLEN_GUARDIAN, "guardian"))
                 .isInstanceOf(com.seasonplan.pollen.application.port.PollenProviderRejectedException.class);
         assertThat(store.hasUnresolved(f.plan.id())).isFalse();

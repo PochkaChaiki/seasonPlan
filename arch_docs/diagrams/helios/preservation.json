@@ -1,0 +1,99 @@
+{
+  "baselineSha256": "2ca35e3bd9c160b1667f4741118ff654b08c78d005777face8758c99a7ff625c",
+  "outputSha256": "32de0b958b8ae7b617449761e2e4583e44eb7716e79c8d39192817dc6637e3e1",
+  "mode": "SQLite mode=ro; compare all columns by native ID",
+  "tables": {
+    "DIAGRAM": {
+      "before": 23,
+      "after": 24,
+      "missing": 0,
+      "added": 1,
+      "changed": 1,
+      "changedColumns": {
+        "DEFINITION": 1
+      },
+      "changedNativeTypes": {
+        "ClassDiagram": 1
+      }
+    },
+    "DIAGRAM_ELEMENT": {
+      "before": 763,
+      "after": 790,
+      "missing": 0,
+      "added": 27,
+      "changed": 11,
+      "changedColumns": {
+        "DEFINITION": 11
+      },
+      "changedNativeTypes": {
+        "Dependency": 10,
+        "Realization": 1
+      }
+    },
+    "MODEL_ELEMENT": {
+      "before": 1520,
+      "after": 1554,
+      "missing": 0,
+      "added": 34,
+      "changed": 2,
+      "changedColumns": {
+        "DEFINITION": 2,
+        "LAST_MOD_AT": 2
+      },
+      "changedNativeTypes": {
+        "ModelRelationshipContainer": 2
+      }
+    }
+  },
+  "addedDiagrams": [
+    {
+      "id": "MiEEHEWFYEwAAQkx",
+      "type": "DeploymentDiagram",
+      "name": "08-D-helios \u00b7 \u0420\u0430\u0437\u0432\u0451\u0440\u0442\u044b\u0432\u0430\u043d\u0438\u0435 SeasonPlan"
+    }
+  ],
+  "diagramTypesBefore": {
+    "ClassDiagram": 3,
+    "InteractionDiagram": 4,
+    "CommunicationDiagram": 4,
+    "StateDiagram": 4,
+    "ActivityDiagram": 4,
+    "PackageDiagram": 1,
+    "ERDiagram": 3
+  },
+  "definitionChanges": {
+    "DIAGRAM": "Only existing element-reference order changed in 02-L-UC4-classes.",
+    "DIAGRAM_ELEMENT": "Only from/to X/Y pin offsets changed on 11 connectors in 02-L-UC4-classes; connector points, ratio pins and captions did not change.",
+    "MODEL_ELEMENT": "Two relationship registry models retained existing child IDs and stored new relationship references."
+  },
+  "reopenedCarriedDiagramCheck": {
+    "diagram": "02-L-UC4-classes",
+    "method": "Separate CE Inspect runs on scratch copies of baseline and output. Compared focus XML element attributes by native shape ID.",
+    "sameFocusAttributes": true,
+    "samePng": true,
+    "pngSha256": "95f623f40f72cc22cc1802d1dec0e4a4e4e0bb45878f0755ff9e70ced1523081",
+    "sameSvgBytes": false
+  },
+  "reopenedDeployment": {
+    "shapes": 20,
+    "communicationPaths": 7,
+    "deploymentRelationships": 3,
+    "checks": [
+      "exact shape and caption bounds",
+      "native types and node stereotypes",
+      "semantic and visual ownership",
+      "associated model and shape endpoints",
+      "note, model and association text",
+      "orthogonal routes do not cross unrelated shape interiors or path captions",
+      "named relationship caption mode 1"
+    ],
+    "svgDimensions": [
+      1816,
+      1130
+    ],
+    "pngDimensions": [
+      1816,
+      1130
+    ]
+  }
+}

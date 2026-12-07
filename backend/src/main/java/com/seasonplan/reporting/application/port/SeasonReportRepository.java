@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface SeasonReportRepository {
+    default List<SeasonReport> history(UUID planId) { throw new UnsupportedOperationException("history not implemented"); }
     Optional<SeasonReport> latestDraft(UUID planId);
     Optional<SeasonReport> latestApproved(UUID planId);
     int nextVersion(UUID planId);

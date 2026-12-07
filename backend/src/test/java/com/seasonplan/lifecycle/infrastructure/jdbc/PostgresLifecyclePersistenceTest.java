@@ -7,6 +7,8 @@ import com.seasonplan.season.adapter.out.persistence.JdbcSeasonPlanRepository;
 
 import com.seasonplan.audit.adapter.out.persistence.JdbcAuditLogRepository;
 import com.seasonplan.audit.application.AuditLogService;
+import com.seasonplan.monitoring.application.port.MetricAssessmentPolicy;
+import com.seasonplan.response.api.MetricReactions;
 import com.seasonplan.notification.application.port.NotificationInboxRepository;
 import com.seasonplan.notification.api.NotificationOutbox;
 import com.seasonplan.notification.api.NotificationDeliveryGateway;
@@ -20,6 +22,11 @@ import com.seasonplan.season.domain.SeasonPlan;
 import com.seasonplan.season.domain.SeasonPlanStatus;
 import com.seasonplan.work.application.MagicTaskService;
 import com.seasonplan.pollen.application.PollenService;
+import com.seasonplan.reporting.adapter.out.persistence.JdbcSeasonReportRepository;
+import com.seasonplan.reporting.domain.SeasonReport;
+import com.seasonplan.response.adapter.out.persistence.JdbcResponseHistoryRepository;
+import com.seasonplan.response.api.ResponseCommands;
+import com.seasonplan.response.domain.MagicIncident;
 import com.seasonplan.season.application.port.SeasonPlanRepository;
 import com.seasonplan.season.application.SeasonPlanService;
 import com.seasonplan.lifecycle.service.SeasonPlanTestFixture;
@@ -40,6 +47,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -47,6 +56,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 @org.springframework.test.annotation.DirtiesContext(classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
@@ -72,6 +86,8 @@ class PostgresLifecyclePersistenceTest {
 
     @DynamicPropertySource
     static void postgresProperties(DynamicPropertyRegistry registry) {
+        registry.add("notifications.initial-delay-ms", () -> "86400000");
+        registry.add("integrations.pollen-tree.fake-capacity-grams", () -> "10000");
         registry.add("spring.datasource.url", postgres::getJdbcUrl);
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
@@ -88,19 +104,731 @@ class PostgresLifecyclePersistenceTest {
         }
     }
 
+    @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods = false)
+    static class EmergencyMitigationFixture {
+        @org.springframework.context.annotation.Bean
+        com.seasonplan.season.application.port.EmergencyRestrictionPolicy emergencyMitigationPolicy() {
+            return (season, attempt, roles, actor) -> new com.seasonplan.season.api.OperationalSeasonControl.Decision(
+                    attempt.operation() == com.seasonplan.season.api.EmergencyRestrictions.Operation.TASK_COMPLETE
+                            && "WATER".equals(attempt.detail()) && roles.contains(ActorRole.TALENT_COORDINATOR) && "coordinator".equals(actor),
+                    "test-water-mitigation-v1", "explicit mitigation for the end-to-end test");
+        }
+
+        @org.springframework.context.annotation.Bean
+        com.seasonplan.season.application.port.ApprovalConditionPolicy approvalConditionPolicy() {
+            return new com.seasonplan.season.application.port.ApprovalConditionPolicy() {
+                public String version() { return "test-calibration-v1"; }
+                public void requireValid(com.seasonplan.season.api.SeasonFacts plan,
+                                         com.seasonplan.season.domain.ApprovalCondition condition, String reference,
+                                         com.seasonplan.identity.api.CurrentActor actor) {
+                    if (!"proof".equals(condition.key()) || !"locally-verified-receipt".equals(reference)) {
+                        throw new com.seasonplan.shared.domain.DomainValidationException(Map.of("evidenceReference", List.of("unknown fixture evidence")));
+                    }
+                }
+            };
+        }
+
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        MetricAssessmentPolicy migrationIndexTestAssessment() {
+            return new MetricAssessmentPolicy() {
+                public void requireAvailable() { }
+                public Assessment evaluate(com.seasonplan.season.api.SeasonFacts plan,
+                        com.seasonplan.monitoring.api.MetricIngestion.Observation observation, UUID metricId,
+                        Instant receivedAt, com.seasonplan.identity.api.CurrentActor actor) {
+                    if (!"test-index-assessment".equals(observation.sourceVersion())) {
+                        throw new com.seasonplan.monitoring.api.MetricPolicyUnavailableException();
+                    }
+                    return new Assessment(java.math.BigDecimal.TEN, java.math.BigDecimal.ONE, java.math.BigDecimal.ZERO,
+                            false, false, "test-index-target-v1", "test-index-assessment-v1",
+                            new MetricReactions.Reaction(null, null, null, null));
+                }
+            };
+        }
+    }
+
     @Autowired
     private org.springframework.test.web.servlet.MockMvc mvc;
 
     @Test
+    void disablesRetainedSessionForLegacyAndOperationalRoutes() throws Exception {
+        UUID planner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+        var plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, planner.toString());
+        var session = sessionUser(planner, ActorRole.FAIRY_PLANNER);
+        mvc.perform(get("/season-plans/{id}", plan.id()).with(session)).andExpect(status().isOk());
+        jdbc.update("update users set enabled=false where id=?", planner);
+        mvc.perform(get("/season-plans/{id}", plan.id()).with(session)).andExpect(status().isForbidden());
+        mvc.perform(post("/season-plans/{id}/submit", plan.id()).with(session).with(csrf()))
+                .andExpect(status().isForbidden());
+        assertThat(seasonPlanService.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.DRAFT);
+    }
+
+    @Test
+    void appliedRejectionReturnsCurrentSubmittedPlanOnlyOnce() {
+        var plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner");
+        seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, "planner");
+        var reservation = pollenService.requestReservation(plan.id(), 100, ActorRole.POLLEN_GUARDIAN, "pollen-1");
+        decide(reservation.id(), false);
+        decide(reservation.id(), false);
+        assertThat(seasonPlanService.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.DRAFT);
+        assertThat(seasonPlanService.get(plan.id()).approvalComment()).isEqualTo("decision");
+        assertThat(jdbc.queryForObject("select comment from audit_log_entries where season_plan_id=? and action='SEASON_PLAN_RETURNED'", String.class, plan.id()))
+                .contains("decision", reservation.id().toString(), "operation=");
+        assertThat(jdbc.queryForList("select actor_id from audit_log_entries where season_plan_id=? and action='SEASON_PLAN_RETURNED'", String.class, plan.id()))
+                .containsExactly("pollen-1");
+        assertThat(jdbc.queryForObject("select count(*) from notification_outbox where season_plan_id=? and event_type='SEASON_PLAN_RETURNED'", Integer.class, plan.id())).isEqualTo(1);
+    }
+
+    @Test
+    void rejectionOfReplacementDoesNotAutoReturnWhenPriorFundingMayRemain() {
+        var plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner");
+        seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, "planner");
+        var first = pollenService.requestReservation(plan.id(), 100, ActorRole.POLLEN_GUARDIAN, "pollen-1");
+        pollenService.confirmReservation(first.id(), 100, "confirmed", ActorRole.POLLEN_GUARDIAN, "pollen-1");
+        var replacement = pollenService.requestReservation(plan.id(), 200, ActorRole.POLLEN_GUARDIAN, "pollen-1");
+        decide(replacement.id(), false);
+        assertThat(seasonPlanService.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.SUBMITTED);
+        assertThat(jdbc.queryForObject("select count(*) from audit_log_entries where season_plan_id=? and action='SEASON_PLAN_RETURNED'", Integer.class, plan.id())).isZero();
+        seasonPlanService.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "chief");
+        assertThat(seasonPlanService.approve(plan.id(), "approved", ActorRole.CHIEF_GUARDIAN, "chief").status())
+                .isEqualTo(SeasonPlanStatus.APPROVED);
+    }
+
+    @Test
+    void receiptFromAnEarlierReviewCannotReturnResubmittedMaterialOrAuthorizeLiveGetReturn() {
+        var plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner");
+        seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, "planner");
+        var reservation = pollenService.requestReservation(plan.id(), 100, ActorRole.POLLEN_GUARDIAN, "pollen-1");
+        var failure = new org.springframework.dao.DataAccessResourceFailureException("outbox failed after rejection receipt");
+        JdbcNotificationOutbox outboxTarget = org.springframework.test.util.AopTestUtils.getTargetObject(reviewOutbox);
+        org.mockito.Mockito.doAnswer(invocation -> { invocation.callRealMethod(); throw failure; })
+                .doCallRealMethod().when(outboxTarget).enqueue(any());
+        assertThatThrownBy(() -> decide(reservation.id(), false)).isSameAs(failure);
+        assertThat(seasonPlanService.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.SUBMITTED);
+        assertThat(jdbc.queryForObject("select state from pollen_operations where season_plan_id=? and payload->>'kind'='REJECT'", String.class, plan.id()))
+                .isEqualTo("RECEIVED");
+        assertThat(jdbc.queryForObject("select count(*) from audit_log_entries where season_plan_id=? and action in ('SEASON_PLAN_RETURNED','POLLEN_RESERVATION_REJECTED')", Integer.class, plan.id())).isZero();
+        seasonPlanService.returnForRevision(plan.id(), "explicit return", ActorRole.CHIEF_GUARDIAN, "chief");
+        var resubmitted = seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, "planner");
+        assertThat(resubmitted.materialRevision()).isEqualTo(plan.materialRevision());
+        org.mockito.Mockito.clearInvocations(pollenTree);
+        decide(reservation.id(), false);
+        decide(reservation.id(), false);
+        org.mockito.Mockito.verifyNoInteractions(pollenTree);
+        assertThat(seasonPlanService.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.SUBMITTED);
+        seasonPlanService.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "chief");
+        assertThatThrownBy(() -> seasonPlanService.approve(plan.id(), "cannot approve", ActorRole.CHIEF_GUARDIAN, "chief"))
+                .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+        assertThat(seasonPlanService.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.VERIFIED);
+        assertThat(jdbc.queryForList("select comment from audit_log_entries where season_plan_id=? and action='SEASON_PLAN_RETURNED'", String.class, plan.id()))
+                .containsExactly("explicit return");
+        assertThat(jdbc.queryForObject("select count(*) from notification_outbox where season_plan_id=? and event_type='SEASON_PLAN_RETURNED'", Integer.class, plan.id())).isEqualTo(1);
+    }
+
+    @Test
+    void provisionedTalentsAndAvailabilityConstrainAssignmentAndRescheduling() {
+        var plan = approvedSchedulingPlan();
+        var base = SeasonPlanTestFixture.validTaskDraft();
+        var task = magicTaskService.createTask(plan.id(), base, ActorRole.TALENT_COORDINATOR, "coordinator");
+        var store = new com.seasonplan.work.adapter.out.persistence.JdbcParticipantProvisionRepository(jdbc);
+        String unqualified = "unqualified-" + UUID.randomUUID();
+        store.insert(new com.seasonplan.work.api.ParticipantFacts(unqualified, "Unqualified", java.util.Set.of("other"), List.of(task.timeWindow())), null, "fixture", Instant.now(), "v1");
+        assertThatThrownBy(() -> magicTaskService.assignFairy(task.id(), unqualified, "LEAD", task.requiredTalent(),
+                AssignmentStatus.PROPOSED, ActorRole.TALENT_COORDINATOR, "coordinator"))
+                .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+        String available = "available-" + UUID.randomUUID();
+        store.insert(new com.seasonplan.work.api.ParticipantFacts(available, "Available", java.util.Set.of(task.requiredTalent()), List.of(task.timeWindow())), null, "fixture", Instant.now(), "v1");
+        var assignment = magicTaskService.assignFairy(task.id(), available, "LEAD", task.requiredTalent(),
+                AssignmentStatus.CONFIRMED, ActorRole.TALENT_COORDINATOR, "coordinator");
+        var later = new com.seasonplan.shared.domain.TimeWindow(task.timeWindow().end(), task.timeWindow().end().plusHours(1));
+        assertThatThrownBy(() -> magicTaskService.updateTask(task.id(), new MagicTask(task.title(), task.description(), task.requiredTalent(), later, task.status(), task.category()),
+                ActorRole.TALENT_COORDINATOR, "coordinator")).isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+        assertThat(magicTaskService.get(task.id()).timeWindow()).isEqualTo(task.timeWindow());
+        assertThat(magicTaskService.assignmentsForTask(task.id())).extracting(a -> a.id()).containsExactly(assignment.id());
+    }
+
+    @Test
+    void conditionalEvidenceRequiresOwnerAndCannotBeReplacedByChecklist() throws Exception {
+        var plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner");
+        seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, "planner");
+        var reservation = pollenService.requestReservation(plan.id(), 100, ActorRole.POLLEN_GUARDIAN, "pollen");
+        pollenService.confirmReservation(reservation.id(), 100, "ok", ActorRole.POLLEN_GUARDIAN, "pollen");
+        seasonPlanService.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "chief");
+        var condition = new com.seasonplan.season.domain.ApprovalCondition("proof", "Calibration", "Verified receipt", ActorRole.TALENT_COORDINATOR);
+        var approved = seasonPlanService.approve(plan.id(), "conditional", List.of(condition), ActorRole.CHIEF_GUARDIAN, "chief");
+        MagicTask base = SeasonPlanTestFixture.validTaskDraft();
+        var requirements = approved.executionRules().seasons().get(approved.seasonType());
+        var requiredRoles = new java.util.TreeSet<>(requirements.roles());
+        for (String category : new java.util.TreeSet<>(requirements.categories())) {
+            var task = magicTaskService.createTask(plan.id(), new MagicTask(base.title(), base.description(), base.requiredTalent(),
+                    base.timeWindow(), com.seasonplan.work.domain.MagicTaskStatus.READY, category), ActorRole.TALENT_COORDINATOR, "coordinator");
+            String role = requiredRoles.isEmpty() ? "LEAD" : requiredRoles.pollFirst();
+            magicTaskService.assignFairy(task.id(), UUID.randomUUID().toString(), role, task.requiredTalent(),
+                    AssignmentStatus.CONFIRMED, ActorRole.TALENT_COORDINATOR, "coordinator");
+            magicTaskService.updateTask(task.id(), new MagicTask(task.title(), task.description(), task.requiredTalent(), task.timeWindow(),
+                    com.seasonplan.work.domain.MagicTaskStatus.COMPLETED, category), ActorRole.TALENT_COORDINATOR, "coordinator");
+        }
+        for (var item : approved.readinessChecklist())
+            seasonPlanService.completeItem(plan.id(), item.key(), ActorRole.TALENT_COORDINATOR, "coordinator");
+        seasonPlanService.completeItem(plan.id(), "proof", ActorRole.TALENT_COORDINATOR, "coordinator");
+        assertThat(seasonPlanService.calculateChecklist(plan.id())).containsOnlyKeys("proof");
+        assertThatThrownBy(() -> seasonPlanService.markRitualReady(plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator"))
+                .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+        UUID owner = insertNotificationUser(ActorRole.TALENT_COORDINATOR, true);
+        UUID other = insertNotificationUser(ActorRole.CHIEF_GUARDIAN, true);
+        var path = "/season-plans/{id}/approval-conditions/proof/evidence";
+        var body = "{\"materialRevision\":" + approved.materialRevision() + ",\"evidenceReference\":\"locally-verified-receipt\"}";
+        mvc.perform(post(path, plan.id()).with(sessionUser(other, ActorRole.CHIEF_GUARDIAN)).with(csrf())
+                .contentType("application/json").content(body)).andExpect(status().isForbidden());
+        var ownerSession = sessionUser(owner, ActorRole.TALENT_COORDINATOR);
+        mvc.perform(post(path, plan.id()).with(ownerSession).with(csrf()).contentType("application/json")
+                .content(body.replace("locally-verified-receipt", "unverified"))).andExpect(status().isBadRequest());
+        mvc.perform(post(path, plan.id()).with(ownerSession).with(csrf()).contentType("application/json")
+                .content(body.replace("\"materialRevision\":" + approved.materialRevision(), "\"materialRevision\":999")))
+                .andExpect(status().isBadRequest());
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post(path, plan.id()).with(ownerSession).with(csrf()).contentType("application/json").content(body))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.actorId").value(owner.toString()))
+                    .andExpect(jsonPath("$.policyVersion").value("test-calibration-v1"));
+        }
+        assertThat(seasonPlanService.calculateChecklist(plan.id())).isEmpty();
+        assertThat(seasonPlanService.markRitualReady(plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator").status())
+                .isEqualTo(SeasonPlanStatus.RITUAL_READY);
+        assertThat(jdbc.queryForObject("select payload::text from season_readiness_evidence where season_plan_id=?", String.class, plan.id()))
+                .contains("locally-verified-receipt", "test-calibration-v1");
+        assertThat(jdbc.queryForList("select actor_id from audit_log_entries where season_plan_id=? and action='APPROVAL_CONDITION_SATISFIED'", String.class, plan.id()))
+                .containsExactly(owner.toString());
+    }
+
+    @Test
+    void calendarRenewalRequiresChiefAndLeavesApprovalAndMaterialUntouched() throws Exception {
+        var plan = approvedSchedulingPlan();
+        UUID chief = insertNotificationUser(ActorRole.CHIEF_GUARDIAN, true);
+        UUID coordinator = insertNotificationUser(ActorRole.TALENT_COORDINATOR, true);
+        var path = "/season-plans/{id}/calendar-renewals";
+        var body = "{\"materialRevision\":" + plan.materialRevision() + "}";
+        mvc.perform(post(path, plan.id()).with(sessionUser(coordinator, ActorRole.TALENT_COORDINATOR)).with(csrf())
+                .contentType("application/json").content(body)).andExpect(status().isForbidden());
+        mvc.perform(post(path, plan.id()).with(sessionUser(chief, ActorRole.CHIEF_GUARDIAN)).with(csrf())
+                .contentType("application/json").content(body)).andExpect(status().isServiceUnavailable());
+        assertThat(seasonPlanService.get(plan.id()).editVersion()).isEqualTo(plan.editVersion());
+    }
+
+    @Test
+    void selfConfirmationRejectsNewlyProvisionedIneligibleParticipant() {
+        var plan = approvedSchedulingPlan();
+        var task = magicTaskService.createTask(plan.id(), SeasonPlanTestFixture.validTaskDraft(), ActorRole.TALENT_COORDINATOR, "coordinator");
+        String participant = "self-" + UUID.randomUUID();
+        var proposed = magicTaskService.assignFairy(task.id(), participant, "LEAD", task.requiredTalent(), AssignmentStatus.PROPOSED,
+                ActorRole.TALENT_COORDINATOR, "coordinator");
+        UUID account = insertNotificationUser(ActorRole.FAIRY_PARTICIPANT, true);
+        new com.seasonplan.work.adapter.out.persistence.JdbcParticipantProvisionRepository(jdbc).insert(
+                new com.seasonplan.work.api.ParticipantFacts(participant, "Unavailable", java.util.Set.of(task.requiredTalent()), List.of()),
+                account, "fixture", Instant.now(), "v1");
+        var actor = new com.seasonplan.identity.api.CurrentActor(account, "participant", java.util.Set.of(ActorRole.FAIRY_PARTICIPANT));
+        assertThatThrownBy(() -> assignmentParticipation.confirm(task.id(), proposed.id(), actor))
+                .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+        assertThat(magicTaskService.assignmentsForTask(task.id()).get(0).status()).isEqualTo(AssignmentStatus.PROPOSED);
+    }
+
+    @Autowired private com.seasonplan.work.api.AssignmentParticipation assignmentParticipation;
+
+    @Test
+    void chiefSanctionIsDurableAndDoesNotStartARitual() throws Exception {
+        var plan = approvedSchedulingPlan();
+        UUID chief = insertNotificationUser(ActorRole.CHIEF_GUARDIAN, true);
+        UUID coordinator = insertNotificationUser(ActorRole.TALENT_COORDINATOR, true);
+        var path = "/season-plans/{id}/ritual-sanctions";
+        var operation = UUID.randomUUID();
+        var body = objectMapper.writeValueAsString(Map.of("materialRevision", plan.materialRevision(), "operationId", operation));
+        mvc.perform(post(path, plan.id()).with(sessionUser(coordinator, ActorRole.TALENT_COORDINATOR)).with(csrf())
+                .contentType("application/json").content(body)).andExpect(status().isForbidden());
+        mvc.perform(post(path, plan.id()).with(sessionUser(chief, ActorRole.CHIEF_GUARDIAN)).with(csrf())
+                .contentType("application/json").content(body)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.actorId").value(chief.toString()));
+        assertThat(seasonPlanService.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.APPROVED);
+        assertThat(rituals.forPlan(plan.id())).isEmpty();
+        assertThat(jdbc.queryForList("select actor_id from audit_log_entries where season_plan_id=? and action='RITUAL_LAUNCH_SANCTIONED'", String.class, plan.id()))
+                .containsExactly(chief.toString());
+    }
+
+    @Test
+    void seasonSearchUsesLiteralFiltersStablePagesAndActiveSession() throws Exception {
+        UUID owner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+        UUID disabled = insertNotificationUser(ActorRole.FAIRY_PLANNER, false);
+        var draft = uniquePlanDraft();
+        var otherDraft = uniquePlanDraft();
+        var first = seasonPlanService.createDraft(draft, ActorRole.FAIRY_PLANNER, owner.toString());
+        var second = seasonPlanService.createDraft(otherDraft, ActorRole.FAIRY_PLANNER, owner.toString());
+        jdbc.update("update season_plans set updated_at = '2025-01-01Z' where id in (?, ?)", first.id(), second.id());
+        var ids = java.util.stream.Stream.of(first.id().toString(), second.id().toString()).sorted(java.util.Comparator.reverseOrder()).toList();
+        String territory = draft.targetTerritories().get(0);
+        var session = sessionUser(owner, ActorRole.FAIRY_PLANNER);
+        mvc.perform(get("/season-plans/search")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/season-plans/search").with(sessionUser(disabled, ActorRole.FAIRY_PLANNER)))
+                .andExpect(status().isForbidden());
+        for (int offset = 0; offset < 2; offset++) {
+            mvc.perform(get("/season-plans/search").with(session).param("status", "DRAFT")
+                            .param("user", owner.toString()).param("q", draft.seasonType().toLowerCase(java.util.Locale.ROOT))
+                            .param("limit", "1").param("offset", String.valueOf(offset)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(ids.get(offset)))
+                    .andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.hasMore").value(offset == 0));
+        }
+        mvc.perform(get("/season-plans/search").with(session).param("q", first.id().toString()).param("territory", territory))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(first.id().toString()));
+        mvc.perform(get("/season-plans/search").with(session).param("q", "%").param("user", owner.toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get("/season-plans/search").with(session).param("offset", "100001")).andExpect(status().isBadRequest());
+        mvc.perform(get("/season-plans").with(session)).andExpect(status().isOk()).andExpect(jsonPath("$").isArray());
+        mvc.perform(get("/season-plans/{id}/material-history/page", first.id()).with(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].stamp.number").value(1));
+        mvc.perform(get("/season-plans/{id}/material-history/page", first.id()).with(sessionUser(insertNotificationUser(ActorRole.FAIRY_PLANNER, true), ActorRole.FAIRY_PLANNER)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void taskAndMeasurementPagesReadBoundedRowsAndDashboardUsesLocalEvidence() throws Exception {
+        UUID owner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+        var plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, owner.toString());
+        var session = sessionUser(owner, ActorRole.FAIRY_PLANNER);
+        jdbc.update("""
+                insert into magic_tasks (id,season_plan_id,title,required_talent,starts_at,ends_at,status,category,created_by,updated_by)
+                select md5(? || ':task:' || n)::uuid,?, 'Task ' || n, 'water', '2000-01-01Z', '2000-01-02Z',
+                    case when n = 1002 then 'COMPLETED' else 'TODO' end, 'WATER', 'fixture', 'fixture'
+                  from generate_series(1,1002) n
+                """, plan.id().toString(), plan.id());
+        jdbc.update("""
+                insert into fairy_assignments(id,magic_task_id,fairy_id,role,talent,status,created_by,updated_by)
+                values (?,md5(? || ':task:1001')::uuid,'local-participant','role','water','PROPOSED','fixture','fixture')
+                """, UUID.randomUUID(), plan.id().toString());
+        jdbc.update("""
+                insert into climate_metrics(id,season_plan_id,metric_key,metric_value,unit,source,source_event_id,target_value,tolerance,measured_at,canonical)
+                select md5(? || ':metric:' || n)::uuid, ?, 'temperature', n, 'CELSIUS', 'fixture', ? || ':' || n,
+                       10, 2, '2025-01-01 00:00:00+00'::timestamptz + n * interval '1 second', true
+                from generate_series(1,1002) n
+                """, plan.id().toString(), plan.id(), plan.id().toString());
+        commandTransaction.execute(plan.id(), () -> {
+            UUID observed = UUID.randomUUID();
+            jdbc.update("""
+                    insert into climate_metrics(id,season_plan_id,metric_key,metric_value,unit,source,source_event_id,target_value,tolerance,
+                        measured_at,canonical,assessment_score,assessment_deviating,assessment_critical)
+                    values (?,?,'humidity',35,'PERCENT','fixture',?,40,2,'2025-02-01Z',true,2.5,true,false)
+                    """, observed, plan.id(), observed.toString());
+            jdbc.update("""
+                    insert into measurement_evidence(metric_id,territory,source_version,received_at,actor_id,target_revision,rule_version,policy_version)
+                    values (?,?,'fixture-v1','2025-02-02Z',?,?,'fixture-rule','fixture-assessment')
+                    """, observed, plan.targetTerritories().get(0), owner.toString(), plan.materialRevision());
+            return null;
+        });
+        mvc.perform(get("/season-plans/{id}/measurements/page", plan.id()).with(session)
+                        .param("territory", plan.targetTerritories().get(0)).param("from", "2025-02-01T00:00:00Z").param("to", "2025-02-02T00:00:00Z"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].assessment.score").value(2.5))
+                .andExpect(jsonPath("$.items[0].evidence.policyVersion").value("fixture-assessment"));
+        mvc.perform(get("/season-plans/{id}/tasks/page", plan.id()).with(session).param("limit", "2").param("offset", "999").param("status", "TODO"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(2)).andExpect(jsonPath("$.hasMore").value(false));
+        mvc.perform(get("/season-plans/{id}/tasks/page", plan.id()).with(session).param("talent", "water").param("assignee", "local-participant"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].title").value("Task 1001")).andExpect(jsonPath("$.items.length()").value(1));
+        mvc.perform(get("/season-plans/{id}/measurements/page", plan.id()).with(session).param("metric", "temperature").param("limit", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(2)).andExpect(jsonPath("$.items[0].metric.value").value(1002))
+                .andExpect(jsonPath("$.items[0].evidence").doesNotExist()).andExpect(jsonPath("$.hasMore").value(true));
+        mvc.perform(get("/season-plans/{id}/measurements/page", plan.id()).with(session).param("metric", "temperature").param("limit", "2").param("offset", "1001"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].metric.value").value(1)).andExpect(jsonPath("$.hasMore").value(false));
+        var incidentId = UUID.randomUUID();
+        jdbc.update("""
+                insert into magic_incidents(id,season_plan_id,incident_type,severity,status,cause,consequences,opened_by,canonical)
+                values (?,?,'CLIMATE','CRITICAL','OPEN','fixture','fixture','fixture',true)
+                """, incidentId, plan.id());
+        mvc.perform(get("/season-plans/{id}/incidents/page", plan.id()).with(session).param("severity", "CRITICAL").param("status", "OPEN"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].id").value(incidentId.toString()));
+        jdbc.update("""
+                insert into pollen_operations(id,season_plan_id,material_revision,payload,state,created_at)
+                values (?,?,?,jsonb_build_object('kind','REQUEST','planId',?::text,'materialRevision',?::bigint,'amount',900),'UNKNOWN',now())
+                """, UUID.randomUUID(), plan.id(), plan.materialRevision(), plan.id().toString(), plan.materialRevision());
+        org.mockito.Mockito.clearInvocations(pollenTree);
+        long auditCount = jdbc.queryForObject("select count(*) from audit_log_entries where season_plan_id = ?", Long.class, plan.id());
+        mvc.perform(get("/season-plans/{id}/dashboard", plan.id()).with(session).param("limit", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.season.status").value("DRAFT"))
+                .andExpect(jsonPath("$.pollen.asOf").exists()).andExpect(jsonPath("$.pollen.reservationPending").value(true))
+                .andExpect(jsonPath("$.pollen.reservation").doesNotExist()).andExpect(jsonPath("$.hasCriticalIncident").value(true))
+                .andExpect(jsonPath("$.activeIncidents.items[0].id").value(incidentId.toString()))
+                .andExpect(jsonPath("$.overdueTasks.items.length()").value(2)).andExpect(jsonPath("$.overdueTasks.hasMore").value(true))
+                .andExpect(jsonPath("$.latestMetrics[1].metric.value").value(1002));
+        assertThat(jdbc.queryForObject("select count(*) from audit_log_entries where season_plan_id = ?", Long.class, plan.id())).isEqualTo(auditCount);
+        org.mockito.Mockito.verifyNoInteractions(pollenTree);
+        mvc.perform(get("/season-plans/{id}/dashboard", UUID.randomUUID()).with(session)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void migrationIndexIsIngestedAndImportedWithExplicitDimensionlessUnit() throws Exception {
+        UUID balancer = insertNotificationUser(ActorRole.CLIMATE_BALANCER, true);
+        var session = sessionUser(balancer, ActorRole.CLIMATE_BALANCER);
+        var plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner-1");
+        jdbc.update("update season_plans set status = 'ACTIVE' where id = ?", plan.id());
+        String territory = plan.targetTerritories().get(0);
+        var observation = new com.seasonplan.monitoring.api.MetricIngestion.Observation(territory, "manual", UUID.randomUUID().toString(),
+                "test-index-assessment", "migration_index", "INDEX", new java.math.BigDecimal("12.5"), Instant.parse("2025-02-01T00:00:00Z"));
+        var imported = new com.seasonplan.monitoring.api.MetricIngestion.Observation(territory, "fixture-sensor", UUID.randomUUID().toString(),
+                "test-index-assessment", "migration_index", "INDEX", new java.math.BigDecimal("13.5"), observation.observedAt().plusSeconds(1));
+        mvc.perform(post("/season-plans/{id}/measurements", plan.id()).with(session).with(csrf()).contentType("application/json")
+                        .content(objectMapper.writeValueAsString(observation)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.evidence.observation.unit").value("INDEX"));
+        mvc.perform(post("/season-plans/{id}/measurement-imports", plan.id()).with(session).with(csrf()).contentType("application/json")
+                        .content(objectMapper.writeValueAsString(Map.of("observations", List.of(imported)))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].evidence.observation.metric").value("migration_index"));
+        mvc.perform(get("/season-plans/{id}/measurements/page", plan.id()).with(session).param("metric", "migration_index").param("territory", territory))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].metric.value").value(13.5)).andExpect(jsonPath("$.items[0].assessment.score").value(0));
+        mvc.perform(get("/season-plans/{id}/dashboard", plan.id()).with(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.latestMetrics.length()").value(1))
+                .andExpect(jsonPath("$.latestMetrics[0].evidence.observation.eventId").value(imported.eventId()));
+        mvc.perform(get("/season-plans/{id}/measurements/page", plan.id()).with(session).param("metric", "migration_index").param("territory", "other"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(post("/season-plans/{id}/measurements", plan.id()).with(session).with(csrf()).contentType("application/json")
+                        .content(objectMapper.writeValueAsString(observation).replace("\"INDEX\"", "\"CELSIUS\"")))
+                .andExpect(status().isBadRequest());
+        assertThatThrownBy(() -> jdbc.update("""
+                insert into climate_metrics(id,season_plan_id,metric_key,metric_value,unit,source,source_event_id,
+                                            target_value,tolerance,measured_at,canonical)
+                values (?,?,'migration_index',1,'PERCENT','fixture',?,0,1,now(),true)
+                """, UUID.randomUUID(), plan.id(), UUID.randomUUID().toString()))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class)
+                .hasMessageContaining("climate_metrics_canonical_check");
+        assertThatThrownBy(() -> jdbc.update("""
+                insert into climate_metrics(id,season_plan_id,metric_key,metric_value,unit,source,source_event_id,
+                                            target_value,tolerance,measured_at,canonical)
+                values (?,?,'migration_index',1,'INDEX','fixture',?,0,1,now(),true)
+                """, UUID.randomUUID(), plan.id(), UUID.randomUUID().toString()))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class)
+                .hasMessageContaining("climate_metrics_canonical_check");
+    }
+
+    @Test
+    void dashboardShowsAppliedPollenReceiptsWithoutAssertingLiveStock() throws Exception {
+        UUID guardian = insertNotificationUser(ActorRole.POLLEN_GUARDIAN, true);
+        var plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner-1");
+        var reservation = pollenService.requestReservation(plan.id(), 10, ActorRole.POLLEN_GUARDIAN, guardian.toString());
+        pollenService.confirmReservation(reservation.id(), 10, "confirmed", ActorRole.POLLEN_GUARDIAN, guardian.toString());
+        jdbc.update("update season_plans set status = 'ACTIVE' where id = ?", plan.id());
+        pollenService.recordConsumption(plan.id(), UUID.randomUUID(), new java.math.BigDecimal("2.125"),
+                ActorRole.POLLEN_GUARDIAN, guardian.toString());
+        pollenService.recordConsumption(plan.id(), UUID.randomUUID(), new java.math.BigDecimal("3"),
+                ActorRole.POLLEN_GUARDIAN, guardian.toString());
+        org.mockito.Mockito.clearInvocations(pollenTree);
+        mvc.perform(get("/season-plans/{id}/dashboard", plan.id()).with(sessionUser(guardian, ActorRole.POLLEN_GUARDIAN)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pollen.materialRevision").value(1))
+                .andExpect(jsonPath("$.pollen.reservation.receipt.id").value(reservation.id().toString()))
+                .andExpect(jsonPath("$.pollen.reservation.receipt.requestedAmount").value(10))
+                .andExpect(jsonPath("$.pollen.reservation.receipt.confirmedAmount").value(10))
+                .andExpect(jsonPath("$.pollen.recordedConsumptionGrams").value(5.125))
+                .andExpect(jsonPath("$.pollen.reservationPending").value(false))
+                .andExpect(jsonPath("$.pollen.consumptionPending").value(false));
+        org.mockito.Mockito.verifyNoInteractions(pollenTree);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "/presentation"})
+    void plannerReportCommandUsesAccountOwnershipAndRecordsTheSessionUsername(String suffix) throws Exception {
+        UUID account = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+        String username = "planner-" + account;
+        var plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, account.toString());
+        jdbc.update("update season_plans set status = 'ACTIVE' where id = ?", plan.id());
+        var reportStore = new JdbcSeasonReportRepository(jdbc, objectMapper);
+        var snapshot = new SeasonReport.Snapshot(plan.seasonType(), "fixture", List.of(), Map.of(), Map.of(),
+                List.of(), List.of(), List.of(), List.of(), List.of(), null);
+        var source = new SeasonReport(UUID.randomUUID(), plan.id(), 1, "Source", snapshot, snapshot.blockers(),
+                SeasonReport.Status.DRAFT, "chief", Instant.now(), null, null);
+        reportStore.saveDraft(source);
+        String body = objectMapper.writeValueAsString(Map.of("title", "Planner review", "sourceReportId", source.id()));
+        String path = "/season-plans/{id}/reports" + suffix;
+
+        mvc.perform(post(path, plan.id()).with(sessionUser(account, username, ActorRole.FAIRY_PLANNER)).with(csrf())
+                        .contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.createdBy").value(username))
+                .andExpect(jsonPath("$.title").value("Planner review")).andExpect(jsonPath("$.version").value(2))
+                .andExpect(jsonPath("$.kpiEvidence").doesNotHaveJsonPath());
+        mvc.perform(post(path, plan.id()).with(sessionUser(insertNotificationUser(ActorRole.FAIRY_PLANNER, true), account.toString(), ActorRole.FAIRY_PLANNER)).with(csrf())
+                        .contentType("application/json").content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path, plan.id()).with(sessionUser(account, username, ActorRole.TALENT_COORDINATOR)).with(csrf())
+                        .contentType("application/json").content(body))
+                .andExpect(status().isForbidden());
+        var reports = reportStore.history(plan.id());
+        assertThat(reports).hasSize(2);
+        if (!suffix.isEmpty()) assertThat(reports.get(1).snapshot()).isEqualTo(source.snapshot());
+        assertThat(jdbc.queryForList("select actor_id from audit_log_entries where season_plan_id = ? and action = 'SEASON_REPORT_GENERATED'",
+                String.class, plan.id())).containsExactly(username);
+
+        var legacy = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, username);
+        jdbc.update("update season_plans set status = 'ACTIVE' where id = ?", legacy.id());
+        reportStore.saveDraft(new SeasonReport(UUID.randomUUID(), legacy.id(), 1, "Legacy source", snapshot,
+                snapshot.blockers(), SeasonReport.Status.DRAFT, "chief", Instant.now(), null, null));
+        var legacySource = reportStore.latestDraft(legacy.id()).orElseThrow();
+        mvc.perform(post(path, legacy.id()).with(sessionUser(account, username, ActorRole.FAIRY_PLANNER)).with(csrf())
+                        .contentType("application/json").content(objectMapper.writeValueAsString(
+                                Map.of("title", "Legacy review", "sourceReportId", legacySource.id()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.createdBy").value(username));
+    }
+
+    @Test
+    void responseAndReportHistoryPageHonorScopeAndReportPermissions() throws Exception {
+        UUID chief = insertNotificationUser(ActorRole.CHIEF_GUARDIAN, true);
+        UUID planner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+        var plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, planner.toString());
+        var chiefSession = sessionUser(chief, ActorRole.CHIEF_GUARDIAN);
+        var reportStore = new JdbcSeasonReportRepository(jdbc, objectMapper);
+        var snapshot = new SeasonReport.Snapshot(plan.seasonType(), "fixture", List.of(), Map.of(), Map.of(),
+                List.of(), List.of(), List.of(), List.of(), List.of(), null);
+        var first = new SeasonReport(UUID.randomUUID(), plan.id(), 1, "First report", snapshot, snapshot.blockers(),
+                SeasonReport.Status.DRAFT, chief.toString(), Instant.now(), null, null);
+        var second = new SeasonReport(UUID.randomUUID(), plan.id(), 2, "Second report", snapshot, snapshot.blockers(),
+                SeasonReport.Status.DRAFT, chief.toString(), first.createdAt(), null, null);
+        reportStore.saveDraft(first);
+        reportStore.saveDraft(second);
+        var instant = Instant.parse("2025-01-01T00:00:00Z");
+        var incident = new MagicIncident(UUID.randomUUID(), plan.id(), MagicIncident.Type.CLIMATE, MagicIncident.Severity.HIGH,
+                MagicIncident.Status.OPEN, "cause", "consequences", chief.toString(), instant);
+        incidents.save(incident);
+        var responseStore = new JdbcResponseHistoryRepository(jdbc, objectMapper);
+        for (int n = 1; n <= 2; n++) {
+            UUID operation = UUID.randomUUID();
+            var change = new ResponseCommands.Command(operation, plan.id(), ResponseCommands.Kind.UPDATE_DETAILS,
+                    incident.id(), null, null, null, "cause-" + n, "consequences", null, null, null, null, null);
+            responseStore.insert(new ResponseCommands.Change(change, chief.toString(), instant.plusSeconds(n), "fixture", incident, null));
+        }
+        mvc.perform(get("/season-plans/{id}/response-history/page", plan.id()).with(chiefSession)
+                        .param("incidentId", incident.id().toString()).param("limit", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].command.cause").value("cause-2"))
+                .andExpect(jsonPath("$.hasMore").value(true));
+        mvc.perform(get("/season-plans/{id}/response-history/page", plan.id()).with(chiefSession).param("incidentId", UUID.randomUUID().toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(get("/season-plans/{id}/incidents/page", plan.id()).with(chiefSession).param("severity", "HIGH"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].cause").value("cause-2"));
+        mvc.perform(get("/season-plans/{id}/dashboard", plan.id()).with(chiefSession))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.activeIncidents.items[0].cause").value("cause-2"));
+        mvc.perform(get("/season-plans/{id}/reports/page", plan.id()).with(chiefSession).param("limit", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].version").value(2))
+                .andExpect(jsonPath("$.items[0].snapshot").doesNotExist()).andExpect(jsonPath("$.hasMore").value(true));
+        mvc.perform(get("/season-plans/{id}/reports/page", plan.id()).with(sessionUser(planner, ActorRole.FAIRY_PLANNER))
+                        .param("limit", "1").param("offset", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].title").value(first.title()))
+                .andExpect(jsonPath("$.hasMore").value(false));
+        var other = sessionUser(insertNotificationUser(ActorRole.FAIRY_PLANNER, true), ActorRole.FAIRY_PLANNER);
+        mvc.perform(get("/season-plans/{id}/reports/page", plan.id()).with(other)).andExpect(status().isForbidden());
+        mvc.perform(get("/season-plans/{id}/reports/page", UUID.randomUUID()).with(chiefSession)).andExpect(status().isNotFound());
+        jdbc.update("update season_plans set status = 'ACTIVE' where id = ?", plan.id());
+        mvc.perform(post("/season-plans/{id}/reports", plan.id()).with(chiefSession).with(csrf())
+                        .contentType("application/json").content("{\"title\":\"Current incident evidence\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.snapshot.incidents[0].cause").value("cause-2"));
+        assertThat(incidents.find(incident.id()).orElseThrow().cause()).isEqualTo("cause");
+    }
+
+    @Test
+    void submittedPlanResolvesChiefRoleToActiveInboxUsers() throws Exception {
+        UUID planner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+        UUID chief = insertNotificationUser(ActorRole.CHIEF_GUARDIAN, true);
+        UUID secondChief = insertNotificationUser(ActorRole.CHIEF_GUARDIAN, true);
+        UUID disabled = insertNotificationUser(ActorRole.CHIEF_GUARDIAN, false);
+        SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, planner.toString());
+        seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, planner.toString());
+        deliveryWorker.deliverPending();
+        for (UUID recipient : java.util.List.of(chief, secondChief)) {
+            assertThat(notificationInbox.findLatestByRecipient(recipient)).anyMatch(item -> plan.id().equals(item.seasonPlanId())
+                    && "SEASON_PLAN_SUBMITTED".equals(item.eventType()));
+        }
+        assertThat(notificationInbox.findLatestByRecipient(planner)).isEmpty();
+        assertThat(notificationInbox.findLatestByRecipient(disabled)).isEmpty();
+        assertThat(jdbc.queryForObject("select count(*) from notification_inbox where season_plan_id = ? and recipient = 'CHIEF_GUARDIAN'", Integer.class, plan.id())).isZero();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/notifications")
+                        .param("recipient", chief.toString()).with(sessionUser(planner, ActorRole.FAIRY_PLANNER)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().json("[]"));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/notifications")
+                        .with(sessionUser(chief, ActorRole.CHIEF_GUARDIAN)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$[0].eventType").value("SEASON_PLAN_SUBMITTED"));
+    }
+
+    @Test
+    void insufficientCapacityNotifiesPlannerOnceAcrossProviderDenialReplay() {
+        UUID planner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+        UUID guardian = insertNotificationUser(ActorRole.POLLEN_GUARDIAN, true);
+        SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, planner.toString());
+        seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, planner.toString());
+        UUID requestId = UUID.randomUUID();
+        for (int i = 0; i < 2; i++) {
+            assertThatThrownBy(() -> pollenService.requestReservation(plan.id(), requestId, Integer.MAX_VALUE,
+                    ActorRole.POLLEN_GUARDIAN, guardian.toString()))
+                    .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+        }
+        deliveryWorker.deliverPending();
+        assertThat(notificationInbox.findLatestByRecipient(planner)).filteredOn(item -> plan.id().equals(item.seasonPlanId()))
+                .extracting("eventType").containsExactly("POLLEN_CAPACITY_DEFICIT");
+        assertThat(pollenTree.findLatestBySeasonPlanId(plan.id())).isEmpty();
+    }
+
+    @Test
+    void configuredPollenConsumptionUsesRealTransactionalOutbox() {
+        UUID guardian = insertNotificationUser(ActorRole.POLLEN_GUARDIAN, true);
+        SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner-1");
+        var reservation = pollenService.requestReservation(plan.id(), 10, ActorRole.POLLEN_GUARDIAN, guardian.toString());
+        pollenService.confirmReservation(reservation.id(), 10, "confirmed", ActorRole.POLLEN_GUARDIAN, guardian.toString());
+        // The legacy ACTIVE fixture keeps this test focused on installed owner/outbox wiring.
+        jdbc.update("update season_plans set status = 'ACTIVE' where id = ?", plan.id());
+        var usage = pollenService.recordConsumption(plan.id(), UUID.randomUUID(), new java.math.BigDecimal("8"),
+                ActorRole.POLLEN_GUARDIAN, guardian.toString());
+        assertThat(usage.actualGrams()).isEqualByComparingTo("8");
+        deliveryWorker.deliverPending();
+        assertThat(notificationInbox.findLatestByRecipient(guardian)).filteredOn(item -> plan.id().equals(item.seasonPlanId()))
+                .hasSize(1);
+    }
+
+    @Test
+    void proposedAssignmentNotifiesLinkedParticipantWithoutTreatingLabelAsAccount() {
+        UUID participant = insertNotificationUser(ActorRole.FAIRY_PARTICIPANT, true);
+        String fairyId = "fairy-" + UUID.randomUUID();
+        SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner-1");
+        jdbc.update("update season_plans set status = 'APPROVED' where id = ?", plan.id());
+        MagicTask task = magicTaskService.createTask(plan.id(), SeasonPlanTestFixture.validTaskDraft(), ActorRole.TALENT_COORDINATOR, "coordinator");
+        new com.seasonplan.work.adapter.out.persistence.JdbcParticipantProvisionRepository(jdbc).insert(
+                new com.seasonplan.work.api.ParticipantFacts(fairyId, "Fairy", java.util.Set.of(task.requiredTalent()), List.of(task.timeWindow())),
+                participant, "fixture", Instant.now(), "v1");
+        magicTaskService.assignFairy(task.id(), fairyId, "TEST", task.requiredTalent(), AssignmentStatus.PROPOSED, ActorRole.TALENT_COORDINATOR, "coordinator");
+        magicTaskService.assignFairy(task.id(), participant.toString(), "TEST", task.requiredTalent(), AssignmentStatus.CONFIRMED, ActorRole.TALENT_COORDINATOR, "coordinator");
+        assertThat(jdbc.queryForObject("select count(*) from notification_outbox where season_plan_id=? and event_type='ASSIGNMENT_CONFIRMATION_REQUESTED'", Integer.class, plan.id())).isEqualTo(1);
+        // A shared database may have older jobs ahead of this event. Keep the production batch bound and poll real batches.
+        for (int poll = 0; poll < 10 && notificationInbox.findLatestByRecipient(participant).isEmpty(); poll++) {
+            deliveryWorker.deliverPending();
+        }
+        assertThat(notificationInbox.findLatestByRecipient(participant)).filteredOn(item -> plan.id().equals(item.seasonPlanId()))
+                .extracting("eventType").containsExactly("ASSIGNMENT_CONFIRMATION_REQUESTED");
+    }
+
+    @Test
+    void unresolvedIntentsRetryThenResolveAndOverlappingTargetsDeduplicate() {
+        UUID owner = insertNotificationUser(ActorRole.MAGIC_ANOMALY_CONTROLLER, true);
+        jdbc.update("delete from user_roles where user_id = ?", owner);
+        SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner-1");
+        String key = "test-resolution:" + plan.id();
+        var now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        var event = new NotificationOutbox.Event(key, plan.id(), "TEST",
+                java.util.Set.of(ActorRole.MAGIC_ANOMALY_CONTROLLER.name(), owner.toString(), "old-group@example.invalid"),
+                java.util.Set.of(NotificationOutbox.Channel.IN_APP), "Recipient test", now);
+        commandTransaction.execute(plan.id(), () -> { reviewOutbox.enqueue(event); return null; });
+        pollAt(now, notificationGateway);
+        assertThat(notificationInbox.findLatestByRecipient(owner)).extracting("eventId").containsExactly(key);
+        assertThat(jdbc.queryForObject("select attempts from notification_recipient_resolutions where event_id=? and intent=?", Integer.class,
+                key, ActorRole.MAGIC_ANOMALY_CONTROLLER.name())).isEqualTo(1);
+        jdbc.update("insert into user_roles (user_id, role) values (?, 'MAGIC_ANOMALY_CONTROLLER')", owner);
+        UUID newUser = insertNotificationUser(ActorRole.MAGIC_ANOMALY_CONTROLLER, true);
+        pollAt(now.plusSeconds(1), notificationGateway);
+        assertThat(notificationInbox.findLatestByRecipient(newUser)).extracting("eventId").containsExactly(key);
+        assertThat(jdbc.queryForObject("select count(*) from notification_user_deliveries where event_id=?", Integer.class, key)).isEqualTo(2);
+        pollAt(now.plusSeconds(86400), notificationGateway);
+        assertThat(jdbc.queryForObject("select status from notification_recipient_resolutions where event_id=? and intent=?", String.class,
+                key, "old-group@example.invalid")).isEqualTo("EXPIRED");
+        assertThat(jdbc.queryForObject("select count(*) from notification_inbox where event_id=?", Integer.class, key)).isEqualTo(2);
+    }
+
+    @Test
+    void submissionOutboxFailureRollsBackStatusAuditAndResolutionIntents() {
+        UUID planner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+        SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, planner.toString());
+        JdbcNotificationOutbox outboxTarget = org.springframework.test.util.AopTestUtils.getTargetObject(reviewOutbox);
+        var failure = new org.springframework.dao.DataAccessResourceFailureException("outbox failed");
+        org.mockito.Mockito.doAnswer(invocation -> { invocation.callRealMethod(); throw failure; }).when(outboxTarget).enqueue(any());
+        assertThatThrownBy(() -> seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, planner.toString())).isSameAs(failure);
+        assertThat(seasonPlanService.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.DRAFT);
+        assertThat(jdbc.queryForObject("select count(*) from audit_log_entries where season_plan_id = ? and action = 'SEASON_PLAN_SUBMITTED'", Integer.class, plan.id())).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from notification_outbox where season_plan_id = ?", Integer.class, plan.id())).isZero();
+    }
+
+    private void pollAt(java.time.Instant instant, NotificationDeliveryGateway gateway) {
+        new JdbcNotificationDeliveryWorker(jdbc, objectMapper, gateway, notificationRecipients, transactionManager,
+                java.time.Clock.fixed(instant, java.time.ZoneOffset.UTC)).deliverPending();
+    }
+
+    private UUID insertNotificationUser(ActorRole role, boolean enabled) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("insert into users (id, username, display_name, enabled) values (?, ?, 'Notification Test', ?)", id, id.toString(), enabled);
+        jdbc.update("insert into user_roles (user_id, role) values (?, ?)", id, role.name());
+        return id;
+    }
+
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor sessionUser(UUID userId, ActorRole role) {
+        return sessionUser(userId, userId.toString(), role);
+    }
+
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor sessionUser(UUID userId, String username, ActorRole role) {
+        return org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user(
+                new com.seasonplan.identity.adapter.out.spring.LocalUserDetails(userId, username, "Test User",
+                        "{noop}unused", true, java.util.Set.of(role)));
+    }
+
+    @Test
+    void auditHttpUsesActiveSessionAndFiltersWithStablePages() throws Exception {
+        UUID planner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+        UUID disabled = insertNotificationUser(ActorRole.FAIRY_PLANNER, false);
+        SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, planner.toString());
+        seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, planner.toString());
+        var get = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/audit-log")
+                .param("seasonPlanId", plan.id().toString()).param("objectId", plan.id().toString())
+                .param("actorId", planner.toString()).param("action", "SEASON_PLAN_SUBMITTED")
+                .param("from", "2020-01-01T00:00:00Z").param("to", "2099-01-01T00:00:00Z").param("limit", "1");
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/audit-log"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isUnauthorized());
+        mvc.perform(get.with(sessionUser(disabled, ActorRole.FAIRY_PLANNER)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        mvc.perform(get.with(sessionUser(planner, ActorRole.FAIRY_PLANNER)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.items[0].action").value("SEASON_PLAN_SUBMITTED"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.items[0].payloadHash").isNotEmpty())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.hasMore").value(false));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/audit-log")
+                        .param("seasonPlanId", plan.id().toString()).param("limit", "1").param("offset", "1")
+                        .with(sessionUser(planner, ActorRole.FAIRY_PLANNER)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.items[0].action").value("SEASON_PLAN_CREATED"));
+    }
+
+    @Test
     void reviewEndpointsReturn404ForMissingPlan() throws Exception {
         UUID missing = UUID.randomUUID();
-        var chief = new com.seasonplan.identity.adapter.out.spring.LocalUserDetails(UUID.randomUUID(), "chief", "Chief", "{noop}unused", true, java.util.Set.of(ActorRole.CHIEF_GUARDIAN));
+        var chief = new com.seasonplan.identity.adapter.out.spring.LocalUserDetails(insertNotificationUser(ActorRole.CHIEF_GUARDIAN, true), "chief", "Chief", "{noop}unused", true, java.util.Set.of(ActorRole.CHIEF_GUARDIAN));
         for (String action : java.util.List.of("verify", "approve", "return")) {
             var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/season-plans/{id}/" + action, missing)
                     .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user(chief))
                     .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
                     .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"comment\":\"reason\"}");
             mvc.perform(request).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNotFound());
+        }
+    }
+
+    @Test
+    void concurrentEditsWithTheSameVersionCommitOnlyOneAndSurviveRepositoryRestart() throws Exception {
+        var draft = seasonPlanService.createDraft(SeasonPlanTestFixture.validPlanDraft("edit-owner"), ActorRole.FAIRY_PLANNER, "edit-owner");
+        UUID originalVersion = draft.editVersion();
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+        var restarted = new JdbcSeasonPlanRepository(jdbc, mapper);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var ready = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.Callable<String> edit = () -> {
+            ready.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            try {
+                return seasonPlanService.updateDraft(draft.id(), originalVersion, SeasonPlanTestFixture.validPlanDraft("edit-owner"),
+                        ActorRole.FAIRY_PLANNER, "edit-owner").editVersion().toString();
+            } catch (com.seasonplan.season.api.StalePlanEditException stale) {
+                return "stale";
+            }
+        };
+        try {
+            var first = pool.submit(edit);
+            var second = pool.submit(edit);
+            var results = java.util.List.of(first.get(15, java.util.concurrent.TimeUnit.SECONDS), second.get(15, java.util.concurrent.TimeUnit.SECONDS));
+            var persisted = restarted.findById(draft.id()).orElseThrow();
+            assertThat(results).containsExactlyInAnyOrder("stale", persisted.editVersion().toString());
+            assertThat(persisted.editVersion()).isNotEqualTo(originalVersion);
+            assertThat(persisted.materialRevision()).isEqualTo(draft.materialRevision());
+            assertThat(restarted.materialHistory(draft.id())).hasSize(1);
+        } finally {
+            pool.shutdownNow();
         }
     }
 
@@ -122,7 +850,7 @@ class PostgresLifecyclePersistenceTest {
     @Autowired
     private SeasonPlanRepository seasonPlanRepository;
 
-    @Autowired
+    @SpyBean
     private PollenTreeClient pollenTree;
 
     @SpyBean
@@ -144,35 +872,33 @@ class PostgresLifecyclePersistenceTest {
                 .isSameAs(failure);
         assertThat(jdbc.queryForObject("select status from season_plans where id = ?", String.class, plan.id())).isEqualTo("SUBMITTED");
         assertThat(jdbc.queryForObject("select count(*) from audit_log_entries where season_plan_id = ? and action = 'SEASON_PLAN_VERIFIED'", Integer.class, plan.id())).isZero();
-        assertThat(jdbc.queryForObject("select count(*) from notification_outbox where season_plan_id = ?", Integer.class, plan.id())).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from notification_outbox where season_plan_id = ? and event_type <> 'SEASON_PLAN_SUBMITTED'", Integer.class, plan.id())).isZero();
         seasonPlanService.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "guardian-1");
         assertThat(jdbc.queryForObject("select status from season_plans where id = ?", String.class, plan.id())).isEqualTo("VERIFIED");
         assertThat(jdbc.queryForObject("select count(*) from audit_log_entries where season_plan_id = ? and action = 'SEASON_PLAN_VERIFIED'", Integer.class, plan.id())).isEqualTo(1);
-        assertThat(jdbc.queryForObject("select count(*) from notification_outbox where season_plan_id = ?", Integer.class, plan.id())).isEqualTo(1);
-        assertThat(jdbc.queryForObject("select event_type from notification_outbox where season_plan_id = ?", String.class, plan.id())).isEqualTo("SEASON_PLAN_VERIFIED");
-        assertThat(jdbc.queryForObject("select recipients::text from notification_outbox where season_plan_id = ?", String.class, plan.id())).contains("planner-1");
-        assertThat(jdbc.queryForObject("select channels::text from notification_outbox where season_plan_id = ?", String.class, plan.id())).contains("IN_APP", "EMAIL");
+        assertThat(jdbc.queryForObject("select count(*) from notification_outbox where season_plan_id = ? and event_type = 'SEASON_PLAN_VERIFIED'", Integer.class, plan.id())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select event_type from notification_outbox where season_plan_id = ? and event_type = 'SEASON_PLAN_VERIFIED'", String.class, plan.id())).isEqualTo("SEASON_PLAN_VERIFIED");
+        assertThat(jdbc.queryForObject("select recipients::text from notification_outbox where season_plan_id = ? and event_type = 'SEASON_PLAN_VERIFIED'", String.class, plan.id())).contains("planner-1");
+        assertThat(jdbc.queryForObject("select channels::text from notification_outbox where season_plan_id = ? and event_type = 'SEASON_PLAN_VERIFIED'", String.class, plan.id())).contains("IN_APP", "EMAIL");
     }
 
     @Autowired
-    private com.seasonplan.notification.application.port.NotificationInboxRepository notificationInbox;
+    private com.seasonplan.notification.api.NotificationInboxQueries notificationInbox;
+    @Autowired private com.seasonplan.notification.api.NotificationRecipientDirectory notificationRecipients;
+    @Autowired private NotificationDeliveryGateway notificationGateway;
 
     @Test
     void inboxQueryIsIsolatedBoundedAndStableNewestFirst() {
         SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner-1");
-        UUID owner = UUID.randomUUID();
-        UUID other = UUID.randomUUID();
+        UUID owner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+        UUID other = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
         java.time.Instant time = java.time.Instant.parse("2026-01-01T00:00:00Z");
         String prefix = UUID.randomUUID().toString();
         for (int i = 0; i < 52; i++) {
             String event = prefix + String.format("-%03d", i);
             var occurred = time.plusSeconds(i / 2);
-            jdbc.update("insert into notification_outbox (event_id, season_plan_id, event_type, recipients, channels, message, occurred_at) values (?, ?, 'TEST', '[]'::jsonb, '[]'::jsonb, ?, ?)",
-                    event, plan.id(), "message-" + i, java.sql.Timestamp.from(occurred));
-            jdbc.update("insert into notification_inbox (event_id, recipient, season_plan_id, event_type, message, occurred_at) values (?, ?, ?, 'TEST', ?, ?)",
-                    event, owner.toString(), plan.id(), "message-" + i, java.sql.Timestamp.from(occurred));
-            if (i == 0) jdbc.update("insert into notification_inbox (event_id, recipient, season_plan_id, event_type, message, occurred_at) values (?, ?, ?, 'TEST', 'other', ?)",
-                    event, other.toString(), plan.id(), java.sql.Timestamp.from(occurred));
+            fixtureInboxItem(plan.id(), owner, event, occurred, "message-" + i);
+            if (i == 0) fixtureInboxItem(plan.id(), other, event + "-other", occurred, "other");
         }
         var own = notificationInbox.findLatestByRecipient(owner);
         assertThat(own).hasSize(50);
@@ -185,25 +911,36 @@ class PostgresLifecyclePersistenceTest {
         assertThat(notificationInbox.findLatestByRecipient(UUID.randomUUID())).isEmpty();
     }
 
+    private void fixtureInboxItem(UUID planId, UUID user, String eventId, java.time.Instant occurred, String message) {
+        var timestamp = java.sql.Timestamp.from(occurred);
+        jdbc.update("insert into notification_outbox (event_id, season_plan_id, event_type, recipients, channels, message, occurred_at) values (?, ?, 'TEST', '[]'::jsonb, '[\"IN_APP\"]'::jsonb, ?, ?)",
+                eventId, planId, message, timestamp);
+        jdbc.update("insert into notification_user_deliveries (event_id, recipient, channel, next_attempt_at, expires_at) values (?, ?, 'IN_APP', ?, ?)",
+                eventId, user, timestamp, timestamp);
+        notificationGateway.deliver(new NotificationOutbox.Event(eventId, planId, "TEST", java.util.Set.of(user.toString()),
+                java.util.Set.of(NotificationOutbox.Channel.IN_APP), message, occurred), user, NotificationOutbox.Channel.IN_APP);
+    }
+
     @Autowired
     private JdbcNotificationDeliveryWorker deliveryWorker;
 
     @Test
     void postCommitDeliveryFailureDoesNotUndoDecisionAndRetriesOnlyFailedChannel() {
-        SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner-1");
-        seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, "planner-1");
+        UUID planner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+        SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, planner.toString());
+        seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, planner.toString());
         seasonPlanService.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "guardian-1");
         deliveryWorker.deliverPending();
         assertThat(jdbc.queryForObject("select status from season_plans where id = ?", String.class, plan.id())).isEqualTo("VERIFIED");
-        assertThat(jdbc.queryForObject("select count(*) from notification_inbox i join notification_outbox o on o.event_id = i.event_id where o.season_plan_id = ?", Integer.class, plan.id())).isEqualTo(1);
-        assertThat(jdbc.queryForObject("select attempts from notification_outbox_deliveries d join notification_outbox o on o.event_id = d.event_id where o.season_plan_id = ? and d.channel = 'EMAIL'", Integer.class, plan.id())).isEqualTo(1);
-        assertThat(jdbc.queryForObject("select status from notification_outbox_deliveries d join notification_outbox o on o.event_id = d.event_id where o.season_plan_id = ? and d.channel = 'IN_APP'", String.class, plan.id())).isEqualTo("DELIVERED");
+        assertThat(jdbc.queryForObject("select count(*) from notification_inbox i join notification_outbox o on o.event_id = i.event_id where o.season_plan_id = ? and o.event_type = 'SEASON_PLAN_VERIFIED'", Integer.class, plan.id())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select attempts from notification_user_deliveries d join notification_outbox o on o.event_id = d.event_id where o.season_plan_id = ? and o.event_type = 'SEASON_PLAN_VERIFIED' and d.channel = 'EMAIL'", Integer.class, plan.id())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select status from notification_user_deliveries d join notification_outbox o on o.event_id = d.event_id where o.season_plan_id = ? and o.event_type = 'SEASON_PLAN_VERIFIED' and d.channel = 'IN_APP'", String.class, plan.id())).isEqualTo("DELIVERED");
         deliveryWorker.deliverPending();
-        assertThat(jdbc.queryForObject("select count(*) from notification_inbox i join notification_outbox o on o.event_id = i.event_id where o.season_plan_id = ?", Integer.class, plan.id())).isEqualTo(1);
-        String eventId = jdbc.queryForObject("select event_id from notification_outbox where season_plan_id = ?", String.class, plan.id());
-        var duplicate = new com.seasonplan.notification.api.NotificationOutbox.Event(eventId, plan.id(), "SEASON_PLAN_VERIFIED", java.util.Set.of("planner-1"),
-                java.util.Set.of(com.seasonplan.notification.api.NotificationOutbox.Channel.IN_APP), "", java.time.Instant.now());
-        new JdbcNotificationDeliveryGateway(jdbc, null).deliver(duplicate, "planner-1", com.seasonplan.notification.api.NotificationOutbox.Channel.IN_APP);
+        assertThat(jdbc.queryForObject("select count(*) from notification_inbox i join notification_outbox o on o.event_id = i.event_id where o.season_plan_id = ? and o.event_type = 'SEASON_PLAN_VERIFIED'", Integer.class, plan.id())).isEqualTo(1);
+        String eventId = jdbc.queryForObject("select event_id from notification_outbox where season_plan_id = ? and event_type = 'SEASON_PLAN_VERIFIED'", String.class, plan.id());
+        var duplicate = new com.seasonplan.notification.api.NotificationOutbox.Event(eventId, plan.id(), "SEASON_PLAN_VERIFIED", java.util.Set.of(planner.toString()),
+                java.util.Set.of(com.seasonplan.notification.api.NotificationOutbox.Channel.IN_APP), "", jdbc.queryForObject("select occurred_at from notification_outbox where event_id = ?", java.sql.Timestamp.class, eventId).toInstant());
+        new JdbcNotificationDeliveryGateway(jdbc, null).deliver(duplicate, planner, com.seasonplan.notification.api.NotificationOutbox.Channel.IN_APP);
         assertThat(jdbc.queryForObject("select count(*) from notification_inbox where event_id = ?", Integer.class, eventId)).isEqualTo(1);
     }
 
@@ -219,7 +956,7 @@ class PostgresLifecyclePersistenceTest {
                 .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
         assertThat(jdbc.queryForObject("select status from season_plans where id = ?", String.class, plan.id())).isEqualTo("SUBMITTED");
         assertThat(jdbc.queryForObject("select count(*) from audit_log_entries where season_plan_id = ?", Integer.class, plan.id())).isEqualTo(2);
-        assertThat(jdbc.queryForObject("select count(*) from notification_outbox where season_plan_id = ?", Integer.class, plan.id())).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from notification_outbox where season_plan_id = ? and event_type <> 'SEASON_PLAN_SUBMITTED'", Integer.class, plan.id())).isZero();
     }
 
     @Test
@@ -232,7 +969,7 @@ class PostgresLifecyclePersistenceTest {
         assertThatThrownBy(() -> seasonPlanService.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "guardian-1")).isSameAs(failure);
         assertThat(jdbc.queryForObject("select status from season_plans where id = ?", String.class, plan.id())).isEqualTo("SUBMITTED");
         assertThat(jdbc.queryForObject("select count(*) from audit_log_entries where season_plan_id = ? and action = 'SEASON_PLAN_VERIFIED'", Integer.class, plan.id())).isZero();
-        assertThat(jdbc.queryForObject("select count(*) from notification_outbox where season_plan_id = ?", Integer.class, plan.id())).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from notification_outbox where season_plan_id = ? and event_type <> 'SEASON_PLAN_SUBMITTED'", Integer.class, plan.id())).isZero();
     }
 
     @SpyBean
@@ -249,7 +986,7 @@ class PostgresLifecyclePersistenceTest {
         assertThatThrownBy(() -> seasonPlanService.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "guardian-1")).isSameAs(failure);
         assertThat(jdbc.queryForObject("select status from season_plans where id = ?", String.class, plan.id())).isEqualTo("SUBMITTED");
         assertThat(jdbc.queryForObject("select count(*) from audit_log_entries where season_plan_id = ? and action = 'SEASON_PLAN_VERIFIED'", Integer.class, plan.id())).isZero();
-        assertThat(jdbc.queryForObject("select count(*) from notification_outbox where season_plan_id = ?", Integer.class, plan.id())).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from notification_outbox where season_plan_id = ? and event_type <> 'SEASON_PLAN_SUBMITTED'", Integer.class, plan.id())).isZero();
     }
 
     @Autowired private org.springframework.transaction.PlatformTransactionManager transactionManager;
@@ -257,42 +994,53 @@ class PostgresLifecyclePersistenceTest {
 
     @Test
     void deliveryRetriesExponentiallyAndExpiresAtTwentyFourHours() {
-        SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner-1");
-        seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, "planner-1");
-        seasonPlanService.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "guardian-1");
-        java.time.Instant occurred = jdbc.queryForObject("select occurred_at from notification_outbox where season_plan_id = ?", java.sql.Timestamp.class, plan.id()).toInstant();
-        com.seasonplan.notification.api.NotificationDeliveryGateway failing = (event, recipient, channel) -> { throw new IllegalStateException("offline"); };
-        new JdbcNotificationDeliveryWorker(jdbc, objectMapper, failing, transactionManager, java.time.Clock.fixed(occurred, java.time.ZoneOffset.UTC)).deliverPending();
-        Map<String, Object> first = jdbc.queryForMap("select d.attempts, d.next_attempt_at from notification_outbox_deliveries d join notification_outbox o on o.event_id = d.event_id where o.season_plan_id = ? and d.channel = 'EMAIL'", plan.id());
+        UUID planner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+        SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, planner.toString());
+        // Poll a time window before the other fixtures can fill the worker's 100-row expiry batch.
+        Instant occurred = Instant.parse("2000-01-01T00:00:00Z");
+        String eventId = "test-delivery-retry:" + plan.id();
+        var event = new NotificationOutbox.Event(eventId, plan.id(), "TEST", java.util.Set.of(planner.toString()),
+                java.util.Set.of(NotificationOutbox.Channel.IN_APP, NotificationOutbox.Channel.EMAIL), "Retry test", occurred);
+        commandTransaction.execute(plan.id(), () -> { reviewOutbox.enqueue(event); return null; });
+        NotificationDeliveryGateway failing = (e, recipient, channel) -> { throw new IllegalStateException("offline"); };
+        String emailDelivery = " from notification_user_deliveries where event_id = ? and channel = 'EMAIL'";
+        pollAt(occurred, failing);
+        Map<String, Object> first = jdbc.queryForMap("select attempts, next_attempt_at" + emailDelivery, eventId);
         assertThat(first.get("attempts")).isEqualTo(1);
         assertThat(((java.sql.Timestamp) first.get("next_attempt_at")).toInstant()).isEqualTo(occurred.plusSeconds(1));
-        new JdbcNotificationDeliveryWorker(jdbc, objectMapper, failing, transactionManager, java.time.Clock.fixed(occurred.plusSeconds(1), java.time.ZoneOffset.UTC)).deliverPending();
-        Map<String, Object> second = jdbc.queryForMap("select d.attempts, d.next_attempt_at from notification_outbox_deliveries d join notification_outbox o on o.event_id = d.event_id where o.season_plan_id = ? and d.channel = 'EMAIL'", plan.id());
+        pollAt(occurred.plusSeconds(1), failing);
+        Map<String, Object> second = jdbc.queryForMap("select attempts, next_attempt_at, expires_at" + emailDelivery, eventId);
         assertThat(second.get("attempts")).isEqualTo(2);
         assertThat(((java.sql.Timestamp) second.get("next_attempt_at")).toInstant()).isEqualTo(occurred.plusSeconds(3));
-        new JdbcNotificationDeliveryWorker(jdbc, objectMapper, failing, transactionManager, java.time.Clock.fixed(occurred.plusSeconds(86400), java.time.ZoneOffset.UTC)).deliverPending();
-        assertThat(jdbc.queryForObject("select d.status from notification_outbox_deliveries d join notification_outbox o on o.event_id = d.event_id where o.season_plan_id = ? and d.channel = 'EMAIL'", String.class, plan.id())).isEqualTo("EXPIRED");
+        var deadline = occurred.plusSeconds(86400);
+        assertThat(((java.sql.Timestamp) second.get("expires_at")).toInstant()).isEqualTo(deadline);
+        pollAt(deadline, failing);
+        assertThat(jdbc.queryForObject("select status" + emailDelivery, String.class, eventId)).isEqualTo("EXPIRED");
     }
 
     @Test
     void duplicateEventIdCannotAddRecipientsOrChannels() {
-        SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner-1");
-        seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, "planner-1");
+        UUID planner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+        SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, planner.toString());
+        seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, planner.toString());
         seasonPlanService.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "guardian-1");
-        String eventId = jdbc.queryForObject("select event_id from notification_outbox where season_plan_id = ?", String.class, plan.id());
+        String eventId = jdbc.queryForObject("select event_id from notification_outbox where season_plan_id = ? and event_type = 'SEASON_PLAN_VERIFIED'", String.class, plan.id());
         var event = new com.seasonplan.notification.api.NotificationOutbox.Event(eventId, plan.id(), "forged", java.util.Set.of("other"),
                 java.util.Set.of(com.seasonplan.notification.api.NotificationOutbox.Channel.EMAIL), "other", java.time.Instant.now());
         new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status -> reviewOutbox.enqueue(event));
-        assertThat(jdbc.queryForObject("select count(*) from notification_outbox_deliveries where event_id = ?", Integer.class, eventId)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("select count(*) from notification_outbox_deliveries where event_id = ? and recipient = 'other'", Integer.class, eventId)).isZero();
+        deliveryWorker.deliverPending();
+        assertThat(jdbc.queryForObject("select count(*) from notification_user_deliveries where event_id = ?", Integer.class, eventId)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(*) from notification_recipient_resolutions where event_id = ? and intent = 'other'", Integer.class, eventId)).isZero();
     }
 
     @Test
     void committedReviewCreatesIndependentChannelDeliveryRecords() {
-        SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner-1");
-        seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, "planner-1");
+        UUID planner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+        SeasonPlan plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, planner.toString());
+        seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, planner.toString());
         seasonPlanService.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "guardian-1");
-        assertThat(jdbc.queryForObject("select count(*) from notification_outbox_deliveries d join notification_outbox o on o.event_id = d.event_id where o.season_plan_id = ?", Integer.class, plan.id())).isEqualTo(2);
+        deliveryWorker.deliverPending();
+        assertThat(jdbc.queryForObject("select count(*) from notification_user_deliveries d join notification_outbox o on o.event_id = d.event_id where o.season_plan_id = ? and o.event_type = 'SEASON_PLAN_VERIFIED'", Integer.class, plan.id())).isEqualTo(2);
     }
 
     @Test
@@ -494,8 +1242,12 @@ class PostgresLifecyclePersistenceTest {
         assertThat(jdbc.queryForObject("select count(*) from notification_outbox where season_plan_id = ? and event_type = 'CRITICAL_METRIC'", Integer.class, plan.id())).isEqualTo(1);
         assertThat(magicTaskService.get(optional.id()).status()).isEqualTo(com.seasonplan.work.domain.MagicTaskStatus.TODO);
         magicTaskService.assignFairy(optional.id(), "optional-worker", "WATER_KEEPER", base.requiredTalent(), AssignmentStatus.CONFIRMED, ActorRole.TALENT_COORDINATOR, "coordinator");
+        assertThatThrownBy(() -> magicTaskService.updateTask(optional.id(), new MagicTask(base.title(), base.description(), base.requiredTalent(), base.timeWindow(),
+                com.seasonplan.work.domain.MagicTaskStatus.COMPLETED, "POLLEN"), ActorRole.TALENT_COORDINATOR, "coordinator"))
+                .isInstanceOf(AccessDeniedForRoleException.class);
         magicTaskService.updateTask(optional.id(), new MagicTask(base.title(), base.description(), base.requiredTalent(), base.timeWindow(), com.seasonplan.work.domain.MagicTaskStatus.COMPLETED, "WATER"), ActorRole.TALENT_COORDINATOR, "coordinator");
         assertThat(magicTaskService.get(optional.id()).status()).isEqualTo(com.seasonplan.work.domain.MagicTaskStatus.COMPLETED);
+        assertThat(jdbc.queryForObject("select count(*) from audit_log_entries where season_plan_id = ? and action = 'EMERGENCY_OPERATION_AUTHORIZED'", Integer.class, plan.id())).isEqualTo(1);
     }
 
     @Test
@@ -504,7 +1256,7 @@ class PostgresLifecyclePersistenceTest {
         var original = draft.executionRules();
         SeasonPlan revised = uniquePlanDraft();
         revised.setTargetClimateMetrics(java.util.Map.of("temperature", 21.0, "humidity", 60.0, "pollen_density", 1.0));
-        seasonPlanService.updateDraft(draft.id(), revised, ActorRole.FAIRY_PLANNER, "planner-1");
+        seasonPlanService.updateDraft(draft.id(), draft.editVersion(), revised, ActorRole.FAIRY_PLANNER, "planner-1");
         assertThat(seasonPlanRepository.findById(draft.id()).orElseThrow().executionRules()).isEqualTo(original);
         var freshProvider = new com.seasonplan.monitoring.application.PinnedMetricRuleProvider(new com.seasonplan.season.application.SeasonQueryService(seasonPlanRepository));
         assertThat(freshProvider.forMetric(draft.id(), com.seasonplan.reference.api.MetricDefinition.TEMPERATURE).target()).isEqualByComparingTo("21");
@@ -583,6 +1335,11 @@ class PostgresLifecyclePersistenceTest {
         seasonPlanService.completeItem(approved.id(), "roles-reviewed", ActorRole.TALENT_COORDINATOR, "coordinator-1");
 
         SeasonPlan ready = seasonPlanService.markRitualReady(approved.id(), ActorRole.TALENT_COORDINATOR, "coordinator-1");
+        var captured = jdbc.queryForMap("select * from season_readiness_evidence where season_plan_id=?", approved.id());
+        assertThat(captured).containsEntry("material_revision", approved.materialRevision()).containsEntry("actor_id", "coordinator-1");
+        assertThat(captured.get("payload").toString()).contains("test-v1", "authoritativeFunding", "POLLEN", "WEATHER");
+        assertThatThrownBy(() -> jdbc.update("update season_readiness_evidence set actor_id='tampered' where season_plan_id=?", approved.id()))
+                .rootCause().hasMessageContaining("material revision history is append-only");
 
         assertThat(ready.status()).isEqualTo(SeasonPlanStatus.RITUAL_READY);
         assertThat(pollenService.get(reservation.id()).status()).isEqualTo(PollenReservationStatus.CONFIRMED);

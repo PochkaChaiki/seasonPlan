@@ -17,10 +17,10 @@ class PollenFundingRevisionTest {
         var old = pollen.requestReservation(plan.id(), 100, ActorRole.POLLEN_GUARDIAN, "guardian");
         pollen.confirmReservation(old.id(), 100, "ok", ActorRole.POLLEN_GUARDIAN, "guardian");
         plans.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "chief");
-        plans.returnForRevision(plan.id(), "change climate", ActorRole.CHIEF_GUARDIAN, "chief");
+        var returned = plans.returnForRevision(plan.id(), "change climate", ActorRole.CHIEF_GUARDIAN, "chief");
         var edited = SeasonPlanTestFixture.validPlanDraft("planner");
         edited.setTargetClimateMetrics(Map.of("temperature", 19.0, "humidity", 60.0, "pollen_density", 1.0));
-        plans.updateDraft(plan.id(), edited, ActorRole.FAIRY_PLANNER, "planner");
+        plans.updateDraft(plan.id(), returned.editVersion(), edited, ActorRole.FAIRY_PLANNER, "planner");
         plans.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, "planner");
         plans.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "chief");
         assertThatThrownBy(() -> plans.approve(plan.id(), "old funds", ActorRole.CHIEF_GUARDIAN, "chief"))

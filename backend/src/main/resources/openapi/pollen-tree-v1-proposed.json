@@ -1,0 +1,667 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "pollen-tree PROPOSED provider contract",
+    "version": "1-proposed",
+    "description": "PROPOSED; real provider support is unverified. Legacy adapter routes are preserved; paths are relative to its existing configured base. No new lookup/amendment/release capability is claimed or enabled. Unknown request/consumption outcomes remain quarantined; generic404 never authorizes redispatch. No local authoritative stock; versioned amendment/release policy and real provider capabilities are still required."
+  },
+  "security": [
+    {
+      "apiKey": []
+    }
+  ],
+  "paths": {
+    "/capacity": {
+      "get": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "Validated response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capacity"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication denied; unavailable, no successful evidence"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Unknown; never authoritative absence or permission to retry a mutation"
+          },
+          "503": {
+            "description": "Unavailable; do not claim success"
+          }
+        }
+      }
+    },
+    "/reservations": {
+      "post": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "Validated response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reservation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication denied; unavailable, no successful evidence"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Unknown; never authoritative absence or permission to retry a mutation"
+          },
+          "503": {
+            "description": "Unavailable; do not claim success"
+          },
+          "409": {
+            "description": "Authoritative denial before mutation. Only the exact versioned capacity code produces a deficit notice; other legacy validation denials do not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityDenial"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Authoritative denial before mutation. Only the exact versioned capacity code produces a deficit notice; other legacy validation denials do not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityDenial"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reservations/{reservationId}": {
+      "get": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "Validated response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reservation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication denied; unavailable, no successful evidence"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Unknown; never authoritative absence or permission to retry a mutation"
+          },
+          "503": {
+            "description": "Unavailable; do not claim success"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "reservationId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ]
+    },
+    "/reservations/{reservationId}/confirm": {
+      "post": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "Validated response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reservation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication denied; unavailable, no successful evidence"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Unknown; never authoritative absence or permission to retry a mutation"
+          },
+          "503": {
+            "description": "Unavailable; do not claim success"
+          },
+          "409": {
+            "description": "Authoritative denial before mutation. Only the exact versioned capacity code produces a deficit notice; other legacy validation denials do not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityDenial"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Authoritative denial before mutation. Only the exact versioned capacity code produces a deficit notice; other legacy validation denials do not.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityDenial"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirm"
+              }
+            }
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "reservationId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ]
+    },
+    "/reservations/{reservationId}/reject": {
+      "post": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "Validated response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reservation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication denied; unavailable, no successful evidence"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Unknown; never authoritative absence or permission to retry a mutation"
+          },
+          "503": {
+            "description": "Unavailable; do not claim success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reject"
+              }
+            }
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "reservationId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ]
+    },
+    "/season-plans/{planId}/reservations/latest": {
+      "get": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "Validated response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reservation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication denied; unavailable, no successful evidence"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Unknown; never authoritative absence or permission to retry a mutation"
+          },
+          "503": {
+            "description": "Unavailable; do not claim success"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "planId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ]
+    },
+    "/season-plans/{planId}/reservations/authoritative": {
+      "get": {
+        "description": "200 authoritativeKnown=true plus nullable reservation is explicit authoritative funding evidence. Generic404 is unavailable, not authoritative absence.",
+        "responses": {
+          "200": {
+            "description": "Validated response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Authority"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication denied; unavailable, no successful evidence"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Unknown; never authoritative absence or permission to retry a mutation"
+          },
+          "503": {
+            "description": "Unavailable; do not claim success"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "planId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ]
+    },
+    "/season-plans/{planId}/usage": {
+      "get": {
+        "description": "",
+        "responses": {
+          "200": {
+            "description": "Validated response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Usage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication denied; unavailable, no successful evidence"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Unknown; never authoritative absence or permission to retry a mutation"
+          },
+          "503": {
+            "description": "Unavailable; do not claim success"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "planId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ]
+    },
+    "/season-plans/{planId}/consumptions": {
+      "post": {
+        "description": "NOT enabled for safe production dispatch without separately verified event lookup/authoritative absence capability. Current real adapter lacks those capabilities.",
+        "responses": {
+          "200": {
+            "description": "Validated response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Usage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication denied; unavailable, no successful evidence"
+          },
+          "403": {
+            "description": "Access denied"
+          },
+          "404": {
+            "description": "Unknown; never authoritative absence or permission to retry a mutation"
+          },
+          "503": {
+            "description": "Unavailable; do not claim success"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Consumption"
+              }
+            }
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "planId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ]
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    },
+    "schemas": {
+      "Reservation": {
+        "type": "object",
+        "required": [
+          "id",
+          "seasonPlanId",
+          "requestId",
+          "requestedAmount",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seasonPlanId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestedAmount": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Integer grams; legacy compatibility"
+          },
+          "confirmedAmount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "CONFIRMED",
+              "REJECTED"
+            ]
+          },
+          "comment": {
+            "type": "string",
+            "nullable": true
+          },
+          "confirmedBy": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "Capacity": {
+        "type": "object",
+        "required": [
+          "availableGrams",
+          "version"
+        ],
+        "properties": {
+          "availableGrams": {
+            "type": "number"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "Request": {
+        "type": "object",
+        "required": [
+          "seasonPlanId",
+          "requestId",
+          "requestedAmount",
+          "actorId"
+        ],
+        "properties": {
+          "seasonPlanId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestedAmount": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "actorId": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "Confirm": {
+        "type": "object",
+        "required": [
+          "confirmedAmount",
+          "comment",
+          "actorId"
+        ],
+        "properties": {
+          "confirmedAmount": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "comment": {
+            "type": "string"
+          },
+          "actorId": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "Reject": {
+        "type": "object",
+        "required": [
+          "comment",
+          "actorId"
+        ],
+        "properties": {
+          "comment": {
+            "type": "string",
+            "minLength": 1
+          },
+          "actorId": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "Usage": {
+        "type": "object",
+        "required": [
+          "seasonPlanId",
+          "reservationId",
+          "confirmedGrams",
+          "actualGrams",
+          "version"
+        ],
+        "properties": {
+          "seasonPlanId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reservationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "confirmedGrams": {
+            "type": "number"
+          },
+          "actualGrams": {
+            "type": "number"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "clientEventId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "Consumption": {
+        "type": "object",
+        "required": [
+          "clientEventId",
+          "grams"
+        ],
+        "properties": {
+          "clientEventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "grams": {
+            "type": "number",
+            "exclusiveMinimum": true,
+            "minimum": 0,
+            "multipleOf": 0.001
+          }
+        }
+      },
+      "Authority": {
+        "type": "object",
+        "required": [
+          "authoritativeKnown",
+          "reservation"
+        ],
+        "properties": {
+          "authoritativeKnown": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "reservation": {
+            "$ref": "#/components/schemas/Reservation",
+            "nullable": true
+          }
+        }
+      },
+      "CapacityDenial": {
+        "type": "object",
+        "required": [
+          "contractVersion",
+          "code"
+        ],
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "enum": [
+              "pollen-tree-v1"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "INSUFFICIENT_CAPACITY"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

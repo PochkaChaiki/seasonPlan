@@ -1,0 +1,45 @@
+package com.seasonplan.monitoring.application;
+import com.seasonplan.monitoring.api.*;
+import com.seasonplan.monitoring.application.port.*;
+import com.seasonplan.identity.api.*;
+import com.seasonplan.season.api.*;
+import org.junit.jupiter.api.Test;
+import java.util.*;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+class MetricIngestionTest {
+ @Test void unavailableAssessmentCannotMutate() {
+  var metrics = mock(ClimateMetricRepository.class); var evidence = mock(MeasurementEvidenceRepository.class);
+  var service = new MetricIngestionService(mock(SeasonQueries.class), metrics, evidence, mock(com.seasonplan.response.api.MetricReactions.class), mock(CommandTransaction.class), mock(com.seasonplan.audit.api.AuditTrail.class), java.time.Clock.systemUTC(), new UnavailableMetricAssessmentPolicy());
+  var actor = new CurrentActor(UUID.randomUUID(), "balancer", Set.of(ActorRole.CLIMATE_BALANCER));
+  assertThatThrownBy(() -> service.record(UUID.randomUUID(), new MetricIngestion.Observation("north", "manual", "one", "source-v1", "temperature", "CELSIUS", java.math.BigDecimal.ONE, java.time.Instant.EPOCH), actor)).isInstanceOf(MetricPolicyUnavailableException.class);
+  verifyNoInteractions(metrics, evidence);
+ }
+ @Test void assessmentAndEvidenceAreAppliedInOneOwnerTransaction() {
+  var metrics = mock(ClimateMetricRepository.class); var evidence = mock(MeasurementEvidenceRepository.class);
+  var seasons = mock(SeasonQueries.class); var policy = mock(MetricAssessmentPolicy.class);
+  var reactions = mock(com.seasonplan.response.api.MetricReactions.class);
+  CommandTransaction tx = new CommandTransaction() {
+   public <T> T execute(UUID id, java.util.function.Supplier<T> work) { return work.get(); }
+   public <T> T create(java.util.function.Supplier<T> work) { return work.get(); }
+  };
+  UUID planId = UUID.randomUUID(); var plan = mock(SeasonFacts.class);
+  when(seasons.get(planId)).thenReturn(plan); when(plan.targetTerritories()).thenReturn(List.of("north"));
+  when(plan.status()).thenReturn(com.seasonplan.season.domain.SeasonPlanStatus.ACTIVE);
+  var spec = new com.seasonplan.response.api.MetricReactions.Reaction(null,null,null,null);
+  when(policy.evaluate(eq(plan), any(), any(), any(), any())).thenReturn(new MetricAssessmentPolicy.Assessment(java.math.BigDecimal.TEN, java.math.BigDecimal.ONE, new java.math.BigDecimal("0.25"), false, false, "target-v1", "deviation-v1", spec));
+  var service = new MetricIngestionService(seasons, metrics, evidence, reactions, tx, mock(com.seasonplan.audit.api.AuditTrail.class), java.time.Clock.systemUTC(), policy);
+  var actor = new CurrentActor(UUID.randomUUID(), "balancer", Set.of(ActorRole.CLIMATE_BALANCER));
+  var observation = new MetricIngestion.Observation("north","manual","one","source-v1","temperature","CELSIUS", java.math.BigDecimal.ONE,java.time.Instant.EPOCH);
+  var result = service.record(planId, observation, actor);
+  assertThat(result.metric().deviationScore()).isEqualByComparingTo("0.25");
+  assertThat(result.evidence().observation()).isEqualTo(observation);
+  verify(evidence).insert(result.evidence()); verify(metrics).save(result.metric());
+  verify(reactions).react(planId,result.metric().id(),spec,actor.userId().toString());
+ }
+ @Test void importIsDefensivelyCopiedAndBounded() {
+  assertThatThrownBy(() -> new MetricIngestion.Batch(List.of())).isInstanceOf(IllegalArgumentException.class);
+  var list = new ArrayList<MetricIngestion.Observation>(); list.add(new MetricIngestion.Observation("north", "sensor", "one", "source-v1", "temperature", "CELSIUS", java.math.BigDecimal.ONE, java.time.Instant.EPOCH));
+  var batch = new MetricIngestion.Batch(list); list.clear(); assertThat(batch.observations()).hasSize(1);
+ }
+}
