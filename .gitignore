@@ -32,6 +32,7 @@ coverage/
 application*.yml
 layout/
 
+arch_docs/.obsidian/
 /*.md
 !/AGENTS.md
 !/ARCH.md
