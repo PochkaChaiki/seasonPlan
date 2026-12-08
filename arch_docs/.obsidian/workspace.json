@@ -4,12 +4,11 @@
     "type": "split",
     "children": [
       {
-        "id": "9b8d811ff07f9ad5",
+        "id": "f61da32cf65873d6",
         "type": "tabs",
-        "dimension": 48.53300733496332,
         "children": [
           {
-            "id": "bd76b2136af913e3",
+            "id": "6f08bfc73310c201",
             "type": "leaf",
             "state": {
               "type": "markdown",
@@ -27,7 +26,6 @@
       {
         "id": "235b54a45ff1c8db",
         "type": "tabs",
-        "dimension": 51.46699266503667,
         "children": [
           {
             "id": "bf5e96b543a95edd",
@@ -85,7 +83,8 @@
               "title": "TestPlan_template"
             }
           }
-        ]
+        ],
+        "currentTab": 3
       }
     ],
     "direction": "vertical"
@@ -252,16 +251,21 @@
       "bases:Создать новую базу": false
     }
   },
-  "active": "bd76b2136af913e3",
+  "active": "6f5b0c054bd00046",
   "lastOpenFiles": [
-    "Таск.md",
+    "тестстс.md",
     "TestPlan_solo.md",
     "TestPlan.md",
-    "тестстс.md",
+    "reviews.md",
+    "TestPlan_solo.md~",
+    "TestPlan_solo 1.md",
     "TestPlan_template.md",
+    "reviews_2.md",
+    "diagrams/SeasonPlan.vpp.bak_002d-journal",
+    "diagrams/SeasonPlan.vpp.bak_002d",
+    "Таск.md",
     "TestPlan_team.md",
     "Diagrams_Task.md",
-    "reviews.md",
     "TestPlan_v3.md",
     "TestPlan_v3 3.md",
     "RiskList.md",
@@ -280,18 +284,12 @@
     "diagrams/helios/SeasonPlan-with-deployment.vpp",
     "diagrams/helios",
     "diagrams/VP-BRIDGE.md",
-    "diagrams/helios-deployment.xml",
-    "diagrams/tools/sedjuZZlP",
-    "diagrams/tools/sedvhquMp",
     "TestPlan_v28.md",
     "TestPlan_v2.md",
     "old/SYSTEM_REQUIREMENTS_SPECIFICATION.md",
     "TestPlan_v3 1.md",
     "TestPlan_v3 2.md",
     "TestPlan_Gap_Analysis.md",
-    "reviews_v3.md",
-    "reviews_v2.md",
-    "diagrams/README.md",
     "diagrams/previews/04-I-UC2-approval-detail.png",
     "diagrams/previews/04-I-UC2-approval-detail.svg",
     "diagrams/previews/06-I-UC5-snapshot.png",
