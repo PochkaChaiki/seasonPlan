@@ -1,7 +1,7 @@
 ---
 name: doc-writer
 description: Writes and revises project documentation within the assigned scope.
-model: openai-codex/gpt-6.1-sol
+model: openai-codex/gpt-6.2-sol
 thinking: high
 defaultContext: fresh
 inheritProjectContext: true

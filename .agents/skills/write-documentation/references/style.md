@@ -2,6 +2,8 @@
 
 Apply these rules to authored text and review findings.
 
+Before writing or reviewing any type of project documentation, authors and reviewers must read [Write clear documentation](clear-documentation.md).
+
 - Write in plain technical prose which is 80% of the way to ASD-STE100 (Simplified Techincal English, the plain English used in aircraft maintenance manuals)
 - Use plain technical prose close to ASD-STE100. Use short, direct sentences and precise terms.
 - Preserve the source document's language unless the task directs otherwise. Use Russian by default for new material in Russian documentation.
