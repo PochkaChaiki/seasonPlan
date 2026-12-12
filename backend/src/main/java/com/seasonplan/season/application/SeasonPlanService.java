@@ -279,6 +279,7 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
         return transactions.execute(id, () -> {
             SeasonPlan plan = get(id);
             var assessment = readiness.assess(id);
+            if (!assessment.criticalIncidents().isEmpty()) ServiceSupport.reject("incidents", "unresolved critical incidents block ritual readiness");
             SeasonPlanPolicy.requireReady(SeasonPlanPolicy.readinessErrors(assessment.blockers()));
             var checkedAt = clock.instant();
             plan.markRitualReady(actorId, checkedAt);

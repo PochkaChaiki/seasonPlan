@@ -10,7 +10,7 @@ public final class IncidentResponsePolicy {
     private IncidentResponsePolicy() { }
     public static boolean hasCritical(List<MagicIncident> incidents) { return incidents.stream().anyMatch(MagicIncident::critical); }
     public static void requireMutableSeason(SeasonPlanStatus status) {
-        if (!EnumSet.of(SeasonPlanStatus.RITUAL_READY, SeasonPlanStatus.ACTIVE, SeasonPlanStatus.CORRECTION, SeasonPlanStatus.EMERGENCY).contains(status))
+        if (!EnumSet.of(SeasonPlanStatus.RITUAL_READY, SeasonPlanStatus.ACTIVE).contains(status))
             reject("status", "operation is not allowed in " + status);
     }
     public static void requireOverrideReason(String reason) {

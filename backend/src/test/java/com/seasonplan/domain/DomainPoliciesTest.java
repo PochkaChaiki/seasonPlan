@@ -53,7 +53,7 @@ class DomainPoliciesTest {
     }
     @Test void ritualReadinessDependsOnDomainEvidenceNotManualFlagsAlone() {
         SeasonPlan plan = plan("north"); plan.pinExecutionRules(rules());
-        MagicTask task = task(MagicTaskStatus.COMPLETED); task.setSeasonPlanId(plan.id());
+        MagicTask task = task(MagicTaskStatus.READY); task.setSeasonPlanId(plan.id());
         var reservation = new PollenReservation(UUID.randomUUID(), plan.id(), 100); reservation.confirm(100, "ok", "guardian");
         var assignment = new FairyAssignment(UUID.randomUUID(), task.id(), "fairy", "LEAD", "WATER", AssignmentStatus.CONFIRMED, NOW);
         var attached = new java.util.ArrayList<>(List.of(assignmentFacts(assignment)));
@@ -103,7 +103,7 @@ class DomainPoliciesTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.EnumSource(value = SeasonPlanStatus.class, names = {"COMPLETED", "ARCHIVED", "CANCELLED"})
+    @org.junit.jupiter.params.provider.EnumSource(value = SeasonPlanStatus.class, names = {"COMPLETED", "ARCHIVED"})
     void terminalSeasonChecklistCannotBeChanged(SeasonPlanStatus status) {
         SeasonPlan source = plan("north");
         var terminal = SeasonPlan.rehydrate(source.id(), source.seasonType(), source.targetTerritories(), source.timeWindows(),
@@ -118,11 +118,11 @@ class DomainPoliciesTest {
     void operationSpecificEligibilityMatchesTheExistingDomainRules(SeasonPlanStatus status) {
         assertEligibility(() -> PollenConsumptionPolicy.requireConsumptionState(status), status == SeasonPlanStatus.ACTIVE);
         assertEligibility(() -> com.seasonplan.monitoring.domain.MetricReactionPolicy.requireRecordingState(status),
-                Set.of(SeasonPlanStatus.ACTIVE, SeasonPlanStatus.CORRECTION, SeasonPlanStatus.EMERGENCY).contains(status));
+                Set.of(SeasonPlanStatus.ACTIVE).contains(status));
         assertEligibility(() -> com.seasonplan.reporting.domain.ReportPolicy.requireGenerationState(status),
-                Set.of(SeasonPlanStatus.ACTIVE, SeasonPlanStatus.CORRECTION, SeasonPlanStatus.EMERGENCY, SeasonPlanStatus.COMPLETED).contains(status));
+                Set.of(SeasonPlanStatus.ACTIVE, SeasonPlanStatus.COMPLETED).contains(status));
         assertEligibility(() -> com.seasonplan.reporting.domain.ReportPolicy.requireApprovalState(status),
-                Set.of(SeasonPlanStatus.ACTIVE, SeasonPlanStatus.CORRECTION, SeasonPlanStatus.COMPLETED).contains(status));
+                Set.of(SeasonPlanStatus.ACTIVE, SeasonPlanStatus.COMPLETED).contains(status));
         assertEligibility(() -> com.seasonplan.reporting.domain.ReportPolicy.requireArchiveState(status), status == SeasonPlanStatus.COMPLETED);
         assertEligibility(() -> com.seasonplan.ritual.domain.RitualPolicy.requireStartStatus(status), status == SeasonPlanStatus.RITUAL_READY);
     }

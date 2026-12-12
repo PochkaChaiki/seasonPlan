@@ -11,15 +11,16 @@ import java.util.*;
 public class WorkTaskQueryController {
     private final WorkQueries tasks;
     private final WorkTaskQueries queries;
-    public WorkTaskQueryController(WorkQueries tasks, WorkTaskQueries queries) { this.tasks = tasks; this.queries = queries; }
+    private final PlanReadAccess access;
+    public WorkTaskQueryController(WorkQueries tasks, WorkTaskQueries queries, PlanReadAccess access) { this.tasks = tasks; this.queries = queries; this.access = access; }
     @GetMapping("/tasks/{id}")
-    public TaskFacts detail(@PathVariable UUID id) { return tasks.get(id); }
+    public TaskFacts detail(@PathVariable UUID id) { var task = tasks.get(id); access.require(task.seasonPlanId(), PlanReadPolicy.Capability.TASKS); return task; }
     @GetMapping("/season-plans/{id}/required-work")
-    public List<RequiredWorkFacts> required(@PathVariable UUID id) { return queries.requiredWork(id); }
+    public List<RequiredWorkFacts> required(@PathVariable UUID id) { access.require(id, PlanReadPolicy.Capability.TASKS); return queries.requiredWork(id); }
     @GetMapping("/season-plans/{id}/task-search")
     public List<TaskFacts> search(@PathVariable UUID id, @RequestParam(required = false) MagicTaskStatus status,
             @RequestParam(required = false) String talent, @RequestParam(required = false) String participantId,
             @RequestParam(defaultValue = "50") int limit, @RequestParam(defaultValue = "0") int offset) {
-        return queries.search(id, status, talent, participantId, limit, offset);
+        access.require(id, PlanReadPolicy.Capability.TASKS); return queries.search(id, status, talent, participantId, limit, offset);
     }
 }

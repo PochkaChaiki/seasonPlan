@@ -17,6 +17,11 @@ public final class LifecycleAccessPolicy {
     public static void requireReviewHistory(CurrentActor actor, String creatorId) {
         LifecycleAuthorizationPolicy.requireReviewHistory(actor, creatorId);
     }
+    /** Null means all plans; otherwise restrict the query to this creator. */
+    public static String planReadCreator(CurrentActor actor) {
+        requireReviewHistory(actor, actor.userId().toString());
+        return actor.roles().contains(ActorRole.CHIEF_GUARDIAN) ? null : actor.userId().toString();
+    }
     public static void requireReportOwner(ActorRole role, String actorId, String creatorId) {
         LifecycleAuthorizationPolicy.requireReportOwner(role, actorId, creatorId);
     }

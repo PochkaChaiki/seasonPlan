@@ -7,6 +7,7 @@ import com.seasonplan.work.api.AssignmentFacts;
 import com.seasonplan.work.api.TaskFacts;
 import com.seasonplan.pollen.api.ReservationFacts;
 import com.seasonplan.season.api.SeasonFacts;
+import com.seasonplan.season.api.PlanVisibility;
 import com.seasonplan.work.api.WorkPreparation;
 import com.seasonplan.pollen.api.PollenOperations;
 import com.seasonplan.season.api.SeasonPlanning;
@@ -34,17 +35,19 @@ public class LifecycleController {
     private final PollenOperations pollenService;
     private final WorkPreparation magicTaskService;
     private final CurrentActorProvider currentActorProvider;
+    private final PlanReadAccess readAccess;
 
     public LifecycleController(
             SeasonPlanning seasonPlanService,
             PollenOperations pollenService,
             WorkPreparation magicTaskService,
-            CurrentActorProvider currentActorProvider
+            CurrentActorProvider currentActorProvider, PlanReadAccess readAccess
     ) {
         this.seasonPlanService = seasonPlanService;
         this.pollenService = pollenService;
         this.magicTaskService = magicTaskService;
         this.currentActorProvider = currentActorProvider;
+        this.readAccess = readAccess;
     }
 
     @PostMapping("/season-plans")
@@ -67,7 +70,9 @@ public class LifecycleController {
 
     @GetMapping("/season-plans")
     public List<SeasonPlanResponse> listPlans() {
-        return seasonPlanService.listPlans().stream().map(this::toResponse).toList();
+        var visibility = PlanVisibility.forActor(readAccess.activeActor());
+        visibility.requireDiscovery();
+        return seasonPlanService.listPlans().stream().filter(plan -> visibility.allows(plan.createdBy(), plan.status())).map(this::toResponse).toList();
     }
 
     @PostMapping("/season-plans/{id}/submit")
@@ -102,6 +107,7 @@ public class LifecycleController {
 
     @GetMapping("/season-plans/{id}")
     public ResponseEntity<SeasonPlanResponse> getPlan(@PathVariable UUID id) {
+        readAccess.require(id, PlanReadPolicy.Capability.PLAN);
         return editSnapshot(seasonPlanService.get(id));
     }
 
@@ -129,6 +135,7 @@ public class LifecycleController {
 
     @GetMapping("/season-plans/{id}/readiness")
     public ReadinessResponse readiness(@PathVariable UUID id) {
+        readAccess.require(id, PlanReadPolicy.Capability.READINESS);
         Map<String, List<String>> errors = seasonPlanService.calculateChecklist(id);
         return toReadinessResponse(errors);
     }
@@ -186,8 +193,17 @@ public class LifecycleController {
         return toResponse(magicTaskService.createTask(id, request.toDraft(), LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.CREATE_TASK), actor.userId().toString()));
     }
 
+    @PostMapping("/season-plans/{id}/tasks/status")
+    public List<MagicTaskResponse> updateTaskStatuses(@PathVariable UUID id, @RequestBody TaskStatusGroupRequest request) {
+        CurrentActor actor = actor();
+        return magicTaskService.updateTaskStatuses(id, request.taskIds(), request.status(),
+                LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.UPDATE_TASK), actor.userId().toString())
+                .stream().map(this::toResponse).toList();
+    }
+
     @GetMapping("/season-plans/{id}/tasks")
     public List<MagicTaskResponse> listTasks(@PathVariable UUID id) {
+        readAccess.require(id, PlanReadPolicy.Capability.TASKS);
         return magicTaskService.listTasksBySeasonPlan(id).stream().map(this::toResponse).toList();
     }
 
@@ -211,6 +227,7 @@ public class LifecycleController {
 
     @GetMapping("/tasks/{id}/assignments")
     public List<FairyAssignmentResponse> listAssignments(@PathVariable UUID id) {
+        readAccess.require(magicTaskService.get(id).seasonPlanId(), PlanReadPolicy.Capability.TASKS);
         return magicTaskService.assignmentsForTask(id).stream().map(this::toResponse).toList();
     }
 

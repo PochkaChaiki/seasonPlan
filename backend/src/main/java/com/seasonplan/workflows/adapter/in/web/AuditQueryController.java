@@ -3,6 +3,7 @@ package com.seasonplan.workflows.adapter.in.web;
 import com.seasonplan.audit.api.AuditAction;
 import com.seasonplan.audit.api.AuditQueries;
 import com.seasonplan.identity.api.CurrentActorProvider;
+import com.seasonplan.identity.api.LifecycleAccessPolicy;
 import com.seasonplan.identity.api.UserReferenceQueries;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -36,16 +37,17 @@ public class AuditQueryController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
             @RequestParam(defaultValue = "50") int limit, @RequestParam(defaultValue = "0") int offset) {
-        // Vision §5.9 allows every application user read-only audit access, not inactive accounts or anonymous callers.
-        if (users.findActiveUser(actors.currentActor().userId()).isEmpty()) {
+        var actor = actors.currentActor();
+        if (users.findActiveUser(actor.userId()).isEmpty()) {
             throw new AccessDeniedException("active account is required");
         }
+        LifecycleAccessPolicy.planReadCreator(actor);
         AuditQueries.Filter filter;
         try {
             filter = new AuditQueries.Filter(seasonPlanId, objectId, actorId, action, from, to, limit, offset);
         } catch (IllegalArgumentException invalid) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid audit query filter");
         }
-        return audit.search(filter);
+        return audit.searchVisible(filter, actor);
     }
 }

@@ -463,7 +463,7 @@ class PollenJournalPersistenceTest {
                 .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
         when(policy.calculate(any(), eq(actor))).thenReturn(new Estimate(64, "approved-demand-test-v1"));
         var first = formulaService.calculate(command, actor);
-        assertThat(first.estimate().grams()).isEqualTo(64);
+        assertThat(first.estimate().grams()).isEqualByComparingTo("64");
         assertThat(receipts.find(command.operationId())).contains(first);
         assertThat(formulaService.calculate(command, actor)).isEqualTo(first);
         verify(policy, times(2)).calculate(any(), eq(actor));

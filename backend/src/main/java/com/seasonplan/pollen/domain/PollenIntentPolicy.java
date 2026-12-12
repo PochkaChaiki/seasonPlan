@@ -9,7 +9,7 @@ import java.util.Map;
 public final class PollenIntentPolicy {
     private PollenIntentPolicy() { }
     public static boolean terminal(SeasonPlanStatus status) {
-        return status == SeasonPlanStatus.COMPLETED || status == SeasonPlanStatus.ARCHIVED || status == SeasonPlanStatus.CANCELLED;
+        return status == SeasonPlanStatus.COMPLETED || status == SeasonPlanStatus.ARCHIVED;
     }
     public static void requireMutable(SeasonPlanStatus status) {
         if (terminal(status)) reject("status", "terminal season resource operations are frozen");

@@ -37,3 +37,5 @@ arch_docs/.obsidian/
 !/AGENTS.md
 !/ARCH.md
 !.agents/
+
+tools/

@@ -12,10 +12,7 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * Executable counterpart of docs/architecture/ST-00-specification-resolution.md,
- * section "SeasonPlan lifecycle transition table".
- */
+/** Lifecycle transitions required by FR-04. */
 class SeasonPlanStatusTest {
 
     private static final Map<SeasonPlanStatus, Set<SeasonPlanStatus>> ALLOWED_TARGETS = transitionTable();
@@ -29,11 +26,8 @@ class SeasonPlanStatusTest {
                 SeasonPlanStatus.APPROVED,
                 SeasonPlanStatus.RITUAL_READY,
                 SeasonPlanStatus.ACTIVE,
-                SeasonPlanStatus.CORRECTION,
-                SeasonPlanStatus.EMERGENCY,
                 SeasonPlanStatus.COMPLETED,
-                SeasonPlanStatus.ARCHIVED,
-                SeasonPlanStatus.CANCELLED
+                SeasonPlanStatus.ARCHIVED
         );
     }
 
@@ -60,15 +54,12 @@ class SeasonPlanStatusTest {
 
     private static Map<SeasonPlanStatus, Set<SeasonPlanStatus>> transitionTable() {
         Map<SeasonPlanStatus, Set<SeasonPlanStatus>> table = new EnumMap<>(SeasonPlanStatus.class);
-        table.put(SeasonPlanStatus.DRAFT, EnumSet.of(SeasonPlanStatus.SUBMITTED, SeasonPlanStatus.CANCELLED));
-        table.put(SeasonPlanStatus.SUBMITTED, EnumSet.of(SeasonPlanStatus.VERIFIED, SeasonPlanStatus.DRAFT, SeasonPlanStatus.CANCELLED));
-        table.put(SeasonPlanStatus.VERIFIED, EnumSet.of(SeasonPlanStatus.APPROVED, SeasonPlanStatus.DRAFT, SeasonPlanStatus.CANCELLED));
-        table.put(SeasonPlanStatus.APPROVED, EnumSet.of(SeasonPlanStatus.RITUAL_READY, SeasonPlanStatus.CANCELLED));
-        table.put(SeasonPlanStatus.RITUAL_READY, EnumSet.of(SeasonPlanStatus.ACTIVE, SeasonPlanStatus.EMERGENCY, SeasonPlanStatus.CANCELLED));
-        table.put(SeasonPlanStatus.ACTIVE, EnumSet.of(SeasonPlanStatus.COMPLETED, SeasonPlanStatus.EMERGENCY, SeasonPlanStatus.CANCELLED, SeasonPlanStatus.CORRECTION));
-        table.put(SeasonPlanStatus.CORRECTION, EnumSet.of(SeasonPlanStatus.COMPLETED, SeasonPlanStatus.EMERGENCY, SeasonPlanStatus.CANCELLED, SeasonPlanStatus.ACTIVE));
-        table.put(SeasonPlanStatus.EMERGENCY, EnumSet.of(SeasonPlanStatus.ACTIVE, SeasonPlanStatus.CORRECTION, SeasonPlanStatus.CANCELLED));
-        table.put(SeasonPlanStatus.CANCELLED, EnumSet.noneOf(SeasonPlanStatus.class));
+        table.put(SeasonPlanStatus.DRAFT, EnumSet.of(SeasonPlanStatus.SUBMITTED));
+        table.put(SeasonPlanStatus.SUBMITTED, EnumSet.of(SeasonPlanStatus.VERIFIED, SeasonPlanStatus.DRAFT));
+        table.put(SeasonPlanStatus.VERIFIED, EnumSet.of(SeasonPlanStatus.APPROVED, SeasonPlanStatus.DRAFT));
+        table.put(SeasonPlanStatus.APPROVED, EnumSet.of(SeasonPlanStatus.RITUAL_READY));
+        table.put(SeasonPlanStatus.RITUAL_READY, EnumSet.of(SeasonPlanStatus.ACTIVE));
+        table.put(SeasonPlanStatus.ACTIVE, EnumSet.of(SeasonPlanStatus.COMPLETED));
         table.put(SeasonPlanStatus.COMPLETED, EnumSet.of(SeasonPlanStatus.ARCHIVED));
         table.put(SeasonPlanStatus.ARCHIVED, EnumSet.noneOf(SeasonPlanStatus.class));
         return table;

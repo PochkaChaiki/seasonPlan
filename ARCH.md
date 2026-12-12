@@ -78,20 +78,20 @@ WebSocket is optional. REST polling is sufficient for the initial user interface
 
 Organize the backend **by business capability first**, with layers inside each module.
 
-| Module         | Owns                                                             | Main responsibilities                                                                                 |
-| -------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `season`       | Plans, revisions, decisions and season status                    | Parameter validation, revision history, permitted transitions, strategic parameter locking            |
-| `pollen`       | Reservation records, demand calculation and consumption receipts | Coordinate the Pollen Tree API, confirm resources, compare actual usage with the reserve              |
-| `work`         | Tasks, assignments and minimal participant records               | Required categories and roles, talent compatibility, participation confirmation, scheduling conflicts |
-| `ritual`       | Ritual sessions, participant snapshots and ritual events         | Durable execution record, launch evidence, outcomes and failure reasons                               |
-| `monitoring`   | Metric observations and calculated deviations                    | Manual entry, import, source ingestion, history and threshold evaluation                              |
-| `response`     | Incidents and corrective actions                                 | Classification, ownership, deadlines, escalation and stabilization evidence                           |
-| `reporting`    | Report versions and approval records                             | Aggregate season results, KPI, comparison, HTML/PDF export and archive access                         |
-| `reference`    | Territory references and calendar-rule snapshots                 | Obtain external rules and expose the version used for validation                                      |
-| `identity`     | Accounts, access roles and account-role links                    | Authentication and RBAC; no full fairy biography                                                      |
-| `audit`        | Append-only audit entries                                        | Record critical changes and expose authorized read-only queries                                       |
-| `notification` | Recipient notifications and delivery state                       | Approval requests, resource warnings, assignment reminders, deadlines and incident alerts             |
-| `workflows`    | Cross-module use-case coordination                               | Execute UC-1–UC-5 and automatic reactions without moving business ownership between modules           |
+| Module | Owns | Main responsibilities |
+| ------ | ---- | --------------------- |
+| `season` | Plans, revisions, decisions and season status | Parameter validation, revision history, permitted transitions, strategic parameter locking |
+| `pollen` | Reservation records, demand calculation and consumption receipts | Coordinate the Pollen Tree API, confirm resources, compare actual usage with the reserve |
+| `work` | Tasks, assignments and minimal participant records | Required categories and roles, talent compatibility, participation confirmation, scheduling conflicts |
+| `ritual` | Ritual sessions, participant snapshots and ritual events | Durable execution record, launch evidence, outcomes and failure reasons |
+| `monitoring` | Metric observations and calculated deviations | Manual entry, import, source ingestion, history and threshold evaluation |
+| `response` | Incidents and corrective actions | Classification, ownership, deadlines, escalation and stabilization evidence |
+| `reporting` | Report versions and approval records | Aggregate season results, KPI, comparison, HTML/PDF export and archive access |
+| `reference` | Territory references and calendar-rule snapshots | Obtain external rules and expose the version used for validation |
+| `identity` | Accounts, access roles and account-role links | Authentication and RBAC; no full fairy biography |
+| `audit` | Append-only audit entries | Record critical changes and expose authorized read-only queries |
+| `notification` | Recipient notifications and delivery state | Approval requests, resource warnings, assignment reminders, deadlines and incident alerts |
+| `workflows` | Cross-module use-case coordination | Execute UC-1–UC-5 and automatic reactions without moving business ownership between modules |
 
 `workflows` is a composition layer, not a generic workflow engine. For example, it checks readiness through module interfaces and then asks `season` to apply a permitted transition.
 
@@ -114,23 +114,23 @@ For this application, Spring JDBC with explicit repository adapters is a suitabl
 
 An aggregate is a consistency boundary, not a container for every object connected to a season. Store references between aggregates by identifier. Do not load all metrics, tasks and incidents to modify a `SeasonPlan`.
 
-| Entity                   | Owner        | Important data and purpose                                                                                                                                                                                                |
-| ------------------------ | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **SeasonPlan**           | `season`     | ID, season type, period, launch window, completion window, territory references, phenomenon parameters, metric targets, planner, status, business revision and concurrency version. Central business record.              |
-| **SeasonPlanRevision**   | `season`     | Plan ID, revision number, parameter snapshot, author, time and reason. Preserves the parameters used for a decision, calculation or report.                                                                               |
-| **SeasonDecision**       | `season`     | Plan revision, decision type, decision maker, time, outcome, comments and conditions. Records approval, return for changes, launch authorization and completion decisions where required.                                 |
-| **Territory**            | `reference`  | Stable ID, external calendar reference, name and time-zone reference. No geographical or physical simulation.                                                                                                             |
-| **CalendarRuleSnapshot** | `reference`  | External rule version, validity interval, fetch time, scope and rule data. Records which external rules were used; does not replace the calendar as authority.                                                            |
-| **PollenReservation**    | `pollen`     | Season ID, plan revision, calculated demand, requested and confirmed amounts, unit, business status, external reservation ID, confirming user and rejection reason. Local record of the external resource agreement.      |
-| **PollenConsumption**    | `pollen`     | Reservation ID, quantity, occurrence time, actor, external receipt and operation reference. Records consumption accepted by the Pollen Tree API.                                                                          |
-| **MagicTask**            | `work`       | Season ID, category, required talent, planned execution interval, deadline, mandatory flag, status and result. Aggregate root for task assignments.                                                                       |
-| **FairyAssignment**      | `work`       | Task ID, participant ID, task role, assigned interval, confirmation status and confirmation time. Child entity of `MagicTask`.                                                                                            |
-| **FairyParticipant**     | `work`       | ID, display name, talent references, relevant availability and optional user-account ID. Minimal operational participant, not a detailed character profile.                                                               |
+| Entity | Owner | Important data and purpose |
+| ------ | ----- | --------------------------- |
+| **SeasonPlan** | `season` | ID, season type, period, launch window, completion window, territory references, phenomenon parameters, metric targets, planner, status, business revision and concurrency version. Central business record. |
+| **SeasonPlanRevision** | `season` | Plan ID, revision number, parameter snapshot, author, time and reason. Preserves the parameters used for a decision, calculation or report. |
+| **SeasonDecision** | `season` | Plan revision, decision type, decision maker, time, outcome, comments and conditions. Records approval, return for changes, launch authorization and completion decisions where required. |
+| **Territory** | `reference` | Stable ID, external calendar reference, name and time-zone reference. No geographical or physical simulation. |
+| **CalendarRuleSnapshot** | `reference` | External rule version, validity interval, fetch time, scope and rule data. Records which external rules were used; does not replace the calendar as authority. |
+| **PollenReservation** | `pollen` | Season ID, plan revision, calculated demand, requested and confirmed amounts, unit, business status, external reservation ID, confirming user and rejection reason. Local record of the external resource agreement. |
+| **PollenConsumption** | `pollen` | Reservation ID, quantity, occurrence time, actor, external receipt and operation reference. Records consumption accepted by the Pollen Tree API. |
+| **MagicTask** | `work` | Season ID, category, required talent, planned execution interval, deadline, mandatory flag, status and result. Aggregate root for task assignments. |
+| **FairyAssignment**      | `work`       | Task ID, participant ID, task role, assigned interval, confirmation status and confirmation time. Child entity of `MagicTask`. |
+| **FairyParticipant**     | `work`       | ID, display name, talent references, relevant availability and optional user-account ID. Minimal operational participant, not a detailed character profile. |
 | **RitualSession**        | `ritual`     | Season ID, approved plan revision, planned and actual times, launch outcome, completion outcome, failure reason and readiness-check reference. Separate aggregate because a ritual can last 24–72 hours.                  |
-| **RitualParticipant**    | `ritual`     | Session ID, participant ID, role and confirmation evidence captured at launch. Historical snapshot, not a live link to a mutable assignment list.                                                                         |
-| **RitualEvent**          | `ritual`     | Session ID, time, event type, actor/source and event details. Append-only ritual protocol.                                                                                                                                |
-| **ClimateMetric**        | `monitoring` | Season and territory IDs, observation and receipt times, temperature, humidity, migration index, source and source record ID. May carry a persisted deviation assessment and its policy/target versions.                  |
-| **MagicIncident**        | `response`   | Season ID, type, severity, status, detection time, cause, consequences, responsible user and resolution evidence. Separate aggregate.                                                                                     |
+| **RitualParticipant**    | `ritual`     | Session ID, participant ID, role and confirmation evidence captured at launch. Historical snapshot, not a live link to a mutable assignment list. |
+| **RitualEvent**          | `ritual`     | Session ID, time, event type, actor/source and event details. Append-only ritual protocol. |
+| **ClimateMetric**        | `monitoring` | Season and territory IDs, observation and receipt times, temperature, humidity, migration index, source and source record ID. May carry a persisted deviation assessment and its policy/target versions. |
+| **MagicIncident**        | `response`   | Season ID, type, severity, status, detection time, cause, consequences, responsible user and resolution evidence. Separate aggregate. |
 | **CorrectionAction**     | `response`   | Season ID, optional incident reference, originating metric/trigger reference, responsible person, deadline, status, result and escalation history. Can exist without an incident when a deviation requires correction.    |
 | **SeasonReport**         | `reporting`  | Season ID, report version, source-data revision or cutoff, presentation parameters, KPI, resource totals, ritual results, deviations, incidents, approval state and approval details. Each approved version is immutable. |
 
@@ -445,21 +445,21 @@ Start with vertical scaling. If measurement requires multiple application instan
 
 Use specific SRS functional rules as the design baseline where broader descriptions differ. This is a proposal, not an established document-precedence rule. Keep the following issues visible:
 
-| Issue                          | Document difference or gap                                                                                                                   | Proposed treatment                                                                                                                             |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Emergency severity             | SRS FR-65 requires notification for `HIGH`/`CRITICAL`; FR-66 requires emergency for critical incidents. Vision §5.6 says emergency for both. | Notify for both; guarantee automatic emergency for `CRITICAL`. Agree the `HIGH` policy before implementation.                                  |
-| Ritual success                 | UC-4 and Vision discuss successful start; SRS FR-11/45 require a successful ritual. Vision says the ritual may last 24–72 hours.             | Record launch and full-session outcomes separately. HTTP acceptance is never success evidence. Agree which confirmed outcome permits `ACTIVE`. |
-| Verification                   | The state exists, but UC-2 begins approval from `SUBMITTED`.                                                                                 | Do not invent an extra human approver. Decide whether verification is automatic, an explicit step, or optional.                                |
-| Launch authority               | UC-4 makes the coordinator the launch actor; Vision assigns final launch sanction to the Chief Keeper.                                       | Separate Chief Keeper authorization from coordinator execution; agree how authorization is recorded and invalidated.                           |
-| Report approval order          | Completion and report approval overlap in UC-5 and SRS FR-71–FR-77.                                                                          | Preserve result confirmation and report approval separately; agree whether one user action performs both.                                      |
-| Capacity                       | SRS requires at least 50 active users and 100 events/minute. Vision also specifies 100 active users and 500 metrics/minute.                  | Size and test the monolith against the higher stated user and metric loads until clarified. Define sustained duration and retention.           |
-| Response times                 | Vision §7 permits slower operations than the SRS and Vision §9.3.                                                                            | Use the stricter three-second screen and five-second standard-operation/save targets.                                                          |
-| Framework naming               | Vision §4.5 says “Spring Framework 3.2”; §6 says Spring Boot 3.2.                                                                            | Use Spring Boot 3.2 with its compatible Spring Framework 6 generation on Java 17.                                                              |
-| External authority             | Vision requires every pollen operation to use the Tree API; the SRS also requires local records and manual user actions.                     | User actions create API commands; local records reflect results. Manual UI entry does not bypass the API.                                      |
-| Missing business rules         | Demand/score/KPI formulas, thresholds, conflict scope and complete transitions are absent.                                                   | Use explicit policies; agree rules or document deterministic educational substitutes.                                                          |
-| Immutable audit and zero loss  | Absolute administrator immutability and zero loss exceed what one ordinary database plus four-hour backups can guarantee.                    | Agree the threat/failure model and provide the required independent protection and durability.                                                 |
-| Terminal data and late metrics | Late observations, post-completion corrections and report-source amendments are not specified.                                               | Freeze accepted operational results by default; agree a controlled amendment policy instead of silently rewriting history.                     |
-| Calendar outage                | Rules must be current, but maximum snapshot age is unspecified.                                                                              | Agree freshness limits; block calendar-dependent acceptance when no valid rule version is available.                                           |
+| Issue | Document difference or gap | Proposed treatment |
+| ----- | -------------------------- | ------------------ |
+| Emergency severity | SRS FR-65 requires notification for `HIGH`/`CRITICAL`; FR-66 requires emergency for critical incidents. Vision §5.6 says emergency for both. | Notify for both; guarantee automatic emergency for `CRITICAL`. Agree the `HIGH` policy before implementation. |
+| Ritual success | UC-4 and Vision discuss successful start; SRS FR-11/45 require a successful ritual. Vision says the ritual may last 24–72 hours. | Record launch and full-session outcomes separately. HTTP acceptance is never success evidence. Agree which confirmed outcome permits `ACTIVE`. |
+| Verification | The state exists, but UC-2 begins approval from `SUBMITTED`. | Do not invent an extra human approver. Decide whether verification is automatic, an explicit step, or optional. |
+| Launch authority | UC-4 makes the coordinator the launch actor; Vision assigns final launch sanction to the Chief Keeper. | Separate Chief Keeper authorization from coordinator execution; agree how authorization is recorded and invalidated. |
+| Report approval order | Completion and report approval overlap in UC-5 and SRS FR-71–FR-77. | Preserve result confirmation and report approval separately; agree whether one user action performs both. |
+| Capacity | SRS requires at least 50 active users and 100 events/minute. Vision also specifies 100 active users and 500 metrics/minute. | Size and test the monolith against the higher stated user and metric loads until clarified. Define sustained duration and retention. |
+| Response times | Vision §7 permits slower operations than the SRS and Vision §9.3.| Use the stricter three-second screen and five-second standard-operation/save targets. |
+| Framework naming | Vision §4.5 says “Spring Framework 3.2”; §6 says Spring Boot 3.2. | Use Spring Boot 3.2 with its compatible Spring Framework 6 generation on Java 17. |
+| External authority | Vision requires every pollen operation to use the Tree API; the SRS also requires local records and manual user actions. | User actions create API commands; local records reflect results. Manual UI entry does not bypass the API. |
+| Missing business rules | Demand/score/KPI formulas, thresholds, conflict scope and complete transitions are absent. | Use explicit policies; agree rules or document deterministic educational substitutes. |
+| Immutable audit and zero loss | Absolute administrator immutability and zero loss exceed what one ordinary database plus four-hour backups can guarantee. | Agree the threat/failure model and provide the required independent protection and durability. |
+| Terminal data and late metrics | Late observations, post-completion corrections and report-source amendments are not specified. | Freeze accepted operational results by default; agree a controlled amendment policy instead of silently rewriting history. |
+| Calendar outage | Rules must be current, but maximum snapshot age is unspecified. | Agree freshness limits; block calendar-dependent acceptance when no valid rule version is available. |
 
 ## 13. Implementation approach and verification
 

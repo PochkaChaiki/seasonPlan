@@ -59,13 +59,6 @@ public final class SeasonLifecycleService implements SeasonLifecycle {
         });
     }
     @Override public void enterEmergency(UUID planId, String actorId) {
-        transactions.execute(planId, () -> {
-            var plan = ServiceSupport.copy(ServiceSupport.plan(plans, planId));
-            if (plan.enterEmergency(actorId, clock.instant())) {
-                plans.save(plan);
-                audit.append(planId, AuditAction.SEASON_EMERGENCY_ENTERED, actorId, "CRITICAL incident");
-            }
-            return null;
-        });
+        throw new com.seasonplan.shared.domain.DomainValidationException(java.util.Map.of("status", java.util.List.of("legacy emergency transition is unavailable; handle incidents directly")));
     }
 }

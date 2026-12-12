@@ -46,15 +46,6 @@ public final class OperationalSeasonControlService implements OperationalSeasonC
             if (!decision.allowed()) throw new AccessDeniedForRoleException("Operational decision not permitted");
             OperationalSeasonRules.requireEvidence(command, before, evidence, stabilization.orElse(null));
             var actorId = actor.userId().toString();
-            switch (command.kind()) {
-                case ENTER_CORRECTION -> plan.enterCorrection(actorId, now);
-                case RESUME -> plan.resumeAfterCorrection(actorId, now);
-                case RECOVER_TO_ACTIVE -> plan.recoverActive(actorId, now);
-                case RECOVER_TO_CORRECTION -> plan.recoverCorrection(actorId, now);
-                case CANCEL -> plan.cancel(actorId, now);
-                case STABILIZE -> { /* Evidence only; no state or edit-token change. */ }
-            }
-            if (command.kind() != Kind.STABILIZE) plan = plans.save(plan);
             var accepted = new Receipt(command, actor.userId(), now, plan.materialRevision(), before, plan.status(), plan.editVersion(), evidence, decision);
             receipts.insert(accepted);
             audit.append(plan.id(), AuditAction.SEASON_OPERATIONAL_DECISION, actorId,

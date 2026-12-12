@@ -43,6 +43,22 @@ class SeasonPlanServiceTest {
     }
 
     @Test
+    void markRitualReadyRejectsCriticalIncidentEvenWhenBlockersAreEmpty() {
+        var approved = approvedPlan();
+        var readiness = new com.seasonplan.season.api.SeasonReadiness() {
+            public List<String> blockers(java.util.UUID id) { return List.of(); }
+            public Assessment assess(java.util.UUID id) {
+                return new Assessment(List.of(), null, null, null, null, null, List.of(), List.of(java.util.UUID.randomUUID()), java.util.Set.of());
+            }
+        };
+        var service = new SeasonPlanService(fixture.seasonRepository(), null, fixture.auditLogService(), new DirectTestTransaction(), null,
+                null, java.time.Clock.systemUTC(), () -> TestExecutionRules.snapshot(), readiness, null, null, null, true, false);
+        assertThatThrownBy(() -> service.markRitualReady(approved.id(), ActorRole.TALENT_COORDINATOR, "coordinator"))
+                .isInstanceOf(DomainValidationException.class);
+        assertThat(service.get(approved.id()).status()).isEqualTo(SeasonPlanStatus.APPROVED);
+    }
+
+    @Test
     void missingDeploymentRulesBlockCreationBeforePersistenceWithFieldError() {
         var plans = org.mockito.Mockito.mock(com.seasonplan.season.application.port.SeasonPlanRepository.class);
         var service = new SeasonPlanService(plans, null, null, new DirectTestTransaction(), null,
@@ -307,34 +323,36 @@ class SeasonPlanServiceTest {
     }
 
     @Test
-    void draftReplacementDoesNotSupersedeConfirmedAuthorityForApproval() {
+    void pendingReplacementBlocksApproval() {
         SeasonPlan plan = submittedPlan();
         confirmPollen(plan);
         pollenReservations.requestReservation(plan.id(), 120, ActorRole.POLLEN_GUARDIAN, "pollen-1");
         seasonPlans.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "guardian-1");
-        assertThat(seasonPlans.approve(plan.id(), "approved", ActorRole.CHIEF_GUARDIAN, "guardian-1").status())
-                .isEqualTo(SeasonPlanStatus.APPROVED);
+        assertThatThrownBy(() -> seasonPlans.approve(plan.id(), "approved", ActorRole.CHIEF_GUARDIAN, "guardian-1"))
+                .isInstanceOf(DomainValidationException.class);
+        assertThat(seasonPlans.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.VERIFIED);
     }
 
     @Test
-    void rejectedReplacementRetainsAuthorityForReadinessButPendingReplacementBlocks() {
+    void rejectedAndPendingReplacementBlockReadiness() {
         SeasonPlan plan = submittedPlan();
         confirmPollen(plan);
         PollenReservation replacement = pollenReservations.requestReservation(plan.id(), 120, ActorRole.POLLEN_GUARDIAN, "pollen-1");
         assertThat(seasonPlans.calculateChecklist(plan.id())).containsKey("pollen-confirmed");
         pollenReservations.rejectReservation(replacement.id(), "capacity", ActorRole.POLLEN_GUARDIAN, "pollen-1");
-        assertThat(seasonPlans.calculateChecklist(plan.id())).doesNotContainKey("pollen-confirmed");
+        assertThat(seasonPlans.calculateChecklist(plan.id())).containsKey("pollen-confirmed");
     }
 
     @Test
-    void rejectedReplacementRetainsPriorConfirmedAuthorityForApproval() {
+    void rejectedReplacementBlocksApprovalDespitePriorConfirmation() {
         SeasonPlan plan = submittedPlan();
         confirmPollen(plan);
         PollenReservation replacement = pollenReservations.requestReservation(plan.id(), 120, ActorRole.POLLEN_GUARDIAN, "pollen-1");
         pollenReservations.rejectReservation(replacement.id(), "capacity", ActorRole.POLLEN_GUARDIAN, "pollen-1");
         seasonPlans.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "guardian-1");
-        assertThat(seasonPlans.approve(plan.id(), "approved", ActorRole.CHIEF_GUARDIAN, "guardian-1").status())
-                .isEqualTo(SeasonPlanStatus.APPROVED);
+        assertThatThrownBy(() -> seasonPlans.approve(plan.id(), "approved", ActorRole.CHIEF_GUARDIAN, "guardian-1"))
+                .isInstanceOf(DomainValidationException.class);
+        assertThat(seasonPlans.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.VERIFIED);
     }
 
     @Test
@@ -409,7 +427,6 @@ class SeasonPlanServiceTest {
             MagicTask draft = new MagicTask(base.title(), base.description(), base.requiredTalent(), base.timeWindow(), com.seasonplan.work.domain.MagicTaskStatus.READY, categories[i]);
             MagicTask task = magicTasks.createTask(plan.id(), draft, ActorRole.TALENT_COORDINATOR, "coordinator-1");
             magicTasks.assignFairy(task.id(), "fairy-" + i, roles[i], "SPRING_WEATHER", AssignmentStatus.CONFIRMED, ActorRole.TALENT_COORDINATOR, "coordinator-1");
-            magicTasks.updateTask(task.id(), new MagicTask(task.title(), task.description(), task.requiredTalent(), task.timeWindow(), com.seasonplan.work.domain.MagicTaskStatus.COMPLETED, categories[i]), ActorRole.TALENT_COORDINATOR, "coordinator-1");
         }
     }
 

@@ -6,6 +6,7 @@ import com.seasonplan.pollen.domain.PollenUsage;
 import com.seasonplan.season.api.SeasonFacts;
 import com.seasonplan.shared.domain.DomainValidationException;
 import java.time.Instant;
+import java.math.BigDecimal;
 import java.util.*;
 
 /** Resource snapshots and explicitly versioned decisions; stock and usage remain provider-owned. */
@@ -30,8 +31,9 @@ public interface PollenResources {
             history = history.stream().sorted(Comparator.comparing(HistoricalUsage::reportId)).toList();
         }
     }
-    record Estimate(int grams, String policyVersion) {
-        public Estimate { if (grams <= 0) reject("demandGrams"); text(policyVersion, "policyVersion"); }
+    record Estimate(BigDecimal grams, String policyVersion) {
+        public Estimate { if (grams == null || grams.signum() <= 0) reject("demandGrams"); text(policyVersion, "policyVersion"); }
+        public Estimate(int grams, String policyVersion) { this(BigDecimal.valueOf(grams), policyVersion); }
     }
     record Calculation(Calculate command, DemandInput input, Estimate estimate, UUID actorId, Instant calculatedAt) { }
     record Amend(UUID operationId, UUID planId, UUID reservationId, int requestedAmount, String reason) {

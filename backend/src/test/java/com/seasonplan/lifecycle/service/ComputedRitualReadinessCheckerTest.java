@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ComputedRitualReadinessCheckerTest {
-    @Test void requiresCompletedCategoriesCompatibleConfirmedRolesPollenAndNoCriticalIncident() {
+    @Test void requiresReadyTasksCompatibleConfirmedRolesPollenAndNoCriticalIncident() {
         var plans = new InMemorySeasonPlanRepository(); var tasks = new InMemoryMagicTaskRepository();
         var assignments = new InMemoryFairyAssignmentRepository(); var pollen = mock(com.seasonplan.pollen.api.PollenOperations.class); var incidents = mock(MagicIncidentRepository.class);
         UUID id = UUID.randomUUID(); Instant now = Instant.parse("2026-01-01T00:00:00Z");
@@ -43,9 +43,8 @@ class ComputedRitualReadinessCheckerTest {
         var checker = new ComputedRitualReadinessChecker(seasons, new com.seasonplan.work.application.WorkQueryService(tasks, assignments), pollen,
                 response, new com.seasonplan.ritual.domain.RitualReadinessPolicy(),
                 ignored -> new com.seasonplan.season.api.SeasonCalendarStatus.Assessment(calendarReceipt, calendarBlockers.get()));
-        assertThat(checker.inspect(id).blockers()).contains("category:POLLEN", "task:" + weather.id(), "role:RITUAL_LEAD", "role:WEATHER_WEAVER");
-        weather.updateFrom(new MagicTask("weather", "", "talent", null, MagicTaskStatus.COMPLETED, "WEATHER"));
-        MagicTask pollenTask = new MagicTask("pollen", "", "talent", null, MagicTaskStatus.COMPLETED, "POLLEN"); pollenTask.setId(UUID.randomUUID()); pollenTask.setSeasonPlanId(id); tasks.save(pollenTask, "a");
+        assertThat(checker.inspect(id).blockers()).contains("category:POLLEN", "role:RITUAL_LEAD", "role:WEATHER_WEAVER");
+        MagicTask pollenTask = new MagicTask("pollen", "", "talent", null, MagicTaskStatus.READY, "POLLEN"); pollenTask.setId(UUID.randomUUID()); pollenTask.setSeasonPlanId(id); tasks.save(pollenTask, "a");
         assignments.save(new FairyAssignment(UUID.randomUUID(), pollenTask.id(), "lead", "RITUAL_LEAD", "talent", AssignmentStatus.CONFIRMED, now), "a");
         assignments.save(new FairyAssignment(UUID.randomUUID(), pollenTask.id(), "weaver", "WEATHER_WEAVER", "talent", AssignmentStatus.CONFIRMED, now), "a");
         assertThat(checker.inspect(id).blockers()).contains("assignment:" + weather.id());
@@ -54,8 +53,15 @@ class ComputedRitualReadinessCheckerTest {
         assertThat(checker.inspect(id).blockers()).contains("assignment:" + weather.id());
         assignments.save(new FairyAssignment(UUID.randomUUID(), weather.id(), "worker", "OTHER", "talent", AssignmentStatus.CONFIRMED, now), "a");
         MagicTask optional = new MagicTask("optional", "", "talent", null, MagicTaskStatus.TODO, "WATER"); optional.setId(UUID.randomUUID()); optional.setSeasonPlanId(id); tasks.save(optional, "a");
+        assertThat(checker.inspect(id).blockers()).contains("task:" + optional.id(), "assignment:" + optional.id());
+        optional.updateFrom(new MagicTask("optional", "", "talent", null, MagicTaskStatus.READY, "WATER"));
+        assignments.save(new FairyAssignment(UUID.randomUUID(), optional.id(), "water", "OTHER", "talent", AssignmentStatus.CONFIRMED, now), "a");
         assertThat(checker.inspect(id).blockers()).isEmpty();
-        assertThat(checker.inspect(id).participants()).hasSize(3);
+        assertThat(checker.inspect(id).participants()).hasSize(4);
+        var rejected = new PollenReservation(UUID.randomUUID(), id, 10); rejected.reject("denied", "guardian");
+        when(pollen.findLatestBySeasonPlanId(id)).thenReturn(Optional.of(reservationFacts(rejected, plan.materialRevision())));
+        assertThat(checker.inspect(id).blockers()).contains("pollen-confirmed");
+        when(pollen.findLatestBySeasonPlanId(id)).thenReturn(Optional.of(reservationFacts(reservation, plan.materialRevision())));
         assertThat(checker.assess(id).calendarReceiptId()).isEqualTo(calendarReceipt);
         plan.markRitualReady("coordinator", now); plans.save(plan);
         calendarBlockers.set(List.of("calendar-evidence"));
@@ -72,6 +78,8 @@ class ComputedRitualReadinessCheckerTest {
         assertThat(checker.inspect(id).blockers()).contains("task-category:" + unknown.id());
         when(incidents.forPlan(id)).thenReturn(List.of(new MagicIncident(UUID.randomUUID(), id, MagicIncident.Type.CLIMATE, MagicIncident.Severity.CRITICAL, MagicIncident.Status.OPEN, "cause", "impact", "actor", now)));
         assertThat(checker.inspect(id).blockers()).contains("critical-incident");
+        optional.updateFrom(new MagicTask("optional", "", "talent", null, MagicTaskStatus.COMPLETED, "WATER"));
+        assertThat(checker.inspect(id).blockers()).contains("task:" + optional.id());
         when(incidents.forPlan(id)).thenThrow(new LegacyExecutionMetadataException("magic_incidents"));
         assertThatThrownBy(() -> checker.inspect(id)).isInstanceOfSatisfying(DomainValidationException.class,
                 ex -> assertThat(ex.fieldErrors()).containsKey("executionRules"));

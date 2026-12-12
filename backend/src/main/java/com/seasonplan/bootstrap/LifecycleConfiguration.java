@@ -101,8 +101,7 @@ public class LifecycleConfiguration {
     }
 
     private static boolean educationalProfile(org.springframework.core.env.Environment environment) {
-        return !environment.acceptsProfiles(org.springframework.core.env.Profiles.of("prod"))
-                && environment.acceptsProfiles(org.springframework.core.env.Profiles.of("dev", "test"));
+        return environment.acceptsProfiles(org.springframework.core.env.Profiles.of("(dev | test) & !prod & !production"));
     }
 
     private static boolean requiresCalendarReceipt(org.springframework.core.env.Environment env) {
@@ -195,8 +194,10 @@ public class LifecycleConfiguration {
 
     @Bean
     @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
-    com.seasonplan.ritual.application.port.RitualAuthority ritualAuthority() {
-        return new com.seasonplan.ritual.application.UnavailableRitualAuthority();
+    com.seasonplan.ritual.application.port.RitualAuthority ritualAuthority(org.springframework.core.env.Environment environment) {
+        return educationalProfile(environment)
+                ? new com.seasonplan.ritual.adapter.out.fake.EducationalRitualAuthority()
+                : new com.seasonplan.ritual.application.UnavailableRitualAuthority();
     }
     @Bean
     com.seasonplan.ritual.api.RitualCommands ritualCommands(RitualService engine,
@@ -221,8 +222,10 @@ public class LifecycleConfiguration {
 
     @Bean
     @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
-    com.seasonplan.monitoring.application.port.MetricAssessmentPolicy metricAssessmentPolicy() {
-        return new com.seasonplan.monitoring.application.UnavailableMetricAssessmentPolicy();
+    com.seasonplan.monitoring.application.port.MetricAssessmentPolicy metricAssessmentPolicy(org.springframework.core.env.Environment environment) {
+        return environment.acceptsProfiles(org.springframework.core.env.Profiles.of("(dev | test) & !prod & !production"))
+                ? new com.seasonplan.monitoring.application.EducationalMetricAssessmentPolicy()
+                : new com.seasonplan.monitoring.application.UnavailableMetricAssessmentPolicy();
     }
     @Bean
     com.seasonplan.monitoring.api.MetricIngestion metricIngestion(SeasonQueries seasons, ClimateMetricRepository metrics,
@@ -241,8 +244,12 @@ public class LifecycleConfiguration {
 
     @Bean
     @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
-    com.seasonplan.response.application.port.ResponseOperationPolicy responseOperationPolicy() {
-        return new com.seasonplan.response.application.UnavailableResponsePolicy();
+    com.seasonplan.response.application.port.ResponseOperationPolicy responseOperationPolicy(org.springframework.core.env.Environment environment, ConfiguredIncidentRuleProvider rules) {
+        if (!environment.acceptsProfiles(org.springframework.core.env.Profiles.of("(dev | test) & !prod & !production")))
+            return new com.seasonplan.response.application.UnavailableResponsePolicy();
+        com.seasonplan.response.application.port.IncidentRuleProvider classification = environment.getProperty("seasonplan.incident-rules.version") == null
+                ? type -> com.seasonplan.response.domain.MagicIncident.Severity.MEDIUM : rules;
+        return new com.seasonplan.response.application.EducationalResponsePolicy(classification);
     }
     @Bean
     com.seasonplan.response.api.ResponseCommands responseCommands(IncidentResponseService owner, SeasonQueries seasons,
@@ -348,7 +355,11 @@ public class LifecycleConfiguration {
     }
     @Bean
     @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
-    com.seasonplan.work.application.port.WorkExecutionPolicy workExecutionPolicy() {
+    com.seasonplan.work.application.port.WorkExecutionPolicy workExecutionPolicy(
+            org.springframework.core.env.Environment environment,
+            com.seasonplan.work.application.port.ParticipantAccountLink accounts, FairyAssignmentRepository assignments) {
+        if (environment.acceptsProfiles(org.springframework.core.env.Profiles.of("(dev | test) & !prod & !production")))
+            return new com.seasonplan.work.application.EducationalWorkExecutionPolicy(accounts, assignments);
         return new com.seasonplan.work.application.UnavailableWorkExecutionPolicy();
     }
     @Bean

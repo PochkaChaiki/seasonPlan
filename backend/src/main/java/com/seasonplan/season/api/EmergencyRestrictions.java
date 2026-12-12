@@ -10,10 +10,7 @@ public interface EmergencyRestrictions {
     enum Operation { RITUAL_PROTOCOL_EVENT, POLLEN_REQUEST, POLLEN_CONFIRM, POLLEN_REJECT, POLLEN_AMEND, TASK_START, TASK_COMPLETE }
     record Attempt(Operation operation, UUID subjectId, String detail) { }
     static EmergencyRestrictions unconfigured() {
-        return (season, attempt, roles, actor) -> {
-            if (season.status() == SeasonPlanStatus.EMERGENCY)
-                throw new OperationalPolicyUnavailableException("season-emergency-restrictions-v1");
-        };
+        return (season, attempt, roles, actor) -> { };
     }
     void requireAllowed(SeasonFacts season, Attempt attempt, java.util.Set<ActorRole> roles, String actorId);
 }

@@ -1,6 +1,9 @@
 package com.seasonplan.pollen.adapter.out.fake;
 
 import com.seasonplan.pollen.application.port.PollenTreeClient;
+import com.seasonplan.pollen.application.port.PollenAmendmentClient;
+import com.seasonplan.pollen.api.PollenResources.AmendmentMode;
+import com.seasonplan.pollen.domain.ReservationReceipt;
 import com.seasonplan.pollen.domain.PollenCapacity;
 import com.seasonplan.shared.application.NotFoundException;
 import com.seasonplan.shared.domain.DomainValidationException;
@@ -26,6 +29,10 @@ public class FakePollenTreeClient implements PollenTreeClient {
     private final Map<UUID, PollenReservation> reservations = new LinkedHashMap<>();
     private final Map<UUID, UUID> latestByPlan = new HashMap<>();
     private final Map<UUID, Requested> requests = new HashMap<>();
+    private record Amended(PollenAmendmentClient.Request request, PollenAmendmentClient.Receipt receipt) {}
+    private final Map<UUID, Amended> amendments = new HashMap<>();
+    private final Set<UUID> retiredPending = new HashSet<>();
+    private static final String AMENDMENT_VERSION = com.seasonplan.pollen.application.EducationalPollenAmendmentPolicy.CAPABILITY_VERSION;
     private final Map<ConsumptionKey, Consumed> consumption = new HashMap<>();
     private final Map<UUID, BigDecimal> actualByReservation = new HashMap<>();
     private long capacityVersion;
@@ -37,9 +44,47 @@ public class FakePollenTreeClient implements PollenTreeClient {
         this.capacityGrams = capacityGrams;
     }
 
+    @Override public Optional<PollenAmendmentClient> amendmentClient() {
+        return Optional.of(new PollenAmendmentClient() {
+            @Override public Capabilities capabilities() { return new Capabilities(AMENDMENT_VERSION, Set.of(AmendmentMode.ATOMIC_PENDING_REPLACEMENT)); }
+            @Override public Receipt amend(PollenAmendmentClient.Request request) { return amendConfirmed(request); }
+            @Override public Optional<Receipt> lookup(UUID id) { synchronized (FakePollenTreeClient.this) {
+                return Optional.ofNullable(amendments.get(id)).map(Amended::receipt);
+            } }
+        });
+    }
+
+    private synchronized PollenAmendmentClient.Receipt amendConfirmed(PollenAmendmentClient.Request request) {
+        var prior = amendments.get(request.providerOperationId());
+        if (prior != null) {
+            if (!prior.request().equals(request)) throw invalid("operationId", "retry payload must not change");
+            return prior.receipt();
+        }
+        var original = requiredReservation(request.originalReservationId());
+        if (request.mode() != AmendmentMode.ATOMIC_PENDING_REPLACEMENT || !AMENDMENT_VERSION.equals(request.capabilitiesVersion())
+                || !original.seasonPlanId().equals(request.planId()) || original.status() != PollenReservationStatus.CONFIRMED
+                || original.requestedAmount() != request.previousGrams() || original.requestedAmount() == request.requestedGrams()
+                || !Objects.equals(latestByPlan.get(request.planId()), original.id())
+                || findAuthoritativeConfirmedBySeasonPlanId(request.planId()).map(r -> !r.id().equals(original.id())).orElse(true))
+            throw invalid("reservation", "current confirmed reservation required");
+        requireCapacity(request.planId(), request.requestedGrams(), "requestedAmount");
+        UUID id = UUID.nameUUIDFromBytes(("pollen-amendment:" + request.providerOperationId()).getBytes(StandardCharsets.UTF_8));
+        var replacement = new PollenReservation(id, request.planId(), request.requestedGrams());
+        reservations.values().stream().filter(r -> r.seasonPlanId().equals(request.planId()) && r.status() == PollenReservationStatus.PENDING)
+                .map(PollenReservation::id).forEach(retiredPending::add);
+        reservations.put(id, replacement);
+        latestByPlan.put(request.planId(), id);
+        var receipt = new PollenAmendmentClient.Receipt(request.providerOperationId(), original.id(), request.mode(), AMENDMENT_VERSION, ReservationReceipt.copyOf(replacement));
+        amendments.put(request.providerOperationId(), new Amended(request, receipt));
+        return receipt;
+    }
+
     @Override
     public synchronized PollenCapacity capacity() {
-        return new PollenCapacity(com.seasonplan.pollen.domain.PollenCapacityPolicy.available(capacityGrams, reservations.values()), "capacity-" + capacityVersion);
+        Map<UUID, PollenReservation> confirmedByPlan = new HashMap<>();
+        reservations.values().stream().filter(r -> r.status() == PollenReservationStatus.CONFIRMED)
+                .forEach(r -> confirmedByPlan.put(r.seasonPlanId(), r));
+        return new PollenCapacity(com.seasonplan.pollen.domain.PollenCapacityPolicy.available(capacityGrams, confirmedByPlan.values()), "capacity-" + capacityVersion);
     }
 
     @Override
@@ -76,7 +121,7 @@ public class FakePollenTreeClient implements PollenTreeClient {
             if (!existing.payload().equals(payload)) throw invalid("requestId", "retry payload must not change");
             return snapshot(reservations.get(existing.reservationId()));
         }
-        requireCapacity(requestedAmount, "requestedAmount");
+        requireCapacity(seasonPlanId, requestedAmount, "requestedAmount");
         UUID id = UUID.nameUUIDFromBytes(("pollen-reservation:" + seasonPlanId + ":" + requestId).getBytes(StandardCharsets.UTF_8));
         PollenReservation reservation = new PollenReservation(id, seasonPlanId, requestedAmount);
         reservations.put(id, reservation);
@@ -88,8 +133,9 @@ public class FakePollenTreeClient implements PollenTreeClient {
     @Override
     public synchronized PollenReservation confirmReservation(UUID reservationId, int confirmedAmount, String comment, String actorId) {
         PollenReservation reservation = requiredReservation(reservationId);
+        if (retiredPending.contains(reservationId)) throw invalid("reservation", "pending reservation was superseded");
         boolean pending = decisionAllowed(reservation, PollenReservationStatus.CONFIRMED, confirmedAmount, comment, actorId);
-        if (pending) requireCapacity(confirmedAmount, "confirmedAmount");
+        if (pending) requireCapacity(reservation.seasonPlanId(), confirmedAmount, "confirmedAmount");
         reservation.confirm(confirmedAmount, comment, actorId);
         if (pending) capacityVersion++;
         return snapshot(reservation);
@@ -140,9 +186,11 @@ public class FakePollenTreeClient implements PollenTreeClient {
         return result;
     }
 
-    private void requireCapacity(int amount, String field) {
+    private void requireCapacity(UUID planId, int amount, String field) {
         com.seasonplan.pollen.domain.PollenConsumptionPolicy.requirePositive(amount, field);
-        try { com.seasonplan.pollen.domain.PollenCapacityPolicy.requireAvailable(amount, field, capacity().availableGrams()); }
+        BigDecimal existing = findAuthoritativeConfirmedBySeasonPlanId(planId)
+                .map(r -> BigDecimal.valueOf(r.confirmedAmount())).orElse(BigDecimal.ZERO);
+        try { com.seasonplan.pollen.domain.PollenCapacityPolicy.requireAvailable(amount, field, capacity().availableGrams().add(existing)); }
         catch (DomainValidationException denial) { throw com.seasonplan.pollen.application.port.PollenProviderRejectedException.insufficientCapacity(field); }
     }
 

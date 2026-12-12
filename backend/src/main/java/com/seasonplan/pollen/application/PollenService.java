@@ -130,12 +130,22 @@ public class PollenService {
             if (capabilities == null || capabilities.modes().isEmpty()) throw new PollenPolicyUnavailableException("pollen-amendment-capability-v1");
             var agreement = get(command.reservationId());
             if (!plan.id().equals(agreement.seasonPlanId()) || !command.reservationId().equals(agreement.id())
-                    || agreement.status() != PollenReservationStatus.PENDING || agreement.requestedAmount() == command.requestedAmount())
-                invalidAmendment("only a changed volume for a current pending agreement can be amended");
+                    || agreement.status() != PollenReservationStatus.PENDING && agreement.status() != PollenReservationStatus.CONFIRMED
+                    || agreement.requestedAmount() == command.requestedAmount())
+                invalidAmendment("only a changed volume for a pending or confirmed agreement can be amended");
+            if (agreement.status() == PollenReservationStatus.CONFIRMED
+                    && (client.findLatestBySeasonPlanId(plan.id()).map(r -> !r.id().equals(agreement.id())).orElse(true)
+                    || client.findAuthoritativeConfirmedBySeasonPlanId(plan.id()).map(r -> !r.id().equals(agreement.id())).orElse(true)))
+                invalidAmendment("only the current confirmed agreement can be amended");
             var decision = policy.decide(command, plan, facts(agreement), capabilities.modes(), actor);
             if (decision == null) throw new PollenPolicyUnavailableException("pollen-amendment-policy-v1");
             if (!decision.allowed()) throw new AccessDeniedForRoleException("Pollen amendment not permitted");
             if (!capabilities.modes().contains(decision.mode())) throw new PollenPolicyUnavailableException("pollen-amendment-capability-v1");
+            if (agreement.status() == PollenReservationStatus.CONFIRMED
+                    && (decision.mode() != AmendmentMode.ATOMIC_PENDING_REPLACEMENT
+                    || !EducationalPollenAmendmentPolicy.POLICY_VERSION.equals(decision.policyVersion())
+                    || !EducationalPollenAmendmentPolicy.CAPABILITY_VERSION.equals(capabilities.version())))
+                throw new PollenPolicyUnavailableException("confirmed-pollen-amendment-educational-v1");
             restrict(plan, Kind.AMEND, agreement.id(), role, actorId);
             var payload = new Payload(Kind.AMEND, plan.id(), plan.materialRevision(), command.operationId(), UUID.randomUUID(),
                     agreement.id(), command.requestedAmount(), command.reason(), actorId,

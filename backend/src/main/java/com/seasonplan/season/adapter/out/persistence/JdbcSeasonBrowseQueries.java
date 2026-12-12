@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seasonplan.identity.api.CurrentActor;
 import com.seasonplan.identity.api.LifecycleAccessPolicy;
 import com.seasonplan.season.api.SeasonBrowseQueries;
+import com.seasonplan.season.api.PlanVisibility;
 import com.seasonplan.season.domain.MaterialRevision;
 import com.seasonplan.season.domain.SeasonPlanStatus;
 import com.seasonplan.shared.adapter.out.persistence.JdbcPage;
@@ -16,6 +17,8 @@ import org.springframework.stereotype.Repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.Collections;
 
 @Repository
 public class JdbcSeasonBrowseQueries implements SeasonBrowseQueries {
@@ -37,18 +40,31 @@ public class JdbcSeasonBrowseQueries implements SeasonBrowseQueries {
                 .orElseThrow(() -> new NotFoundException("season plan not found: " + id));
     }
 
-    @Override public QueryPage<Summary> search(Filter filter, QueryPage.Request page) {
+    @Override public QueryPage<Summary> search(Filter filter, CurrentActor actor, QueryPage.Request page) {
         var query = new JdbcPage(SUMMARY + " where true");
-        query.filter("status = ?", filter.status() == null ? null : filter.status().name());
-        query.filter("exists (select 1 from season_plan_target_territories t where t.season_plan_id = s.id and t.territory = ?)", filter.territory());
-        // The user is a persisted actor ID, not a request principal or a role.
-        query.filter("(created_by = ? or updated_by = ?)", filter.user(), filter.user());
-        if (filter.q() != null) {
-            var id = canonicalUuid(filter.q());
-            if (id != null) query.filter("id = ?", id);
-            else query.filter("lower(season_type) like lower(?) escape '!'", literalPrefix(filter.q()));
+        var visibility = PlanVisibility.forActor(actor);
+        visibility.requireDiscovery();
+        if (!visibility.all()) {
+            var clauses = new ArrayList<String>();
+            var parameters = new ArrayList<Object>();
+            if (visibility.creator() != null) {
+                clauses.add("created_by = ?");
+                parameters.add(visibility.creator());
+            }
+            if (!visibility.statuses().isEmpty()) {
+                clauses.add("status in (" + String.join(", ", Collections.nCopies(visibility.statuses().size(), "?")) + ")");
+                visibility.statuses().forEach(status -> parameters.add(status.name()));
+            }
+            query.filter("(" + String.join(" or ", clauses) + ")", parameters.get(0), parameters.subList(1, parameters.size()).toArray());
         }
-        return query.read(jdbc, this::summary, "updated_at desc, id desc", page);
+        query.filter("status = ?", filter.status() == null ? null : filter.status().name());
+        query.filter("exists (select 1 from season_plan_target_territories t where t.season_plan_id = s.id and lower(trim(t.territory)) = lower(?))", filter.territory());
+        query.filter("created_by = ?", filter.user());
+        if (filter.q() != null) {
+            var term = literalContains(filter.q());
+            query.filter("(s.id::text like lower(?) escape '!' or lower(season_type) like lower(?) escape '!' or exists (select 1 from season_plan_target_territories t where t.season_plan_id = s.id and lower(t.territory) like lower(?) escape '!'))", term, term, term);
+        }
+        return query.read(jdbc, this::summary, "created_at desc, id desc", page);
     }
 
     @Override public QueryPage<MaterialRevision> materialHistory(UUID id, CurrentActor actor, QueryPage.Request page) {
@@ -68,14 +84,7 @@ public class JdbcSeasonBrowseQueries implements SeasonBrowseQueries {
         catch (JsonProcessingException error) { throw new IllegalStateException("invalid material revision snapshot", error); }
     }
 
-    private static UUID canonicalUuid(String value) {
-        try {
-            UUID id = UUID.fromString(value);
-            return id.toString().equalsIgnoreCase(value) ? id : null;
-        } catch (IllegalArgumentException invalid) { return null; }
-    }
-
-    private static String literalPrefix(String value) {
-        return value.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+    private static String literalContains(String value) {
+        return "%" + value.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
     }
 }

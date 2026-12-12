@@ -66,6 +66,8 @@ record MagicTaskRequest(String title, String description, String requiredTalent,
     }
 }
 
+record TaskStatusGroupRequest(List<UUID> taskIds, MagicTaskStatus status) { }
+
 record MagicTaskResponse(UUID id, UUID seasonPlanId, String title, String description, String requiredTalent, TimeWindow timeWindow, MagicTaskStatus status, String category) {
     static MagicTaskResponse from(TaskFacts task) {
         return new MagicTaskResponse(task.id(), task.seasonPlanId(), task.title(), task.description(), task.requiredTalent(), task.timeWindow(), task.status(), task.category());

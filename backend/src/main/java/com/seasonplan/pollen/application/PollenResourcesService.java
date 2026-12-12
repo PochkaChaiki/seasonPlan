@@ -41,6 +41,8 @@ public final class PollenResourcesService implements PollenResources {
                 return result;
             }
             PollenIntentPolicy.requireMutable(plan.status());
+            if (plan.status() == com.seasonplan.season.domain.SeasonPlanStatus.DRAFT || plan.status() == null)
+                throw new DomainValidationException(Map.of("status", List.of("Demand calculation requires a submitted season")));
             PollenIntentPolicy.requireRevision(command.materialRevision(), plan.materialRevision());
             var input = new DemandInput(plan, history.archivedUsage());
             var estimate = demand.calculate(input, actor);

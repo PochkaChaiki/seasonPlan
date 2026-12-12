@@ -10,7 +10,7 @@ class PollenResourcesTest {
     @Test void calculationRejectsNonPositiveDemandAndUnversionedFormula() {
         assertThatThrownBy(() -> new Estimate(0, "formula-v1")).isInstanceOf(DomainValidationException.class);
         assertThatThrownBy(() -> new Estimate(42, " ")).isInstanceOf(DomainValidationException.class);
-        assertThat(new Estimate(42, "formula-v1").grams()).isEqualTo(42);
+        assertThat(new Estimate(42, "formula-v1").grams()).isEqualByComparingTo("42");
     }
 
     @Test void amendmentRequiresAnExplicitOperationKeyAndPositiveIntegerGrams() {

@@ -14,7 +14,8 @@ import java.time.Instant;
 public class PollenResourceController {
     private final PollenResources resources;
     private final CurrentActorProvider actors;
-    public PollenResourceController(PollenResources resources, CurrentActorProvider actors) { this.resources = resources; this.actors = actors; }
+    private final PlanReadAccess access;
+    public PollenResourceController(PollenResources resources, CurrentActorProvider actors, PlanReadAccess access) { this.resources = resources; this.actors = actors; this.access = access; }
 
     public record DemandBody(UUID operationId, long materialRevision) { }
     public record DemandResponse(UUID operationId, UUID planId, long materialRevision, Estimate estimate,
@@ -34,10 +35,10 @@ public class PollenResourceController {
     }
 
     @GetMapping("/season-plans/{id}/pollen-resources")
-    public Resources resources(@PathVariable UUID id) { return resources.resources(id); }
+    public Resources resources(@PathVariable UUID id) { access.require(id, PlanReadPolicy.Capability.POLLEN); return resources.resources(id); }
 
     @GetMapping("/season-plans/{id}/pollen-operations/{operationId}")
-    public Operation operation(@PathVariable UUID id, @PathVariable UUID operationId) { return resources.operation(id, operationId); }
+    public Operation operation(@PathVariable UUID id, @PathVariable UUID operationId) { access.require(id, PlanReadPolicy.Capability.POLLEN); return resources.operation(id, operationId); }
 
     @GetMapping("/pollen-capacity")
     public PollenCapacity capacity() { return resources.capacity(); }

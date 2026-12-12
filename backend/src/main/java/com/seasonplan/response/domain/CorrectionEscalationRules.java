@@ -9,7 +9,7 @@ public final class CorrectionEscalationRules {
     private CorrectionEscalationRules() { }
     public static boolean terminal(CorrectionAction.Status status, SeasonPlanStatus season) {
         return Set.of(CorrectionAction.Status.DONE, CorrectionAction.Status.CANCELLED).contains(status)
-                || Set.of(SeasonPlanStatus.COMPLETED, SeasonPlanStatus.ARCHIVED, SeasonPlanStatus.CANCELLED).contains(season);
+                || Set.of(SeasonPlanStatus.COMPLETED, SeasonPlanStatus.ARCHIVED).contains(season);
     }
     public static void requireNextRun(boolean finished, Instant nextRun, Instant now) {
         if (nextRun == null || (!finished && !nextRun.isAfter(now))) {

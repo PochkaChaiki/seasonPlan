@@ -48,8 +48,9 @@ public final class MetricReactionService implements MetricReactions {
                     var incident = new MagicIncident(incidentId, planId, MagicIncident.Type.valueOf(spec.type().name()),
                             MagicIncident.Severity.valueOf(spec.severity().name()), MagicIncident.Status.OPEN,
                             spec.cause(), spec.consequences(), actorId, clock.instant());
+                    boolean before = IncidentResponsePolicy.hasCritical(incidents.forPlan(planId));
                     incidents.save(incident);
-                    if (incident.critical()) lifecycle.enterEmergency(planId, actorId);
+                    if (!before && incident.critical()) audit.append(planId, AuditAction.SEASON_OPERATIONAL_DECISION, actorId, "CRITICAL condition opened");
                     audit.appendForObject(planId, incidentId.toString(), AuditAction.MAGIC_INCIDENT_REGISTERED, actorId, incidentId.toString());
                     notify("critical-metric:" + metricId, planId, specification.criticalAlert());
                 }

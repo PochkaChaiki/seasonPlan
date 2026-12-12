@@ -19,7 +19,7 @@ class AssignmentParticipationControllerTest {
         when(execution.record(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(actor))).thenAnswer(call -> {
             new UnavailableWorkExecutionPolicy().require(actor, call.getArgument(0)); return null;
         });
-        var mvc = MockMvcBuilders.standaloneSetup(new com.seasonplan.workflows.adapter.in.web.WorkExecutionController(execution, actors))
+        var mvc = MockMvcBuilders.standaloneSetup(new com.seasonplan.workflows.adapter.in.web.WorkExecutionController(execution, actors, null, null))
             .setControllerAdvice(new com.seasonplan.workflows.adapter.in.web.LifecycleExceptionHandler()).build();
         mvc.perform(post("/tasks/{id}/execution", UUID.randomUUID()).contentType("application/json")
             .content("{\"operationId\":\"" + UUID.randomUUID() + "\",\"kind\":\"COMPLETE\"}"))
@@ -32,7 +32,7 @@ class AssignmentParticipationControllerTest {
         UUID task = UUID.randomUUID(), plan = UUID.randomUUID();
         when(tasks.get(task)).thenReturn(new TaskFacts(task, plan, "Task", "", "water", null, com.seasonplan.work.domain.MagicTaskStatus.COMPLETED, "WEATHER"));
         when(queries.requiredWork(plan)).thenReturn(List.of(new RequiredWorkFacts(task, "WEATHER", true)));
-        var mvc = MockMvcBuilders.standaloneSetup(new com.seasonplan.workflows.adapter.in.web.WorkTaskQueryController(tasks, queries)).build();
+        var mvc = MockMvcBuilders.standaloneSetup(new com.seasonplan.workflows.adapter.in.web.WorkTaskQueryController(tasks, queries, mock(com.seasonplan.workflows.adapter.in.web.PlanReadAccess.class))).build();
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/tasks/{id}", task)).andExpect(status().isOk()).andExpect(jsonPath("title").value("Task"));
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/season-plans/{id}/required-work", plan)).andExpect(status().isOk()).andExpect(jsonPath("$[0].complete").value(true));
     }
@@ -59,7 +59,7 @@ class AssignmentParticipationControllerTest {
         UUID task = UUID.randomUUID(), operation = UUID.randomUUID();
         var request = new ExecutionRequest(operation, task, ExecutionKind.COMPLETE, null);
         when(execution.record(request, actor)).thenReturn(new ExecutionFacts(request, actor.userId().toString(), Instant.parse("2026-01-01T00:00:00Z"), "AUTHENTICATED_COMMAND_V1", "test-v1", List.of()));
-        MockMvcBuilders.standaloneSetup(new com.seasonplan.workflows.adapter.in.web.WorkExecutionController(execution, actors)).build()
+        MockMvcBuilders.standaloneSetup(new com.seasonplan.workflows.adapter.in.web.WorkExecutionController(execution, actors, null, null)).build()
                 .perform(post("/tasks/{task}/execution", task).contentType("application/json")
                     .content("{\"operationId\":\"" + operation + "\",\"kind\":\"COMPLETE\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("actorId").value(actor.userId().toString()));

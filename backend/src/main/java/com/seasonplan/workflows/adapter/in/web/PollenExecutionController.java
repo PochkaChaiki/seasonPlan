@@ -15,8 +15,9 @@ import java.util.UUID;
 public class PollenExecutionController {
     private final PollenOperations pollen;
     private final CurrentActorProvider actors;
-    public PollenExecutionController(PollenOperations pollen, CurrentActorProvider actors) {
-        this.pollen = pollen; this.actors = actors;
+    private final PlanReadAccess access;
+    public PollenExecutionController(PollenOperations pollen, CurrentActorProvider actors, PlanReadAccess access) {
+        this.pollen = pollen; this.actors = actors; this.access = access;
     }
     public record ConsumptionBody(UUID eventId, BigDecimal grams) { }
     @PostMapping("/season-plans/{id}/pollen-consumption")
@@ -27,6 +28,7 @@ public class PollenExecutionController {
     }
     @GetMapping("/season-plans/{id}/pollen-usage")
     public ResponseEntity<PollenUsage> usage(@PathVariable UUID id) {
+        access.require(id, PlanReadPolicy.Capability.POLLEN);
         return ResponseEntity.of(pollen.usage(id));
     }
     @PostMapping("/pollen-consumption-operations/{id}/reconcile")

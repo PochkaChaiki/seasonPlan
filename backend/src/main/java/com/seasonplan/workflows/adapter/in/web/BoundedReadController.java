@@ -2,6 +2,7 @@ package com.seasonplan.workflows.adapter.in.web;
 
 import com.seasonplan.identity.api.CurrentActor;
 import com.seasonplan.identity.api.CurrentActorProvider;
+import com.seasonplan.identity.api.LifecycleAccessPolicy;
 import com.seasonplan.identity.api.UserReferenceQueries;
 import com.seasonplan.monitoring.api.MetricHistoryQueries;
 import com.seasonplan.reference.api.MetricDefinition;
@@ -62,8 +63,7 @@ public class BoundedReadController {
             @RequestParam(required = false) String territory, @RequestParam(required = false) String user,
             @RequestParam(required = false) String q, @RequestParam(defaultValue = "50") int limit,
             @RequestParam(defaultValue = "0") int offset) {
-        activeActor();
-        return seasons.search(new SeasonBrowseQueries.Filter(status, territory, user, q), new QueryPage.Request(limit, offset));
+        return seasons.search(new SeasonBrowseQueries.Filter(status, territory, user, q), activeActor(), new QueryPage.Request(limit, offset));
     }
 
     @GetMapping("/{id}/material-history/page")
@@ -76,7 +76,7 @@ public class BoundedReadController {
     public QueryPage<TaskFacts> tasks(@PathVariable UUID id, @RequestParam(required = false) MagicTaskStatus status,
             @RequestParam(required = false) String talent, @RequestParam(required = false) String assignee,
             @RequestParam(defaultValue = "50") int limit, @RequestParam(defaultValue = "0") int offset) {
-        requirePlan(id);
+        requirePlan(id, PlanReadPolicy.Capability.TASKS);
         return tasks.page(id, status, talent, assignee, new QueryPage.Request(limit, offset));
     }
 
@@ -84,14 +84,14 @@ public class BoundedReadController {
     public QueryPage<MagicIncident> incidents(@PathVariable UUID id, @RequestParam(required = false) MagicIncident.Severity severity,
             @RequestParam(required = false) MagicIncident.Status status,
             @RequestParam(defaultValue = "50") int limit, @RequestParam(defaultValue = "0") int offset) {
-        requirePlan(id);
+        requirePlan(id, PlanReadPolicy.Capability.RESPONSE);
         return incidents.search(id, severity, status, new QueryPage.Request(limit, offset));
     }
 
     @GetMapping("/{id}/response-history/page")
     public QueryPage<ResponseCommands.Change> responses(@PathVariable UUID id, @RequestParam(required = false) UUID incidentId,
             @RequestParam(defaultValue = "50") int limit, @RequestParam(defaultValue = "0") int offset) {
-        requirePlan(id);
+        requirePlan(id, PlanReadPolicy.Capability.RESPONSE);
         return responseHistory.history(id, incidentId, new QueryPage.Request(limit, offset));
     }
 
@@ -101,7 +101,7 @@ public class BoundedReadController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
             @RequestParam(defaultValue = "50") int limit, @RequestParam(defaultValue = "0") int offset) {
-        requirePlan(id);
+        requirePlan(id, PlanReadPolicy.Capability.MEASUREMENTS);
         return metrics.history(id, new MetricHistoryQueries.Filter(metricDefinition(metric), territory, from, to),
                 new QueryPage.Request(limit, offset));
     }
@@ -115,7 +115,7 @@ public class BoundedReadController {
     @GetMapping("/{id}/dashboard")
     public SeasonDashboard.Snapshot dashboard(@PathVariable UUID id, @RequestParam(defaultValue = "20") int limit,
             @RequestParam(defaultValue = "0") int incidentOffset, @RequestParam(defaultValue = "0") int taskOffset) {
-        activeActor();
+        requirePlan(id);
         return dashboard.get(id, new QueryPage.Request(limit, incidentOffset), new QueryPage.Request(limit, taskOffset));
     }
 
@@ -125,9 +125,16 @@ public class BoundedReadController {
         return Map.of("code", "LEGACY_EXECUTION_METADATA_REQUIRED");
     }
 
+    private void requirePlan(UUID id, PlanReadPolicy.Capability capability) {
+        var actor = activeActor();
+        var plan = seasons.getSummary(id);
+        PlanReadPolicy.require(actor, plan.createdBy(), plan.status(), capability);
+    }
+
     private void requirePlan(UUID id) {
-        activeActor();
-        seasons.getSummary(id);
+        var actor = activeActor();
+        LifecycleAccessPolicy.planReadCreator(actor);
+        LifecycleAccessPolicy.requireReviewHistory(actor, seasons.getSummary(id).createdBy());
     }
 
     private CurrentActor activeActor() {

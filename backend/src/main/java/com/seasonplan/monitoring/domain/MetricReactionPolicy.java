@@ -12,8 +12,7 @@ import java.util.*;
 public final class MetricReactionPolicy {
     private MetricReactionPolicy() { }
     public static void requireRecordingState(com.seasonplan.season.domain.SeasonPlanStatus status) {
-        if (!java.util.EnumSet.of(com.seasonplan.season.domain.SeasonPlanStatus.ACTIVE, com.seasonplan.season.domain.SeasonPlanStatus.CORRECTION,
-                com.seasonplan.season.domain.SeasonPlanStatus.EMERGENCY).contains(status))
+        if (!java.util.EnumSet.of(com.seasonplan.season.domain.SeasonPlanStatus.ACTIVE).contains(status))
             throw new com.seasonplan.shared.domain.DomainValidationException(Map.of("status", List.of("operation is not allowed in " + status)));
     }
     public static Reaction evaluate(ClimateMetric metric, String version, String owner, Duration responseTime, Instant now) {

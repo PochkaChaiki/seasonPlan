@@ -21,7 +21,7 @@ public final class RitualReadinessPolicy implements ReadinessEvaluation {
         if (!plan.executionRules().seasons().containsKey(plan.seasonType())) reject("Plan season type is absent from its pinned catalog; operator remediation required");
     }
     @Override public boolean requiresResourceAuthority(UUID id, Optional<ReservationFacts> latest) {
-        return latest.filter(r -> !r.unresolvedOperation() && id.equals(r.seasonPlanId()) && (r.status() == PollenReservationStatus.CONFIRMED || r.status() == PollenReservationStatus.REJECTED)).isPresent();
+        return latest.filter(r -> !r.unresolvedOperation() && id.equals(r.seasonPlanId()) && r.status() == PollenReservationStatus.CONFIRMED).isPresent();
     }
     @Override public Readiness evaluate(SeasonFacts plan, Optional<ReservationFacts> latest, Optional<ReservationFacts> authoritative,
                                      List<TaskFacts> tasks, List<MagicIncident> incidents, Set<String> satisfiedConditions) {
@@ -32,7 +32,8 @@ public final class RitualReadinessPolicy implements ReadinessEvaluation {
         boolean confirmed = requiresResourceAuthority(plan.id(), latest) && authoritative
                 .filter(r -> plan.id().equals(r.seasonPlanId()) && r.status() == PollenReservationStatus.CONFIRMED
                         && !r.unresolvedOperation() && r.materialRevision() != null && r.materialRevision() == plan.materialRevision())
-                .filter(r -> latest.orElseThrow().status() == PollenReservationStatus.REJECTED || r.id().equals(latest.orElseThrow().id())).isPresent();
+                .filter(r -> r.id().equals(latest.orElseThrow().id()) && latest.orElseThrow().materialRevision() != null
+                        && latest.orElseThrow().materialRevision() == plan.materialRevision()).isPresent();
         if (!confirmed) blockers.add("pollen-confirmed");
         for (String category : new TreeSet<>(season.categories())) {
             if (tasks.stream().noneMatch(fact -> category.equals(fact.task().category()) && fact.task().status() != MagicTaskStatus.CANCELLED)) blockers.add("category:" + category);
@@ -44,9 +45,8 @@ public final class RitualReadinessPolicy implements ReadinessEvaluation {
         for (TaskFacts fact : tasks) {
             var task = fact.task();
             if (task.status() == MagicTaskStatus.CANCELLED) continue;
-            if (task.category() == null || !knownCategories.contains(task.category())) { blockers.add("task-category:" + task.id()); continue; }
-            if (!season.categories().contains(task.category())) continue;
-            if (task.status() != MagicTaskStatus.COMPLETED) blockers.add("task:" + task.id());
+            if (task.category() == null || !knownCategories.contains(task.category())) blockers.add("task-category:" + task.id());
+            if (task.status() != MagicTaskStatus.READY) blockers.add("task:" + task.id());
             boolean compatible = false;
             for (AssignmentFacts assignment : fact.assignments()) {
                 if (assignment.status() == AssignmentStatus.CONFIRMED && assignment.confirmedAt() != null && Objects.equals(task.requiredTalent(), assignment.talent())) {

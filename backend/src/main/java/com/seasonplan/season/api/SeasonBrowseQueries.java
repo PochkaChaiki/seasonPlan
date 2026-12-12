@@ -18,10 +18,13 @@ public interface SeasonBrowseQueries {
             QueryPage.checkText("territory", territory, 160);
             QueryPage.checkText("user", user, 120);
             QueryPage.checkText("q", q, 80);
+            territory = territory == null ? null : territory.trim();
+            user = user == null ? null : user.trim();
+            q = q == null ? null : q.trim();
         }
     }
 
     Summary getSummary(UUID id);
-    QueryPage<Summary> search(Filter filter, QueryPage.Request page);
+    QueryPage<Summary> search(Filter filter, CurrentActor actor, QueryPage.Request page);
     QueryPage<MaterialRevision> materialHistory(UUID id, CurrentActor actor, QueryPage.Request page);
 }

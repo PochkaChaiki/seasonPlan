@@ -111,3 +111,9 @@ databaseChangeLog:
 
   - include:
       file: db/changelog/changes/045-current-approval-evidence.sql
+
+  - include:
+      file: db/changelog/changes/046-eight-season-statuses.sql
+
+  - include:
+      file: db/changelog/changes/047-pollen-demand-decimal.sql

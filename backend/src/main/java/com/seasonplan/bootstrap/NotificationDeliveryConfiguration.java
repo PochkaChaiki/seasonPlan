@@ -39,11 +39,22 @@ public class NotificationDeliveryConfiguration {
     }
 
     @Bean
-    @ConditionalOnMissingBean(NotificationDeliveryGateway.class)
-    NotificationDeliveryGateway notificationDeliveryGateway(JdbcTemplate jdbc, SmtpSettings settings,
-            NotificationRecipientResolver recipients) {
-        var email = new SmtpNotificationEmailGateway(() -> settings.configured() ? createSmtpSender(settings) : null,
+    @ConditionalOnMissingBean(com.seasonplan.notification.application.port.NotificationEmailGateway.class)
+    com.seasonplan.notification.application.port.NotificationEmailGateway notificationEmailGateway(
+            org.springframework.core.env.Environment environment, SmtpSettings settings, NotificationRecipientResolver recipients) {
+        boolean dev = environment.acceptsProfiles(org.springframework.core.env.Profiles.of("dev & !prod & !production"));
+        String mode = environment.getProperty("notifications.email.mode", dev ? "simulated" : "smtp");
+        if ("simulated".equals(mode) && dev)
+            return new com.seasonplan.notification.adapter.out.fake.EducationalNotificationEmailGateway();
+        if (!"smtp".equals(mode)) throw new IllegalStateException("Invalid or unavailable notification email mode");
+        return new SmtpNotificationEmailGateway(() -> settings.configured() ? createSmtpSender(settings) : null,
                 recipients, settings.getFrom());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(NotificationDeliveryGateway.class)
+    NotificationDeliveryGateway notificationDeliveryGateway(JdbcTemplate jdbc,
+            com.seasonplan.notification.application.port.NotificationEmailGateway email) {
         return new JdbcNotificationDeliveryGateway(jdbc, email);
     }
 

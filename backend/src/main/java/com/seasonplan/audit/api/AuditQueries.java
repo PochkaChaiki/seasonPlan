@@ -32,4 +32,5 @@ public interface AuditQueries {
     }
 
     Page search(Filter filter);
+    Page searchVisible(Filter filter, com.seasonplan.identity.api.CurrentActor actor);
 }

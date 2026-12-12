@@ -3,10 +3,14 @@ import com.seasonplan.season.api.*;import com.seasonplan.audit.api.AuditTrail;im
 @Configuration
 public class DeadlineJobsConfiguration {
  @Bean @ConditionalOnMissingBean(com.seasonplan.response.application.port.CorrectionEscalationPolicy.class)
- com.seasonplan.response.application.port.CorrectionEscalationPolicy correctionEscalationPolicy(){return new com.seasonplan.response.application.UnavailableCorrectionEscalationPolicy();}
+ com.seasonplan.response.application.port.CorrectionEscalationPolicy correctionEscalationPolicy(org.springframework.core.env.Environment environment){
+  return environment.acceptsProfiles(org.springframework.core.env.Profiles.of("(dev | test) & !prod & !production"))
+    ? new com.seasonplan.response.application.EducationalCorrectionEscalationPolicy()
+    : new com.seasonplan.response.application.UnavailableCorrectionEscalationPolicy();
+ }
  @Bean com.seasonplan.response.application.port.CorrectionEscalationJobs correctionEscalationJobs(JdbcTemplate jdbc){return new com.seasonplan.response.adapter.out.persistence.JdbcCorrectionEscalationJobs(jdbc);}
  @Bean com.seasonplan.response.application.CorrectionEscalationService correctionEscalationService(com.seasonplan.response.application.port.CorrectionEscalationJobs jobs,com.seasonplan.response.application.port.CorrectionActionRepository subjects,SeasonQueries seasons,CommandTransaction tx,NotificationOutbox outbox,AuditTrail audit,com.seasonplan.response.application.port.CorrectionEscalationPolicy policy,Clock clock){return new com.seasonplan.response.application.CorrectionEscalationService(jobs,subjects,seasons,tx,outbox,audit,policy,clock);}
- @Bean @ConditionalOnProperty(name="seasonplan.deadline-jobs.enabled",havingValue="true")
+ @Bean @ConditionalOnExpression("${seasonplan.deadline-jobs.correction-enabled:${seasonplan.deadline-jobs.enabled:false}}")
  com.seasonplan.response.adapter.in.scheduling.CorrectionEscalationScheduler correctionEscalationScheduler(com.seasonplan.response.application.CorrectionEscalationService worker){return new com.seasonplan.response.adapter.in.scheduling.CorrectionEscalationScheduler(worker);}
  @Bean @ConditionalOnMissingBean(com.seasonplan.work.application.port.TaskDeadlinePolicy.class)
  com.seasonplan.work.application.port.TaskDeadlinePolicy taskDeadlinePolicy(){return new com.seasonplan.work.application.UnavailableTaskDeadlinePolicy();}

@@ -56,8 +56,26 @@ public class JdbcAuditLogRepository implements AuditLogRepository, AuditQueries 
 
     @Override
     public Page search(Filter filter) {
+        return search(filter, null, false);
+    }
+
+    @Override
+    public Page searchVisible(Filter filter, com.seasonplan.identity.api.CurrentActor actor) {
+        String creator = com.seasonplan.identity.api.LifecycleAccessPolicy.planReadCreator(actor);
+        return search(filter, creator, true);
+    }
+
+    private Page search(Filter filter, String creator, boolean visibleOnly) {
         var sql = new StringBuilder("select * from audit_log_entries where true");
         var args = new ArrayList<>();
+        if (visibleOnly) {
+            sql.append(" and exists (select 1 from season_plans s where s.id = audit_log_entries.season_plan_id");
+            if (creator != null) {
+                sql.append(" and s.created_by = ?");
+                args.add(creator);
+            }
+            sql.append(")");
+        }
         where(sql, args, "season_plan_id = ?", filter.seasonPlanId());
         where(sql, args, "coalesce(object_id, season_plan_id::text) = ?", filter.objectId());
         where(sql, args, "actor_id = ?", filter.actorId());

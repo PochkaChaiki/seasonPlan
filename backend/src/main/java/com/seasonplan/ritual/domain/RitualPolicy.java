@@ -24,7 +24,7 @@ public final class RitualPolicy {
         return RitualSession.start(id, planId, attempt, actor, now, check.participants());
     }
     public static void requireDiagnosticStatus(SeasonPlanStatus status) {
-        if (status != SeasonPlanStatus.RITUAL_READY && status != SeasonPlanStatus.EMERGENCY) reject("status", "operation is not allowed in " + status);
+        if (status != SeasonPlanStatus.RITUAL_READY) reject("status", "operation is not allowed in " + status);
     }
     public static void validateFailure(String code, String message) {
         if ((code == null) != (message == null)) throw new IllegalArgumentException("failure code and message must be supplied together");
@@ -32,7 +32,6 @@ public final class RitualPolicy {
     public static boolean needsReadiness(String failureCode) { return failureCode == null; }
     public static void requireFinishable(SeasonPlanStatus status, String failureCode) {
         requireDiagnosticStatus(status);
-        if (status == SeasonPlanStatus.EMERGENCY && failureCode == null) reject("status", "successful ritual completion is prohibited in EMERGENCY");
     }
     public static RitualSession finish(RitualSession session, SeasonPlanStatus status, String code, String message,
                                         Readiness check, boolean critical, Instant now) {

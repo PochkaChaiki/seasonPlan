@@ -11,7 +11,7 @@ import java.util.*;
 public final class SeasonPlanPolicy {
     public static boolean canReturnForReservationRejection(SeasonPlan plan, long materialRevision) {
         return materialRevision == plan.materialRevision()
-                && (plan.status() == SeasonPlanStatus.SUBMITTED || plan.status() == SeasonPlanStatus.VERIFIED);
+                && plan.status() == SeasonPlanStatus.SUBMITTED;
     }
 
     public static boolean currentReservationRejection(com.seasonplan.season.api.ReservationRejection.Evidence evidence,
@@ -86,7 +86,7 @@ public final class SeasonPlanPolicy {
 
     public static Map<String, List<String>> educationalWindowConflicts(SeasonWindowCandidate plan, List<SeasonWindowCandidate> otherPlans) {
         var applicable = EnumSet.of(SeasonPlanStatus.SUBMITTED, SeasonPlanStatus.VERIFIED, SeasonPlanStatus.APPROVED,
-                SeasonPlanStatus.RITUAL_READY, SeasonPlanStatus.ACTIVE, SeasonPlanStatus.CORRECTION, SeasonPlanStatus.EMERGENCY);
+                SeasonPlanStatus.RITUAL_READY, SeasonPlanStatus.ACTIVE);
         var errors = new LinkedHashMap<String, List<String>>();
         for (SeasonWindowCandidate other : otherPlans) {
             if (plan.id().equals(other.id()) || !applicable.contains(other.status())) continue;
@@ -123,8 +123,10 @@ public final class SeasonPlanPolicy {
 
 
     public static void requireFundingForApproval(UUID planId, long materialRevision, Reservation latest, Optional<Reservation> confirmed) {
-        if (latest.unresolvedOperation() || confirmed.filter(value -> value.status() == Status.CONFIRMED
-                && planId.equals(value.seasonPlanId()) && currentResource(value, materialRevision)).isEmpty()) throw invalidPollen();
+        if (latest.status() != Status.CONFIRMED || !planId.equals(latest.seasonPlanId()) || !currentResource(latest, materialRevision)
+                || confirmed.filter(value -> value.status() == Status.CONFIRMED
+                && planId.equals(value.seasonPlanId()) && currentResource(value, materialRevision)
+                && value.id().equals(latest.id())).isEmpty()) throw invalidPollen();
     }
 
     private static boolean currentResource(Reservation value, long revision) {

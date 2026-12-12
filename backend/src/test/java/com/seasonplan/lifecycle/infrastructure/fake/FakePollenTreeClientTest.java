@@ -21,6 +21,29 @@ class FakePollenTreeClientTest {
         return tree.requestReservation(planId, UUID.randomUUID(), amount, "guardian");
     }
 
+    @Test void confirmedAmendmentRetainsEvidenceAndReplacesCapacityOnConfirmation() {
+        var oldPending = request(plan, 100);
+        var original = request(plan, 2000);
+        tree.confirmReservation(original.id(), 2000, "original", "guardian");
+        var provider = tree.amendmentClient().orElseThrow();
+        var command = new com.seasonplan.pollen.application.port.PollenAmendmentClient.Request(UUID.randomUUID(), plan, original.id(), 2000, 2400,
+                "increase", "guardian", com.seasonplan.pollen.api.PollenResources.AmendmentMode.ATOMIC_PENDING_REPLACEMENT, provider.capabilities().version());
+        var receipt = provider.amend(command);
+        assertThat(provider.amend(command)).isEqualTo(receipt);
+        assertThat(provider.lookup(command.providerOperationId())).contains(receipt);
+        var conflicting = new com.seasonplan.pollen.application.port.PollenAmendmentClient.Request(command.providerOperationId(), plan, original.id(), 2000, 2300,
+                "increase", "guardian", command.mode(), command.capabilitiesVersion());
+        assertThatThrownBy(() -> provider.amend(conflicting)).isInstanceOf(DomainValidationException.class);
+        assertThat(tree.findLatestBySeasonPlanId(plan).orElseThrow().id()).isEqualTo(receipt.agreement().id());
+        assertThat(tree.findAuthoritativeConfirmedBySeasonPlanId(plan).orElseThrow().id()).isEqualTo(original.id());
+        assertThat(tree.capacity().availableGrams()).isEqualByComparingTo("500");
+        assertThatThrownBy(() -> tree.confirmReservation(oldPending.id(), 100, "late", "guardian")).isInstanceOf(DomainValidationException.class);
+        tree.confirmReservation(receipt.agreement().id(), 2400, "replacement", "guardian");
+        assertThat(tree.capacity().availableGrams()).isEqualByComparingTo("100");
+        assertThat(tree.findById(original.id()).orElseThrow().confirmedAmount()).isEqualTo(2000);
+        assertThat(tree.findAuthoritativeConfirmedBySeasonPlanId(plan).orElseThrow().id()).isEqualTo(receipt.agreement().id());
+    }
+
     @Test void capacityIsSharedAcrossPlansAndDeniedConfirmationIsAtomic() {
         PollenReservation first = request(plan, 2000);
         PollenReservation second = request(UUID.randomUUID(), 2000);
@@ -35,6 +58,18 @@ class FakePollenTreeClientTest {
         assertThatThrownBy(() -> request(UUID.randomUUID(), 501)).isInstanceOf(DomainValidationException.class);
         tree.confirmReservation(second.id(), 500, "ok", "guardian");
         assertThat(tree.capacity().availableGrams()).isEqualByComparingTo("0");
+    }
+
+    @Test void replacementReusesConfirmedCapacityWithoutChangingHistory() {
+        var first = request(plan, 2000);
+        tree.confirmReservation(first.id(), 2000, "original", "guardian");
+        var replacement = request(plan, 2400);
+        assertThat(tree.capacity().availableGrams()).isEqualByComparingTo("500");
+        tree.confirmReservation(replacement.id(), 2400, "replacement", "guardian");
+        assertThat(tree.capacity().availableGrams()).isEqualByComparingTo("100");
+        assertThat(tree.findById(first.id()).orElseThrow().confirmedAmount()).isEqualTo(2000);
+        assertThat(tree.findAuthoritativeConfirmedBySeasonPlanId(plan).orElseThrow().id()).isEqualTo(replacement.id());
+        assertThatThrownBy(() -> request(UUID.randomUUID(), 101)).isInstanceOf(DomainValidationException.class);
     }
 
     @Test void concurrentConfirmationsCannotOverbookCapacity() throws Exception {

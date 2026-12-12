@@ -10,14 +10,7 @@ public final class OperationalSeasonRules {
     private OperationalSeasonRules() { }
 
     public static void requireState(Kind command, SeasonPlanStatus status) {
-        boolean allowed = switch (command) {
-            case ENTER_CORRECTION -> status == ACTIVE;
-            case RECOVER_TO_CORRECTION, RECOVER_TO_ACTIVE -> status == EMERGENCY;
-            case STABILIZE -> status == CORRECTION || status == EMERGENCY;
-            case RESUME -> status == CORRECTION;
-            case CANCEL -> status.canTransitionTo(CANCELLED);
-        };
-        if (!allowed) reject("status", "operation is not allowed in " + status);
+        reject("status", "legacy operational state transitions are unavailable; handle incidents and correction actions directly");
     }
 
     public static void requireEvidence(Command command, SeasonPlanStatus state, Evidence evidence, Receipt stabilization) {

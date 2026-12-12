@@ -111,7 +111,7 @@ class ExecutionServicesTest {
         assertThat(f.actions).hasSize(1);
         assertThat(f.events).hasSize(1);
         assertThat(f.response.hasCriticalCondition(f.plan.id())).isTrue();
-        assertThat(f.plans.findById(f.plan.id()).orElseThrow().status()).isEqualTo(SeasonPlanStatus.EMERGENCY);
+        assertThat(f.plans.findById(f.plan.id()).orElseThrow().status()).isEqualTo(SeasonPlanStatus.ACTIVE);
     }
 
     @Test void boundaryDeviationCreatesActionWithoutCriticalOperatingCondition() {
@@ -188,9 +188,7 @@ class ExecutionServicesTest {
                 .isInstanceOf(AccessDeniedForRoleException.class);
         f.response.overrideSeverity(incident.id(), MagicIncident.Severity.HIGH, "Проверено", ActorRole.CHIEF_GUARDIAN, "guardian");
         assertThat(f.response.hasCriticalCondition(f.plan.id())).isFalse();
-        // Reclassification is not an authorized emergency-recovery decision.
-        assertThatThrownBy(() -> f.rituals.start(f.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator"))
-                .isInstanceOf(DomainValidationException.class);
+        assertThat(f.rituals.start(f.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator")).isNotNull();
     }
 
     @Test void incidentResolutionClearsCriticalConditionAndOverdueEscalationIsDeduplicated() {

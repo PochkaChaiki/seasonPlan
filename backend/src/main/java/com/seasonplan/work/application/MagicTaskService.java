@@ -58,6 +58,7 @@ public class MagicTaskService {
             TaskPreparationPolicy.requirePlanStatus(plan.status(), false);
             var attached = assignments.findByMagicTaskId(id);
             TaskPreparationPolicy.validateUpdate(existing, draft, plan.executionRules(), attached);
+            if (draft.status() == MagicTaskStatus.COMPLETED) TaskPreparationPolicy.requireCompletionSeason(plan.status());
             if (draft.status() == MagicTaskStatus.COMPLETED)
                 emergency.requireAllowed(plan, new com.seasonplan.season.api.EmergencyRestrictions.Attempt(
                         com.seasonplan.season.api.EmergencyRestrictions.Operation.TASK_COMPLETE, id, draft.category()), java.util.Set.of(role), actorId);
@@ -72,6 +73,37 @@ public class MagicTaskService {
             MagicTask saved = tasks.save(existing, actorId);
             audit.appendForObject(planId, id.toString(), AuditAction.MAGIC_TASK_UPDATED, actorId, id.toString());
             return saved;
+        });
+    }
+
+    public List<MagicTask> updateTaskStatuses(UUID planId, List<UUID> ids, MagicTaskStatus status, ActorRole role, String actorId) {
+        LifecycleAccessPolicy.require(role, LifecyclePermission.UPDATE_TASK);
+        return transactions.execute(planId, () -> {
+            if (ids == null || ids.isEmpty() || ids.stream().anyMatch(Objects::isNull) || new HashSet<>(ids).size() != ids.size() || status == null)
+                throw new com.seasonplan.shared.domain.DomainValidationException(Map.of("tasks", List.of("a nonempty list of distinct task ids and a status are required")));
+            var plan = seasons.get(planId);
+            TaskPreparationPolicy.requirePlanStatus(plan.status(), false);
+            var current = new ArrayList<MagicTask>();
+            var drafts = new ArrayList<MagicTask>();
+            for (UUID id : ids) {
+                MagicTask task = get(id);
+                if (!planId.equals(task.seasonPlanId()))
+                    throw new com.seasonplan.shared.domain.DomainValidationException(Map.of("tasks", List.of("all tasks must belong to the plan")));
+                var draft = new MagicTask(task.title(), task.description(), task.requiredTalent(), task.timeWindow(), status, task.category());
+                TaskPreparationPolicy.validateUpdate(task, draft, plan.executionRules(), assignments.findByMagicTaskId(id));
+                if (status == MagicTaskStatus.COMPLETED) TaskPreparationPolicy.requireCompletionSeason(plan.status());
+                if (status == MagicTaskStatus.COMPLETED)
+                    emergency.requireAllowed(plan, new com.seasonplan.season.api.EmergencyRestrictions.Attempt(
+                            com.seasonplan.season.api.EmergencyRestrictions.Operation.TASK_COMPLETE, id, task.category()), Set.of(role), actorId);
+                current.add(task); drafts.add(draft);
+            }
+            for (int i = 0; i < current.size(); i++) {
+                MagicTask task = current.get(i);
+                task.updateFrom(drafts.get(i));
+                tasks.save(task, actorId);
+                audit.appendForObject(planId, task.id().toString(), AuditAction.MAGIC_TASK_UPDATED, actorId, task.id().toString());
+            }
+            return List.copyOf(current);
         });
     }
 

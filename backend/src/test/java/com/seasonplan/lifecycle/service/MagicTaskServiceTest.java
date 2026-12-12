@@ -146,7 +146,70 @@ class MagicTaskServiceTest {
         assertThatThrownBy(() -> tasks.updateTask(task.id(), changedTalent, ActorRole.TALENT_COORDINATOR, "coordinator"))
                 .isInstanceOf(DomainValidationException.class);
         assertThat(tasks.get(task.id()).status()).isEqualTo(MagicTaskStatus.READY);
+        activatePlan();
         assertThat(tasks.updateTask(task.id(), completed, ActorRole.TALENT_COORDINATOR, "coordinator").status()).isEqualTo(MagicTaskStatus.COMPLETED);
+    }
+
+    @Test
+    void groupStatusCommandRejectsInvalidMemberWithoutChangingAnyTask() {
+        MagicTask first = createTask();
+        MagicTask second = createTask();
+        int before = fixture.auditLogService().entriesFor(plan.id()).size();
+        assertThatThrownBy(() -> tasks.updateTaskStatuses(plan.id(), java.util.List.of(first.id(), second.id()),
+                MagicTaskStatus.COMPLETED, ActorRole.TALENT_COORDINATOR, "coordinator"))
+                .isInstanceOf(DomainValidationException.class);
+        assertThat(tasks.get(first.id()).status()).isEqualTo(MagicTaskStatus.READY);
+        assertThat(tasks.get(second.id()).status()).isEqualTo(MagicTaskStatus.READY);
+        assertThat(fixture.auditLogService().entriesFor(plan.id())).hasSize(before);
+        assertThat(tasks.updateTaskStatuses(plan.id(), java.util.List.of(first.id(), second.id()),
+                MagicTaskStatus.BLOCKED, ActorRole.TALENT_COORDINATOR, "coordinator"))
+                .extracting(MagicTask::status).containsExactly(MagicTaskStatus.BLOCKED, MagicTaskStatus.BLOCKED);
+    }
+
+    @Test
+    void groupRejectsTerminalSecondMemberAndDuplicateIdsBeforeAnyWrite() {
+        MagicTask first = createTask();
+        MagicTask second = createTask();
+        second.updateFrom(new MagicTask(second.title(), second.description(), second.requiredTalent(), second.timeWindow(), MagicTaskStatus.COMPLETED, "WEATHER"));
+        int before = fixture.auditLogService().entriesFor(plan.id()).size();
+        assertThatThrownBy(() -> tasks.updateTaskStatuses(plan.id(), java.util.List.of(first.id(), second.id()), MagicTaskStatus.BLOCKED,
+                ActorRole.TALENT_COORDINATOR, "coordinator")).isInstanceOf(DomainValidationException.class);
+        assertThatThrownBy(() -> tasks.updateTaskStatuses(plan.id(), java.util.List.of(first.id(), first.id()), MagicTaskStatus.BLOCKED,
+                ActorRole.TALENT_COORDINATOR, "coordinator")).isInstanceOf(DomainValidationException.class);
+        assertThat(first.status()).isEqualTo(MagicTaskStatus.READY);
+        assertThat(second.status()).isEqualTo(MagicTaskStatus.COMPLETED);
+        assertThat(fixture.auditLogService().entriesFor(plan.id())).hasSize(before);
+    }
+
+    @Test
+    void executionCompletionAlsoRequiresActiveSeason() {
+        MagicTask task = createTask();
+        task.updateFrom(new MagicTask(task.title(), task.description(), task.requiredTalent(), task.timeWindow(), MagicTaskStatus.READY, "WEATHER"));
+        var repository = org.mockito.Mockito.mock(com.seasonplan.work.application.port.MagicTaskRepository.class);
+        var assignments = org.mockito.Mockito.mock(com.seasonplan.work.application.port.FairyAssignmentRepository.class);
+        var events = org.mockito.Mockito.mock(com.seasonplan.work.application.port.WorkExecutionRepository.class);
+        var policy = org.mockito.Mockito.mock(com.seasonplan.work.application.port.WorkExecutionPolicy.class);
+        org.mockito.Mockito.when(repository.findById(task.id())).thenReturn(java.util.Optional.of(task));
+        org.mockito.Mockito.when(assignments.findByMagicTaskId(task.id())).thenReturn(java.util.List.of(
+                new FairyAssignment(UUID.randomUUID(), task.id(), "fairy", "LEAD", task.requiredTalent(), AssignmentStatus.CONFIRMED, java.time.Instant.now())));
+        var service = new com.seasonplan.work.application.WorkExecutionService(repository, assignments, events,
+                new com.seasonplan.season.application.SeasonQueryService(fixture.seasonRepository()), fixture.auditLogService(),
+                new DirectTestTransaction(), java.time.Clock.systemUTC(), policy);
+        var request = new com.seasonplan.work.api.ExecutionRequest(UUID.randomUUID(), task.id(), com.seasonplan.work.api.ExecutionKind.COMPLETE, null);
+        var actor = new com.seasonplan.identity.api.CurrentActor(UUID.randomUUID(), "coordinator", java.util.Set.of(ActorRole.TALENT_COORDINATOR));
+        assertThatThrownBy(() -> service.record(request, actor)).isInstanceOf(DomainValidationException.class);
+        assertThat(task.status()).isEqualTo(MagicTaskStatus.READY);
+        org.mockito.Mockito.verify(events, org.mockito.Mockito.never()).insert(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void completionIsForbiddenBeforeActiveEvenWithConfirmedAssignment() {
+        MagicTask task = createTask();
+        assign(task, "fairy", AssignmentStatus.CONFIRMED);
+        var completed = new MagicTask(task.title(), task.description(), task.requiredTalent(), task.timeWindow(), MagicTaskStatus.COMPLETED, "WEATHER");
+        assertThatThrownBy(() -> tasks.updateTask(task.id(), completed, ActorRole.TALENT_COORDINATOR, "coordinator"))
+                .isInstanceOf(DomainValidationException.class);
+        assertThat(tasks.get(task.id()).status()).isEqualTo(MagicTaskStatus.READY);
     }
 
     @Test
@@ -185,6 +248,7 @@ class MagicTaskServiceTest {
     void taskCompletionIsAuditedAndTerminal() {
         MagicTask task = createTask();
         assign(task, "fairy", AssignmentStatus.CONFIRMED);
+        activatePlan();
         tasks.updateTask(task.id(), new MagicTask(task.title(), task.description(), task.requiredTalent(), task.timeWindow(), MagicTaskStatus.COMPLETED, "WEATHER"), ActorRole.TALENT_COORDINATOR, "coordinator");
         int before = fixture.auditLogService().entriesFor(plan.id()).size();
         assertThat(fixture.auditLogService().entriesFor(plan.id())).extracting(AuditLogEntry::action).contains(AuditAction.MAGIC_TASK_UPDATED);
@@ -243,6 +307,14 @@ class MagicTaskServiceTest {
         assertThat(fixture.auditLogService().entriesFor(plan.id())).hasSize(auditCount);
         assertThat(tasks.updateTask(later.id(), new MagicTask("Renamed", "", "SPRING_WEATHER", laterWindow, MagicTaskStatus.READY),
                 ActorRole.TALENT_COORDINATOR, "coordinator").title()).isEqualTo("Renamed");
+    }
+
+    private void activatePlan() {
+        var active = fixture.seasonRepository().findById(plan.id()).orElseThrow();
+        var now = java.time.Instant.parse("2026-03-01T10:00:00Z");
+        active.markRitualReady("coordinator", now);
+        active.activate(new com.seasonplan.season.api.SeasonLifecycle.RitualEvidence(UUID.randomUUID(), plan.id(), true), "coordinator", now);
+        fixture.seasonRepository().save(active);
     }
 
     private MagicTask createTask() {

@@ -137,7 +137,7 @@ class PostgresExecutionRepositoriesTest {
         var draft=api.generate(id,"Correction results",guardian);
         org.mockito.Mockito.when(pollenPort.usage(id)).thenReturn(java.util.Optional.of(new com.seasonplan.pollen.domain.PollenUsage(reserve,BigDecimal.TEN,BigDecimal.ONE,"two")));
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/season-plans/"+id+"/reports/"+draft.id()+"/approve")).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest());
-        assertThat(seasons.get(id).status()).isEqualTo(com.seasonplan.season.domain.SeasonPlanStatus.CORRECTION);
+        assertThat(seasons.get(id).status()).isEqualTo(com.seasonplan.season.domain.SeasonPlanStatus.ACTIVE);
         var current=api.generate(id,"Current results",guardian);
         var failedAudit=org.mockito.Mockito.mock(com.seasonplan.audit.api.AuditTrail.class);
         org.mockito.Mockito.when(failedAudit.append(org.mockito.ArgumentMatchers.eq(id),org.mockito.ArgumentMatchers.eq(AuditAction.SEASON_PLAN_COMPLETED),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString())).thenThrow(new IllegalStateException("completion audit failed"));
@@ -146,7 +146,7 @@ class PostgresExecutionRepositoriesTest {
         int beforeAudit=audit.entriesFor(id).size();
         assertThatThrownBy(()->failedOwner.approveAndComplete(id,current.id(),com.seasonplan.identity.api.ActorRole.CHIEF_GUARDIAN,"guardian","explicit-test-combined-v1")).isInstanceOf(IllegalStateException.class);
         assertThat(repository.latestApproved(id)).isEmpty();
-        assertThat(seasons.get(id).status()).isEqualTo(com.seasonplan.season.domain.SeasonPlanStatus.CORRECTION);
+        assertThat(seasons.get(id).status()).isEqualTo(com.seasonplan.season.domain.SeasonPlanStatus.ACTIVE);
         assertThat(audit.entriesFor(id)).hasSize(beforeAudit);
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/season-plans/"+id+"/reports/"+current.id()+"/approve")).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
         assertThat(seasons.get(id).status()).isEqualTo(com.seasonplan.season.domain.SeasonPlanStatus.COMPLETED);
@@ -556,7 +556,7 @@ class PostgresExecutionRepositoriesTest {
         service.record(id, observe.apply("north", "no-directive"), actor);
         assertThat(seasons.get(id).status()).isEqualTo(com.seasonplan.season.domain.SeasonPlanStatus.ACTIVE);
         var recorded = service.record(id, correctionInput, actor);
-        assertThat(seasons.get(id).status()).isEqualTo(com.seasonplan.season.domain.SeasonPlanStatus.CORRECTION);
+        assertThat(seasons.get(id).status()).isEqualTo(com.seasonplan.season.domain.SeasonPlanStatus.ACTIVE);
         assertThat(service.record(id, correctionInput, actor)).usingRecursiveComparison()
                 .withComparatorForType(BigDecimal::compareTo, BigDecimal.class).isEqualTo(recorded);
         assertThat(metrics.forPlan(id)).hasSize(2);
@@ -571,7 +571,7 @@ class PostgresExecutionRepositoriesTest {
         service.record(id, observe.apply("north", "enter-correction"), actor);
         service.record(id, observe.apply("north", "critical"), actor);
         service.record(id, observe.apply("north", "enter-correction"), actor);
-        assertThat(seasons.get(id).status()).isEqualTo(com.seasonplan.season.domain.SeasonPlanStatus.EMERGENCY);
+        assertThat(seasons.get(id).status()).isEqualTo(com.seasonplan.season.domain.SeasonPlanStatus.ACTIVE);
         assertThat(audit.entriesFor(id)).filteredOn(e -> e.action() == AuditAction.SEASON_OPERATIONAL_DECISION).hasSize(1);
         assertThat(audit.entriesFor(id)).filteredOn(e -> e.action() == AuditAction.SEASON_EMERGENCY_ENTERED).hasSize(1);
         jdbc.update("update season_plans set status = 'COMPLETED' where id = ?", id);

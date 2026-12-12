@@ -22,14 +22,14 @@ import static org.mockito.Mockito.when;
 
 class ReportingDeliveryTest {
  @Test void publicOwnerDeniesUnconfiguredApprovalAndPreservesDraft() {
-  var f=new ExecutionTestFixture(SeasonPlanStatus.CORRECTION);f.successfulSources();
+  var f=new ExecutionTestFixture(SeasonPlanStatus.ACTIVE);f.successfulSources();
   var policies=new UnavailableReportPolicies();
   var api=new com.seasonplan.reporting.application.SeasonReportingService(f.completion,f.reportPort,new com.seasonplan.season.application.SeasonQueryService(f.plans),f.transactions,f.audit,f.clock,policies,policies,policies,new SnapshotReportExporter());
   var planner=new com.seasonplan.identity.api.CurrentActor(java.util.UUID.randomUUID(),"planner",java.util.Set.of(com.seasonplan.identity.api.ActorRole.FAIRY_PLANNER));
   var guardian=new com.seasonplan.identity.api.CurrentActor(java.util.UUID.randomUUID(),"guardian",java.util.Set.of(com.seasonplan.identity.api.ActorRole.CHIEF_GUARDIAN));
   var draft=api.generate(f.plan.id(),"Initial correction",planner);
   assertThatThrownBy(()->api.approve(f.plan.id(),draft.id(),guardian)).isInstanceOf(IllegalStateException.class).hasMessageContaining("policy");
-  assertThat(f.plans.findById(f.plan.id()).orElseThrow().status()).isEqualTo(SeasonPlanStatus.CORRECTION);
+  assertThat(f.plans.findById(f.plan.id()).orElseThrow().status()).isEqualTo(SeasonPlanStatus.ACTIVE);
  }
  @Test void reportReadUsesAccountUuidWhenCreatorIsAnAccount() {
   var fixture = new ExecutionTestFixture(SeasonPlanStatus.ACTIVE);

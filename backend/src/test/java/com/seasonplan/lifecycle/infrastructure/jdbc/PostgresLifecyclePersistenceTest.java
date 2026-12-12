@@ -1510,7 +1510,7 @@ class PostgresLifecyclePersistenceTest {
         var recorded = monitoring.record(plan.id(), input, ActorRole.CLIMATE_BALANCER, "balancer");
         var replay = monitoring.record(plan.id(), input, ActorRole.CLIMATE_BALANCER, "balancer");
         assertThat(replay.id()).isEqualTo(recorded.id());
-        assertThat(seasonPlanRepository.findById(plan.id()).orElseThrow().status()).isEqualTo(SeasonPlanStatus.EMERGENCY);
+        assertThat(seasonPlanRepository.findById(plan.id()).orElseThrow().status()).isEqualTo(SeasonPlanStatus.ACTIVE);
         assertThat(metrics.forPlan(plan.id())).hasSize(1);
         assertThat(incidents.forPlan(plan.id())).hasSize(1);
         assertThat(corrections.forPlan(plan.id())).hasSize(1);

@@ -1,6 +1,7 @@
 package com.seasonplan.bootstrap;
 import com.seasonplan.monitoring.application.*;import com.seasonplan.monitoring.application.port.*;import com.seasonplan.monitoring.adapter.in.scheduling.MetricImportScheduler;import com.seasonplan.monitoring.adapter.out.http.RestMetricSourceClient;import com.seasonplan.monitoring.adapter.out.persistence.JdbcMetricImportJobs;import com.seasonplan.monitoring.api.MetricIngestion;import com.seasonplan.season.api.CommandTransaction;import com.seasonplan.audit.api.AuditTrail;import com.seasonplan.shared.http.TrustedJsonClient;import com.fasterxml.jackson.databind.ObjectMapper;import org.springframework.context.annotation.*;import org.springframework.boot.autoconfigure.condition.*;import org.springframework.core.env.Environment;import org.springframework.jdbc.core.JdbcTemplate;import java.time.*;import java.net.URI;import java.util.UUID;
 @Configuration
+@Profile("!dev")
 @ConditionalOnProperty(name="seasonplan.metric-source.base-url")
 public class MetricSourceConfiguration {
  @Bean @ConditionalOnMissingBean(MetricSourcePolicy.class) MetricSourcePolicy metricSourcePolicy(){return new UnavailableMetricSourcePolicy();}

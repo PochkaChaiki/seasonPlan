@@ -10,7 +10,7 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import java.util.function.Supplier;
 
 /** SMTP transport; the stable event-id header is correlation data, not an exactly-once guarantee. */
-public class SmtpNotificationEmailGateway {
+public class SmtpNotificationEmailGateway implements com.seasonplan.notification.application.port.NotificationEmailGateway {
     private final Supplier<JavaMailSender> sender;
     private final NotificationRecipientResolver recipients;
     private final String from;
@@ -21,7 +21,7 @@ public class SmtpNotificationEmailGateway {
         this.from = from;
     }
 
-    public void send(NotificationOutbox.Event event, String recipientId) {
+    @Override public void send(NotificationOutbox.Event event, String recipientId) {
         JavaMailSender transport = sender.get();
         if (transport == null) throw new IllegalStateException("SMTP delivery is not configured");
         String address = recipients.emailAddress(recipientId);

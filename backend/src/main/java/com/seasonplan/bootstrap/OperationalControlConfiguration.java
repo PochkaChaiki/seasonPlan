@@ -24,11 +24,23 @@ import java.time.Clock;
 class OperationalControlConfiguration {
     @Bean PollenResources pollenResources(PollenService pollen, JdbcTemplate jdbc, ObjectMapper json, SeasonQueries seasons,
             ApprovedReportEvidence reports, ObjectProvider<PollenDemandPolicy> demand, ObjectProvider<PollenAmendmentPolicy> amendment,
-            CommandTransaction transactions, AuditTrail audit, Clock clock) {
+            CommandTransaction transactions, AuditTrail audit, Clock clock, org.springframework.core.env.Environment environment) {
         return new PollenResourcesService(pollen, new JdbcPollenDemandReceipts(jdbc, json), new ArchivedPollenDemandHistory(seasons, reports)::archivedUsage,
-                demand.getIfAvailable(() -> (input, actor) -> { throw new PollenPolicyUnavailableException("pollen-demand-v1"); }),
-                amendment.getIfAvailable(() -> (command, plan, reservation, capability, actor) -> { throw new PollenPolicyUnavailableException("pollen-amendment-policy-v1"); }),
+                demand.getIfAvailable(() -> demandFallback(environment)),
+                amendment.getIfAvailable(() -> amendmentFallback(environment)),
                 seasons, transactions, audit, clock);
+    }
+
+    static PollenDemandPolicy demandFallback(org.springframework.core.env.Environment environment) {
+        if (environment.acceptsProfiles(org.springframework.core.env.Profiles.of("(dev | test) & !prod & !production")))
+            return new EducationalPollenDemandPolicy();
+        return (input, actor) -> { throw new PollenPolicyUnavailableException("pollen-demand-v1"); };
+    }
+
+    static PollenAmendmentPolicy amendmentFallback(org.springframework.core.env.Environment environment) {
+        if (environment.acceptsProfiles(org.springframework.core.env.Profiles.of("(dev | test) & !prod & !production")))
+            return new EducationalPollenAmendmentPolicy();
+        return (command, plan, reservation, capability, actor) -> { throw new PollenPolicyUnavailableException("pollen-amendment-policy-v1"); };
     }
 
     @Bean OperationalSeasonControl operationalSeasonControl(SeasonPlanRepository plans, JdbcTemplate jdbc, ObjectMapper json,

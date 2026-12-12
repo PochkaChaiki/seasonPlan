@@ -32,9 +32,9 @@ public final class WorkExecutionService implements WorkExecution {
         this.audit = audit; this.transactions = transactions; this.clock = clock; this.policy = policy;
     }
     public ExecutionFacts record(ExecutionRequest request, CurrentActor actor) {
-        policy.require(actor, request);
         UUID planId = task(request.taskId()).seasonPlanId();
         return transactions.execute(planId, () -> {
+            policy.require(actor, request);
             var prior = events.find(request.operationId());
             if (prior.isPresent()) {
                 WorkExecutionRules.requireReplay(prior.get(), request, actor.userId().toString());
@@ -51,6 +51,7 @@ public final class WorkExecutionService implements WorkExecution {
                 emergency.requireAllowed(plan, new EmergencyRestrictions.Attempt(operation, task.id(), task.category()), actor.roles(), actor.userId().toString());
             }
             if (request.kind() == ExecutionKind.COMPLETE) {
+                TaskPreparationPolicy.requireCompletionSeason(plan.status());
                 var completed = new MagicTask(task.title(), task.description(), task.requiredTalent(), task.timeWindow(), MagicTaskStatus.COMPLETED, task.category());
                 TaskPreparationPolicy.validateUpdate(task, completed, plan.executionRules(), attached);
                 task.updateFrom(completed);

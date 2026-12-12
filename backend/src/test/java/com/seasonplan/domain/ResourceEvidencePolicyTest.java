@@ -13,12 +13,21 @@ import static org.assertj.core.api.Assertions.*;
 
 class ResourceEvidencePolicyTest {
     private final UUID plan = UUID.randomUUID();
-    @ParameterizedTest @EnumSource(Status.class)
-    void matchingAuthoritativeConfirmationRetainsExistingReplacementSemantics(Status latestStatus) {
-        var latest = new Reservation(UUID.randomUUID(), plan, latestStatus, "denied", 1L, false);
+    @Test void approvalRequiresLatestConfirmation() {
         var confirmed = new Reservation(UUID.randomUUID(), plan, Status.CONFIRMED, "accepted", 1L, false);
-        assertThat(SeasonPlanPolicy.requireReservation(plan, Optional.of(latest))).isSameAs(latest);
-        assertThatCode(() -> SeasonPlanPolicy.requireFundingForApproval(plan, 1, latest, Optional.of(confirmed))).doesNotThrowAnyException();
+        var rejected = new Reservation(UUID.randomUUID(), plan, Status.REJECTED, "denied", 1L, false);
+        var unrelated = new Reservation(UUID.randomUUID(), plan, Status.CONFIRMED, "accepted", 1L, false);
+        assertThat(SeasonPlanPolicy.requireReservation(plan, Optional.of(confirmed))).isSameAs(confirmed);
+        assertThatCode(() -> SeasonPlanPolicy.requireFundingForApproval(plan, 1, confirmed, Optional.of(confirmed))).doesNotThrowAnyException();
+        assertThatThrownBy(() -> SeasonPlanPolicy.requireFundingForApproval(plan, 1, rejected, Optional.of(confirmed))).isInstanceOf(DomainValidationException.class);
+        assertThatThrownBy(() -> SeasonPlanPolicy.requireFundingForApproval(plan, 1, confirmed, Optional.of(unrelated)))
+                .isInstanceOf(DomainValidationException.class);
+    }
+    @Test void pendingReplacementBlocksApprovalEvenWithAnOlderConfirmation() {
+        var pending = new Reservation(UUID.randomUUID(), plan, Status.PENDING, null, 1L, false);
+        var confirmed = new Reservation(UUID.randomUUID(), plan, Status.CONFIRMED, "accepted", 1L, false);
+        assertThatThrownBy(() -> SeasonPlanPolicy.requireFundingForApproval(plan, 1, pending, Optional.of(confirmed)))
+                .isInstanceOf(DomainValidationException.class);
     }
     @ParameterizedTest @EnumSource(Status.class)
     void missingAuthoritativeConfirmationCannotApproveOrReturnBasedOnLookup(Status status) {

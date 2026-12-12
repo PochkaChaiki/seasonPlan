@@ -50,7 +50,26 @@ integrations:
 spring:
   config:
     activate:
-      on-profile: dev
+      on-profile: "dev & !prod & !production"
 integrations:
   pollen-tree:
     mode: ${POLLEN_TREE_MODE:fake}
+seasonplan:
+  execution-rules:
+    version: educational-v1
+    required-events: LAUNCH_VALIDATED
+    metrics:
+      temperature: { tolerance: 2, owner: CLIMATE_BALANCER, response-seconds: 3600 }
+      humidity: { tolerance: 2, owner: CLIMATE_BALANCER, response-seconds: 3600 }
+      pollen_density: { tolerance: 2, owner: CLIMATE_BALANCER, response-seconds: 3600 }
+  deadline-jobs:
+    correction-enabled: true
+    correction-delay-ms: 300000
+  incident-rules:
+    version: educational-v1
+    severity:
+      RITUAL: HIGH
+      POLLEN: HIGH
+      CLIMATE: HIGH
+      ASSIGNMENT: HIGH
+      SECURITY: HIGH

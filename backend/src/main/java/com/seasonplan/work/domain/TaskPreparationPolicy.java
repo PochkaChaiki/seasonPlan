@@ -12,8 +12,11 @@ public final class TaskPreparationPolicy {
 
     public static void requirePlanStatus(SeasonPlanStatus status, boolean creating) {
         if (creating && status != SeasonPlanStatus.APPROVED) reject("seasonPlanStatus", "tasks can only be created for APPROVED plans");
-        if (!creating && !EnumSet.of(SeasonPlanStatus.APPROVED, SeasonPlanStatus.RITUAL_READY, SeasonPlanStatus.ACTIVE,
-                SeasonPlanStatus.CORRECTION, SeasonPlanStatus.EMERGENCY).contains(status)) reject("status", "operation is not allowed in " + status);
+        if (!creating && !EnumSet.of(SeasonPlanStatus.APPROVED, SeasonPlanStatus.RITUAL_READY, SeasonPlanStatus.ACTIVE).contains(status)) reject("status", "operation is not allowed in " + status);
+    }
+
+    public static void requireCompletionSeason(SeasonPlanStatus status) {
+        if (status != SeasonPlanStatus.ACTIVE) reject("status", "task completion requires an ACTIVE season");
     }
 
     public static void validateCreation(MagicTask task, ExecutionRuleSnapshot rules) {

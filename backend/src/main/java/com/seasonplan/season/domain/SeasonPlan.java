@@ -296,7 +296,7 @@ public class SeasonPlan {
     }
 
     public void completeReadinessChecklistItem(String key, String actorId, Instant now) {
-        if (status == SeasonPlanStatus.COMPLETED || status == SeasonPlanStatus.ARCHIVED || status == SeasonPlanStatus.CANCELLED) {
+        if (status == SeasonPlanStatus.COMPLETED || status == SeasonPlanStatus.ARCHIVED) {
             throw new DomainValidationException(Map.of("status", List.of("terminal season readiness is immutable")));
         }
         readinessChecklist.stream()
@@ -326,58 +326,17 @@ public class SeasonPlan {
         }
     }
 
-    public boolean enterEmergency(String actorId, Instant now) {
-        if (status == SeasonPlanStatus.EMERGENCY) return false;
-        if (!status.canTransitionTo(SeasonPlanStatus.EMERGENCY)) {
-            throw new DomainValidationException(Map.of("status", List.of("emergency is not allowed in " + status)));
-        }
-        this.status = SeasonPlanStatus.EMERGENCY;
-        touch(actorId, now);
-        return true;
-    }
-
-    public void enterCorrection(String actorId, Instant now) {
-        requireStatus(SeasonPlanStatus.ACTIVE, "only ACTIVE seasons can enter correction");
-        status = SeasonPlanStatus.CORRECTION;
-        touch(actorId, now);
-    }
-
     public boolean enterMetricCorrection(MetricCorrectionEvidence evidence, String actorId, Instant now) {
         if (!id.equals(evidence.seasonPlanId()) || materialRevision() != evidence.targetRevision()) {
             throw new DomainValidationException(Map.of("metric", List.of("assessment must match the current season revision")));
         }
-        if (status == SeasonPlanStatus.CORRECTION || status == SeasonPlanStatus.EMERGENCY) return false;
-        enterCorrection(actorId, now);
-        return true;
-    }
-
-    public void resumeAfterCorrection(String actorId, Instant now) {
-        requireStatus(SeasonPlanStatus.CORRECTION, "only CORRECTION seasons can resume");
-        status = SeasonPlanStatus.ACTIVE;
-        touch(actorId, now);
-    }
-
-    public void recoverActive(String actorId, Instant now) {
-        requireStatus(SeasonPlanStatus.EMERGENCY, "recovery requires EMERGENCY");
-        status = SeasonPlanStatus.ACTIVE;
-        touch(actorId, now);
-    }
-
-    public void recoverCorrection(String actorId, Instant now) {
-        requireStatus(SeasonPlanStatus.EMERGENCY, "recovery requires EMERGENCY");
-        status = SeasonPlanStatus.CORRECTION;
-        touch(actorId, now);
-    }
-
-    public void cancel(String actorId, Instant now) {
-        OperationalSeasonRules.requireState(com.seasonplan.season.api.OperationalSeasonControl.Kind.CANCEL, status);
-        status = SeasonPlanStatus.CANCELLED;
-        touch(actorId, now);
+        requireStatus(SeasonPlanStatus.ACTIVE, "metric correction requires ACTIVE season");
+        return false;
     }
 
     public void complete(ReportEvidence report, String actorId, Instant now) {
-        if (status != SeasonPlanStatus.ACTIVE && status != SeasonPlanStatus.CORRECTION) {
-            throw new DomainValidationException(Map.of("status", List.of("only ACTIVE or CORRECTION plans can be completed")));
+        if (status != SeasonPlanStatus.ACTIVE) {
+            throw new DomainValidationException(Map.of("status", List.of("only ACTIVE plans can be completed")));
         }
         requireApprovedReport(report);
         this.status = SeasonPlanStatus.COMPLETED;

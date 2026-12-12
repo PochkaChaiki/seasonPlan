@@ -1,6 +1,6 @@
 package com.seasonplan.notification.adapter.out.persistence;
 
-import com.seasonplan.notification.adapter.out.mail.SmtpNotificationEmailGateway;
+import com.seasonplan.notification.application.port.NotificationEmailGateway;
 
 import com.seasonplan.notification.api.NotificationDeliveryGateway;
 import com.seasonplan.notification.api.NotificationOutbox;
@@ -12,9 +12,9 @@ import java.util.UUID;
 /** Durable in-app sink and replaceable SMTP transport. */
 public class JdbcNotificationDeliveryGateway implements NotificationDeliveryGateway {
     private final JdbcTemplate jdbc;
-    private final SmtpNotificationEmailGateway email;
+    private final NotificationEmailGateway email;
 
-    public JdbcNotificationDeliveryGateway(JdbcTemplate jdbc, SmtpNotificationEmailGateway email) {
+    public JdbcNotificationDeliveryGateway(JdbcTemplate jdbc, NotificationEmailGateway email) {
         this.jdbc = jdbc;
         this.email = email;
     }

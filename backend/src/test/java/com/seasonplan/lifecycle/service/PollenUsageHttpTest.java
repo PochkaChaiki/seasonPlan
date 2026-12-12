@@ -16,7 +16,7 @@ class PollenUsageHttpTest {
   UUID reservation = UUID.randomUUID(); var client = mock(PollenTreeClient.class);
   var service = PollenTestServices.create(new SeasonQueryService(f.plans), client, () -> f.outbox, f.transactions, f.audit, f.clock);
   when(client.summary(f.plan.id())).thenReturn(Optional.empty());
-  var mvc = MockMvcBuilders.standaloneSetup(new PollenExecutionController(new com.seasonplan.pollen.application.PollenOperationsFacade(service), mock(CurrentActorProvider.class))).setControllerAdvice(new LifecycleExceptionHandler()).build();
+  var mvc = MockMvcBuilders.standaloneSetup(new PollenExecutionController(new com.seasonplan.pollen.application.PollenOperationsFacade(service), mock(CurrentActorProvider.class), mock(PlanReadAccess.class))).setControllerAdvice(new LifecycleExceptionHandler()).build();
   mvc.perform(get("/season-plans/{id}/pollen-usage", f.plan.id())).andExpect(status().isNotFound());
   verify(client).summary(f.plan.id()); verify(client, never()).summary(reservation);
   when(client.requestReservation(eq(f.plan.id()), any(UUID.class), eq(100), eq("guardian"))).thenThrow(new PollenTreeUnavailableException("lost"));

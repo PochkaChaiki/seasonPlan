@@ -35,8 +35,7 @@ public class PollenTreeIntegrationConfiguration {
     @Bean
     @ConditionalOnProperty(prefix = "integrations.pollen-tree", name = "mode", havingValue = "fake")
     FakePollenTreeClient fakePollenTreeClient(Settings settings, Environment environment) {
-        if (environment.acceptsProfiles(Profiles.of("prod"))
-                || !environment.acceptsProfiles(Profiles.of("dev", "test"))) {
+        if (!environment.acceptsProfiles(Profiles.of("(dev | test) & !prod & !production"))) {
             throw new IllegalStateException("Pollen Tree fake requires dev/test and is forbidden in prod");
         }
         return new FakePollenTreeClient(settings.fakeCapacityGrams());

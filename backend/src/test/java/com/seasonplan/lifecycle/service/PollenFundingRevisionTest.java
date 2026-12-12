@@ -8,6 +8,23 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.*;
 
 class PollenFundingRevisionTest {
+    @Test void pendingReplacementBlocksApprovalAndRejectedReplacementLeavesVerifiedPlan() {
+        var f = SeasonPlanTestFixture.create();
+        var plans = f.seasonPlanService();
+        var pollen = f.pollenService();
+        var plan = plans.createDraft(SeasonPlanTestFixture.validPlanDraft("planner"), ActorRole.FAIRY_PLANNER, "planner");
+        plans.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, "planner");
+        var first = pollen.requestReservation(plan.id(), 100, ActorRole.POLLEN_GUARDIAN, "guardian");
+        pollen.confirmReservation(first.id(), 100, "original", ActorRole.POLLEN_GUARDIAN, "guardian");
+        plans.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "chief");
+        var replacement = pollen.requestReservation(plan.id(), java.util.UUID.randomUUID(), 120, ActorRole.POLLEN_GUARDIAN, "guardian");
+        assertThat(plans.calculateChecklist(plan.id())).containsKey("pollen-confirmed");
+        assertThatThrownBy(() -> plans.approve(plan.id(), "pending", ActorRole.CHIEF_GUARDIAN, "chief"))
+                .isInstanceOf(DomainValidationException.class);
+        pollen.rejectReservation(replacement.id(), "not needed", ActorRole.POLLEN_GUARDIAN, "guardian");
+        assertThat(plans.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.VERIFIED);
+    }
+
     @Test void oldConfirmationCannotApproveEditedMaterialAndNewConfirmationRestoresEligibility() {
         var f = SeasonPlanTestFixture.create();
         var plans = f.seasonPlanService();

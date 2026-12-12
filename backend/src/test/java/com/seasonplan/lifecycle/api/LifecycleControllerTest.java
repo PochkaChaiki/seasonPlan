@@ -111,8 +111,16 @@ class LifecycleControllerTest {
     }
 
     private MockMvc historyMvc(SeasonPlanTestFixture fixture, CurrentActor actor) {
+        var browse = org.mockito.Mockito.mock(com.seasonplan.season.api.SeasonBrowseQueries.class);
+        org.mockito.Mockito.when(browse.getSummary(org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            var plan = fixture.seasonPlanning().get(invocation.getArgument(0));
+            return new com.seasonplan.season.api.SeasonBrowseQueries.Summary(plan.id(), plan.seasonType(), plan.status(), plan.createdBy(), plan.updatedBy(), plan.createdAt(), plan.updatedAt(), plan.materialRevision());
+        });
+        var users = org.mockito.Mockito.mock(com.seasonplan.identity.api.UserReferenceQueries.class);
+        org.mockito.Mockito.when(users.findActiveUser(actor.userId())).thenReturn(java.util.Optional.of(new com.seasonplan.identity.api.UserReferenceQueries.UserReference(actor.userId(), actor.username())));
+        var access = new com.seasonplan.workflows.adapter.in.web.PlanReadAccess(() -> actor, browse, users);
         return MockMvcBuilders.standaloneSetup(new LifecycleController(
-                fixture.seasonPlanning(), fixture.pollenOperations(), fixture.workPreparation(), () -> actor))
+                fixture.seasonPlanning(), fixture.pollenOperations(), fixture.workPreparation(), () -> actor, access))
                 .setControllerAdvice(new LifecycleExceptionHandler(), new UserAdministrationExceptionHandler()).build();
     }
 
@@ -148,16 +156,14 @@ class LifecycleControllerTest {
         coordinatorMvc.perform(post("/tasks/{id}/assignments", pollenTaskId).contentType(MediaType.APPLICATION_JSON).content("""
                 {"fairyId":"fairy-2", "role":"WEATHER_WEAVER", "talent":"SPRING_WEATHER", "status":"CONFIRMED"}
                 """)).andExpect(status().isOk());
+        int auditCount = fixture.auditLogService().entriesFor(plan.id()).size();
         for (String[] task : List.of(new String[]{taskId, "WEATHER", "Prepare weather", "Align winds"}, new String[]{pollenTaskId, "POLLEN", "Prepare pollen", "Prepare"})) {
             String body = "{\"title\":\"" + task[2] + "\",\"description\":\"" + task[3] + "\",\"requiredTalent\":\"SPRING_WEATHER\",\"timeWindow\":{\"start\":\"2026-03-01T09:00:00\",\"end\":\"2026-03-01T10:00:00\"},\"status\":\"COMPLETED\",\"category\":\"" + task[1] + "\"}";
-            coordinatorMvc.perform(patch("/tasks/{id}", task[0]).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
+            coordinatorMvc.perform(patch("/tasks/{id}", task[0]).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.status").isArray());
         }
-        int auditCount = fixture.auditLogService().entriesFor(plan.id()).size();
-        coordinatorMvc.perform(patch("/tasks/{id}", taskId).contentType(MediaType.APPLICATION_JSON).content("""
-                {"title":"Prepare weather", "description":"Align winds", "requiredTalent":"SPRING_WEATHER", "timeWindow":{"start":"2026-03-01T09:00:00", "end":"2026-03-01T10:00:00"}, "status":"READY", "category":"WEATHER"}
-                """)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.task").isArray());
         org.assertj.core.api.Assertions.assertThat(fixture.auditLogService().entriesFor(plan.id())).hasSize(auditCount);
-        org.assertj.core.api.Assertions.assertThat(fixture.magicTaskService().get(UUID.fromString(taskId)).status()).isEqualTo(com.seasonplan.work.domain.MagicTaskStatus.COMPLETED);
+        org.assertj.core.api.Assertions.assertThat(fixture.magicTaskService().get(UUID.fromString(taskId)).status()).isEqualTo(com.seasonplan.work.domain.MagicTaskStatus.READY);
         coordinatorMvc.perform(get("/season-plans/{id}/readiness", plan.id()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.ready").value(false));
         for (String key : List.of("calendar-reviewed", "roles-reviewed")) {
