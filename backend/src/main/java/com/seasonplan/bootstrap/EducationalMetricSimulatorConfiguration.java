@@ -22,25 +22,56 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 @Configuration
 @Profile("dev")
-@ConditionalOnProperty(name="seasonplan.metric-simulator.enabled", havingValue="true")
+@ConditionalOnProperty(name = "seasonplan.metric-simulator.enabled", havingValue = "true")
 public class EducationalMetricSimulatorConfiguration {
- @Bean EducationalMetricSimulator educationalMetricSimulator(Environment env, SeasonQueries seasons, Clock clock) {
-  return new EducationalMetricSimulator(UUID.fromString(env.getRequiredProperty("seasonplan.metric-simulator.plan-id")),
-    env.getRequiredProperty("seasonplan.metric-simulator.territory"),
-    env.getProperty("seasonplan.metric-simulator.poll-seconds", Integer.class, 60), seasons, clock);
- }
- @Bean MetricImportJobs simulatorMetricImportJobs(JdbcTemplate jdbc) { return new JdbcMetricImportJobs(jdbc); }
- @Bean MetricImportService simulatorMetricImportService(MetricImportJobs jobs, EducationalMetricSimulator simulator,
-   MetricIngestion ingestion, CommandTransaction tx, AuditTrail audit, Clock clock) {
-  return new MetricImportService(jobs, simulator, ingestion, tx, audit, simulator, clock);
- }
- @Bean MetricImportScheduler simulatorMetricImportScheduler(MetricImportService worker) { return new MetricImportScheduler(worker); }
- @Bean ApplicationRunner provisionSimulatorMetricSource(MetricImportJobs jobs, Environment env, Clock clock, EducationalMetricSimulator simulator) {
-  return args -> {
-   UUID plan = UUID.fromString(env.getRequiredProperty("seasonplan.metric-simulator.plan-id"));
-   String source = EducationalMetricSimulator.SOURCE;
-   UUID id = UUID.nameUUIDFromBytes(("metric-source:" + plan + ":" + source).getBytes(StandardCharsets.UTF_8));
-   jobs.ensure(id, plan, source, env.getProperty("seasonplan.metric-simulator.poll-seconds", Integer.class, 60), 1, clock.instant());
-  };
- }
+  @Bean
+  EducationalMetricSimulator educationalMetricSimulator(
+      Environment env, SeasonQueries seasons, Clock clock) {
+    return new EducationalMetricSimulator(
+        UUID.fromString(env.getRequiredProperty("seasonplan.metric-simulator.plan-id")),
+        env.getRequiredProperty("seasonplan.metric-simulator.territory"),
+        env.getProperty("seasonplan.metric-simulator.poll-seconds", Integer.class, 60),
+        seasons,
+        clock);
+  }
+
+  @Bean
+  MetricImportJobs simulatorMetricImportJobs(JdbcTemplate jdbc) {
+    return new JdbcMetricImportJobs(jdbc);
+  }
+
+  @Bean
+  MetricImportService simulatorMetricImportService(
+      MetricImportJobs jobs,
+      EducationalMetricSimulator simulator,
+      MetricIngestion ingestion,
+      CommandTransaction tx,
+      AuditTrail audit,
+      Clock clock) {
+    return new MetricImportService(jobs, simulator, ingestion, tx, audit, simulator, clock);
+  }
+
+  @Bean
+  MetricImportScheduler simulatorMetricImportScheduler(MetricImportService worker) {
+    return new MetricImportScheduler(worker);
+  }
+
+  @Bean
+  ApplicationRunner provisionSimulatorMetricSource(
+      MetricImportJobs jobs, Environment env, Clock clock, EducationalMetricSimulator simulator) {
+    return args -> {
+      UUID plan = UUID.fromString(env.getRequiredProperty("seasonplan.metric-simulator.plan-id"));
+      String source = EducationalMetricSimulator.SOURCE;
+      UUID id =
+          UUID.nameUUIDFromBytes(
+              ("metric-source:" + plan + ":" + source).getBytes(StandardCharsets.UTF_8));
+      jobs.ensure(
+          id,
+          plan,
+          source,
+          env.getProperty("seasonplan.metric-simulator.poll-seconds", Integer.class, 60),
+          1,
+          clock.instant());
+    };
+  }
 }

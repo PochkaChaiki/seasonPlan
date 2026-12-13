@@ -6,11 +6,18 @@ import java.util.Set;
 import java.util.UUID;
 
 public interface RitualReadinessChecker {
-    public record Readiness(List<String> blockers, List<RitualSession.Participant> participants, Set<String> requiredEvents) {
-        public Readiness {
-            blockers = List.copyOf(blockers); participants = List.copyOf(participants); requiredEvents = Set.copyOf(requiredEvents);
-            if (requiredEvents.isEmpty()) throw new IllegalArgumentException("ritual completion events must be configured");
-        }
+  public record Readiness(
+      List<String> blockers,
+      List<RitualSession.Participant> participants,
+      Set<String> requiredEvents) {
+    public Readiness {
+      blockers = List.copyOf(blockers);
+      participants = List.copyOf(participants);
+      requiredEvents = Set.copyOf(requiredEvents);
+      if (requiredEvents.isEmpty())
+        throw new IllegalArgumentException("ritual completion events must be configured");
     }
-    Readiness inspect(UUID planId);
+  }
+
+  Readiness inspect(UUID planId);
 }

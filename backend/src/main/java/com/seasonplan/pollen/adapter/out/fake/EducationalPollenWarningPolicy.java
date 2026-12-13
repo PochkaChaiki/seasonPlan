@@ -8,12 +8,28 @@ import java.util.List;
 
 /** Historical educational thresholds. Never selected in production by configuration defaults. */
 public final class EducationalPollenWarningPolicy implements PollenConsumptionWarningPolicy {
-    public String version() { return "educational-pollen-warning-v1"; }
-    public String versionForLegacyApplication() { return version(); }
-    public List<Notice> warnings(String version, PollenUsage usage) {
-        if (!version().equals(version)) throw new PollenPolicyUnavailableException("pollen-consumption-warning-v1");
-        return PollenConsumptionPolicy.warnings(usage).stream()
-                .map(w -> new Notice(w.threshold(), PollenConsumptionPolicy.recipients(w),
-                        "Расход пыльцы: " + usage.actualGrams() + " / " + usage.confirmedGrams() + " g")).toList();
-    }
+  public String version() {
+    return "educational-pollen-warning-v1";
+  }
+
+  public String versionForLegacyApplication() {
+    return version();
+  }
+
+  public List<Notice> warnings(String version, PollenUsage usage) {
+    if (!version().equals(version))
+      throw new PollenPolicyUnavailableException("pollen-consumption-warning-v1");
+    return PollenConsumptionPolicy.warnings(usage).stream()
+        .map(
+            w ->
+                new Notice(
+                    w.threshold(),
+                    PollenConsumptionPolicy.recipients(w),
+                    "Расход пыльцы: "
+                        + usage.actualGrams()
+                        + " / "
+                        + usage.confirmedGrams()
+                        + " g"))
+        .toList();
+  }
 }

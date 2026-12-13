@@ -462,13 +462,15 @@
             "format": "uuid"
           },
           "requestedAmount": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "Integer grams; legacy compatibility"
+            "type": "number",
+            "minimum": 0.001,
+            "multipleOf": 0.001,
+            "description": "Exact grams to 0.001; whole-gram numbers remain accepted"
           },
           "confirmedAmount": {
-            "type": "integer",
-            "minimum": 0
+            "type": "number",
+            "minimum": 0.001,
+            "multipleOf": 0.001
           },
           "status": {
             "type": "string",
@@ -522,8 +524,9 @@
             "format": "uuid"
           },
           "requestedAmount": {
-            "type": "integer",
-            "minimum": 1
+            "type": "number",
+            "minimum": 0.001,
+            "multipleOf": 0.001
           },
           "actorId": {
             "type": "string",
@@ -540,8 +543,9 @@
         ],
         "properties": {
           "confirmedAmount": {
-            "type": "integer",
-            "minimum": 1
+            "type": "number",
+            "minimum": 0.001,
+            "multipleOf": 0.001
           },
           "comment": {
             "type": "string"

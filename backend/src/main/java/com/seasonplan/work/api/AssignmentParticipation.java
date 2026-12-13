@@ -5,5 +5,5 @@ import java.util.UUID;
 
 /** Self-confirmation using a trusted authenticated actor and provisioned account linkage. */
 public interface AssignmentParticipation {
-    AssignmentFacts confirm(UUID taskId, UUID assignmentId, CurrentActor actor);
+  AssignmentFacts confirm(UUID taskId, UUID assignmentId, CurrentActor actor);
 }

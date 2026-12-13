@@ -6,10 +6,23 @@ import com.seasonplan.reference.application.port.NaturalCalendarClient;
 import java.util.List;
 import java.util.Objects;
 
-/** Keeps the external calendar port private and snapshots adapter results at the public boundary. */
+/**
+ * Keeps the external calendar port private and snapshots adapter results at the public boundary.
+ */
 public final class CalendarValidationService implements NaturalCalendarValidation {
-    private final NaturalCalendarClient client;
-    public CalendarValidationService(NaturalCalendarClient client) { this.client = Objects.requireNonNull(client); }
-    @Override public Assessment assess(CalendarRequest request) { return client.assess(request); }
-    @Override public List<String> validate(CalendarRequest request) { return List.copyOf(client.validate(request)); }
+  private final NaturalCalendarClient client;
+
+  public CalendarValidationService(NaturalCalendarClient client) {
+    this.client = Objects.requireNonNull(client);
+  }
+
+  @Override
+  public Assessment assess(CalendarRequest request) {
+    return client.assess(request);
+  }
+
+  @Override
+  public List<String> validate(CalendarRequest request) {
+    return List.copyOf(client.validate(request));
+  }
 }

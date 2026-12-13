@@ -6,31 +6,54 @@ import java.util.UUID;
 
 /** Detached audit records. No mutation is exposed to readers. */
 public interface AuditQueries {
-    record Filter(UUID seasonPlanId, String objectId, String actorId, AuditAction action,
-                  Instant from, Instant to, int limit, int offset) {
-        private static final Instant MIN_DATE = Instant.parse("0001-01-01T00:00:00Z");
-        private static final Instant MAX_DATE = Instant.parse("9999-12-31T23:59:59.999999Z");
+  record Filter(
+      UUID seasonPlanId,
+      String objectId,
+      String actorId,
+      AuditAction action,
+      Instant from,
+      Instant to,
+      int limit,
+      int offset) {
+    private static final Instant MIN_DATE = Instant.parse("0001-01-01T00:00:00Z");
+    private static final Instant MAX_DATE = Instant.parse("9999-12-31T23:59:59.999999Z");
 
-        public Filter {
-            if (limit < 1 || limit > 100 || offset < 0 || offset > 100_000
-                    || outOfRange(from) || outOfRange(to) || (from != null && to != null && !from.isBefore(to))
-                    || (objectId != null && (objectId.isBlank() || objectId.length() > 200))
-                    || (actorId != null && (actorId.isBlank() || actorId.length() > 120))) {
-                throw new IllegalArgumentException("invalid audit query filter");
-            }
-        }
-        private static boolean outOfRange(Instant instant) {
-            return instant != null && (instant.isBefore(MIN_DATE) || instant.isAfter(MAX_DATE));
-        }
+    public Filter {
+      if (limit < 1
+          || limit > 100
+          || offset < 0
+          || offset > 100_000
+          || outOfRange(from)
+          || outOfRange(to)
+          || (from != null && to != null && !from.isBefore(to))
+          || (objectId != null && (objectId.isBlank() || objectId.length() > 200))
+          || (actorId != null && (actorId.isBlank() || actorId.length() > 120))) {
+        throw new IllegalArgumentException("invalid audit query filter");
+      }
     }
 
-    record Item(UUID id, UUID seasonPlanId, String objectId, AuditAction action, String actorId,
-                Instant createdAt, String comment, String payloadHash) { }
-
-    record Page(List<Item> items, boolean hasMore) {
-        public Page { items = List.copyOf(items); }
+    private static boolean outOfRange(Instant instant) {
+      return instant != null && (instant.isBefore(MIN_DATE) || instant.isAfter(MAX_DATE));
     }
+  }
 
-    Page search(Filter filter);
-    Page searchVisible(Filter filter, com.seasonplan.identity.api.CurrentActor actor);
+  record Item(
+      UUID id,
+      UUID seasonPlanId,
+      String objectId,
+      AuditAction action,
+      String actorId,
+      Instant createdAt,
+      String comment,
+      String payloadHash) {}
+
+  record Page(List<Item> items, boolean hasMore) {
+    public Page {
+      items = List.copyOf(items);
+    }
+  }
+
+  Page search(Filter filter);
+
+  Page searchVisible(Filter filter, com.seasonplan.identity.api.CurrentActor actor);
 }

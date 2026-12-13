@@ -7,6 +7,9 @@ import com.seasonplan.season.api.SeasonFacts;
 
 /** Local rule permits the existing atomic approval and completion command. */
 public final class EducationalReportSequencingPolicy implements ReportSequencingPolicy {
-    public String version() { return "educational-report-sequencing-v1"; }
-    public void requireApproval(SeasonFacts plan, SeasonReport report, CurrentActor actor) { }
+  public String version() {
+    return "educational-report-sequencing-v1";
+  }
+
+  public void requireApproval(SeasonFacts plan, SeasonReport report, CurrentActor actor) {}
 }

@@ -8,26 +8,40 @@ import com.seasonplan.season.api.SeasonBrowseQueries;
 import com.seasonplan.shared.application.QueryPage;
 import com.seasonplan.work.api.TaskFacts;
 import com.seasonplan.work.api.WorkTaskQueries;
-
 import java.util.List;
 import java.util.UUID;
 
 public interface SeasonDashboard {
-    record Snapshot(SeasonBrowseQueries.Summary season, LocalPollenQueries.Snapshot pollen, boolean hasCriticalIncident,
-                    QueryPage<MagicIncident> activeIncidents, QueryPage<TaskFacts> overdueTasks,
-                    List<MetricHistoryQueries.Item> latestMetrics) {
-        public Snapshot { latestMetrics = List.copyOf(latestMetrics); }
+  record Snapshot(
+      SeasonBrowseQueries.Summary season,
+      LocalPollenQueries.Snapshot pollen,
+      boolean hasCriticalIncident,
+      QueryPage<MagicIncident> activeIncidents,
+      QueryPage<TaskFacts> overdueTasks,
+      List<MetricHistoryQueries.Item> latestMetrics) {
+    public Snapshot {
+      latestMetrics = List.copyOf(latestMetrics);
     }
+  }
 
-    Snapshot get(UUID planId, QueryPage.Request incidentPage, QueryPage.Request taskPage);
+  Snapshot get(UUID planId, QueryPage.Request incidentPage, QueryPage.Request taskPage);
 
-    static SeasonDashboard compose(SeasonBrowseQueries seasons, LocalPollenQueries pollen, IncidentQueries incidents,
-                                   WorkTaskQueries tasks, MetricHistoryQueries metrics) {
-        return (id, incidentPage, taskPage) -> {
-            var season = seasons.getSummary(id);
-            var resources = pollen.localSnapshot(id, season.materialRevision());
-            return new Snapshot(season, resources, incidents.hasCriticalIncident(id), incidents.active(id, incidentPage),
-                    tasks.overdue(id, resources.asOf(), taskPage), metrics.latestByMetric(id));
-        };
-    }
+  static SeasonDashboard compose(
+      SeasonBrowseQueries seasons,
+      LocalPollenQueries pollen,
+      IncidentQueries incidents,
+      WorkTaskQueries tasks,
+      MetricHistoryQueries metrics) {
+    return (id, incidentPage, taskPage) -> {
+      var season = seasons.getSummary(id);
+      var resources = pollen.localSnapshot(id, season.materialRevision());
+      return new Snapshot(
+          season,
+          resources,
+          incidents.hasCriticalIncident(id),
+          incidents.active(id, incidentPage),
+          tasks.overdue(id, resources.asOf(), taskPage),
+          metrics.latestByMetric(id));
+    };
+  }
 }

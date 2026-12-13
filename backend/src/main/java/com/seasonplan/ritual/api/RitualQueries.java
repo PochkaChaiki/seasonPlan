@@ -6,5 +6,5 @@ import java.util.UUID;
 
 /** Frozen lists of supported immutable RitualSession records, including nested immutable values. */
 public interface RitualQueries {
-    List<RitualSession> forPlan(UUID planId);
+  List<RitualSession> forPlan(UUID planId);
 }

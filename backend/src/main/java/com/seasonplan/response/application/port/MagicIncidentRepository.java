@@ -6,7 +6,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface MagicIncidentRepository {
-    Optional<MagicIncident> find(UUID id);
-    List<MagicIncident> forPlan(UUID planId);
-    void save(MagicIncident incident);
+  Optional<MagicIncident> find(UUID id);
+
+  List<MagicIncident> forPlan(UUID planId);
+
+  void save(MagicIncident incident);
 }

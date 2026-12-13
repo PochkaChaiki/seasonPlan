@@ -1,2 +1,7 @@
 package com.seasonplan.work.api;
-public enum ExecutionKind { START, RESULT, COMPLETE }
+
+public enum ExecutionKind {
+  START,
+  RESULT,
+  COMPLETE
+}

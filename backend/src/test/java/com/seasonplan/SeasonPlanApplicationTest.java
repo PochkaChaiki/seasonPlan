@@ -1,14 +1,13 @@
 package com.seasonplan;
 
-import org.junit.jupiter.api.Test;
-
 import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.Test;
 
 class SeasonPlanApplicationTest {
 
-    @Test
-    void applicationClassIsAvailable() {
-        assertThat(SeasonPlanApplication.class).isNotNull();
-    }
+  @Test
+  void applicationClassIsAvailable() {
+    assertThat(SeasonPlanApplication.class).isNotNull();
+  }
 }
-

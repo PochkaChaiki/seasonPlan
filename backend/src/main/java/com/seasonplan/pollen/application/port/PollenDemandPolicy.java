@@ -6,5 +6,5 @@ import com.seasonplan.pollen.api.PollenResources.*;
 /** Versioned formula and evidence sufficiency. No built-in number or historical scope. */
 @FunctionalInterface
 public interface PollenDemandPolicy {
-    Estimate calculate(DemandInput input, CurrentActor actor);
+  Estimate calculate(DemandInput input, CurrentActor actor);
 }

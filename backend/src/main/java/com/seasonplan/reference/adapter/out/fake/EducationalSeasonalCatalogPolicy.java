@@ -4,7 +4,10 @@ import com.seasonplan.reference.application.port.SeasonalCatalogPolicy;
 import com.seasonplan.reference.domain.SeasonalRequirementsCatalog;
 
 public final class EducationalSeasonalCatalogPolicy implements SeasonalCatalogPolicy {
-    @Override public Catalog current() {
-        return new Catalog(SeasonalRequirementsCatalog.EDUCATIONAL_VERSION, SeasonalRequirementsCatalog.requirements());
-    }
+  @Override
+  public Catalog current() {
+    return new Catalog(
+        SeasonalRequirementsCatalog.EDUCATIONAL_VERSION,
+        SeasonalRequirementsCatalog.requirements());
+  }
 }

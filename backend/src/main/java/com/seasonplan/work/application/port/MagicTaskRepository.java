@@ -1,15 +1,14 @@
 package com.seasonplan.work.application.port;
 
 import com.seasonplan.work.domain.MagicTask;
-
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface MagicTaskRepository {
-    MagicTask save(MagicTask task, String actorId);
+  MagicTask save(MagicTask task, String actorId);
 
-    Optional<MagicTask> findById(UUID id);
+  Optional<MagicTask> findById(UUID id);
 
-    List<MagicTask> findBySeasonPlanId(UUID seasonPlanId);
+  List<MagicTask> findBySeasonPlanId(UUID seasonPlanId);
 }

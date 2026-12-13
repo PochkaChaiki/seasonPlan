@@ -62,6 +62,58 @@ Agents MUST:
   * Integration tests for persistence, APIs, and framework boundaries.
 * Run relevant tests before considering work complete.
 
+## Mandatory: Code Formatting and Static Analysis
+
+All Java source code, including tests, MUST comply with the Google Java Style Guide.
+
+The project uses:
+
+* Spotless with Google Java Format for automatic code formatting.
+* Checkstyle 12.3.1 for coding standard validation.
+* `backend/config/checkstyle/checkstyle.xml` as the source of Checkstyle rules.
+
+### Verification Workflow
+
+After implementing or modifying Java code, agents MUST execute the following commands from the repository root:
+
+1. Apply automatic formatting:
+
+   `mvn -ntp -f backend/pom.xml spotless:apply`
+
+2. Validate coding standards:
+
+   `mvn -ntp -f backend/pom.xml checkstyle:check`
+
+3. Correct remaining Checkstyle violations.
+
+4. Repeat formatting and validation until no violations remain.
+
+5. Run the full backend verification:
+
+   `mvn -ntp -f backend/pom.xml verify`
+
+Formatting and static analysis are mandatory parts of the Refactor phase of the TDD cycle.
+
+### Rules
+
+Agents MUST:
+
+* Use automatic formatting instead of manually correcting formatting violations.
+* Use 2-space indentation.
+* Respect the 100-character line limit and Google Java Style exceptions.
+* Follow Google Java naming, import ordering and Javadoc conventions.
+* Preserve application behavior during formatting and static analysis corrections.
+* Report pre-existing violations that prevent successful verification.
+
+Agents MUST NOT:
+
+* Disable or bypass quality checks.
+* Modify Checkstyle rules without explicit user approval.
+* Introduce suppressions to hide violations.
+* Skip tests to achieve a successful build.
+* Introduce unrelated formatting changes.
+* Claim successful verification without executing the required commands.
+
 
 # Incremental Development
 
@@ -248,3 +300,7 @@ Work is complete only if:
 * Temporary mocks are documented when introduced.
 * Existing functionality remains compatible.
 * The implementation conforms to this AGENTS.md.
+* All modified Java code conforms to Google Java Style.
+* Spotless formatting has been applied.
+* Checkstyle passes without violations.
+* Maven verification completes successfully.

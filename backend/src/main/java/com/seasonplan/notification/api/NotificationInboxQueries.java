@@ -4,6 +4,6 @@ import java.util.List;
 import java.util.UUID;
 
 public interface NotificationInboxQueries {
-    /** Trusted owner ID only; HTTP calls must use the authenticated session ID. */
-    List<NotificationInboxItem> findLatestByRecipient(UUID recipientId);
+  /** Trusted owner ID only; HTTP calls must use the authenticated session ID. */
+  List<NotificationInboxItem> findLatestByRecipient(UUID recipientId);
 }

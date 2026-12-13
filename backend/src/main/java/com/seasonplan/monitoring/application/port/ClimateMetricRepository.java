@@ -6,8 +6,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface ClimateMetricRepository {
-    Optional<ClimateMetric> byImportKey(String source, String eventId);
-    List<ClimateMetric> forPlan(UUID planId);
-    /** (source, sourceEventId) is globally unique. */
-    void save(ClimateMetric metric);
+  Optional<ClimateMetric> byImportKey(String source, String eventId);
+
+  List<ClimateMetric> forPlan(UUID planId);
+
+  /** (source, sourceEventId) is globally unique. */
+  void save(ClimateMetric metric);
 }

@@ -7,5 +7,5 @@ import java.util.UUID;
 /** Internal read of immutable approved snapshots; not a web authorization contract. */
 @FunctionalInterface
 public interface ApprovedReportEvidence {
-    Optional<SeasonReport> latestApproved(UUID planId);
+  Optional<SeasonReport> latestApproved(UUID planId);
 }

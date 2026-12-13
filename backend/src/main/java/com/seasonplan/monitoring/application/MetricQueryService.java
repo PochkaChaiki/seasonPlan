@@ -7,7 +7,14 @@ import java.util.List;
 import java.util.UUID;
 
 public final class MetricQueryService implements MetricQueries {
-    private final ClimateMetricRepository records;
-    public MetricQueryService(ClimateMetricRepository records) { this.records = records; }
-    @Override public List<ClimateMetric> forPlan(UUID planId) { return List.copyOf(records.forPlan(planId)); }
+  private final ClimateMetricRepository records;
+
+  public MetricQueryService(ClimateMetricRepository records) {
+    this.records = records;
+  }
+
+  @Override
+  public List<ClimateMetric> forPlan(UUID planId) {
+    return List.copyOf(records.forPlan(planId));
+  }
 }

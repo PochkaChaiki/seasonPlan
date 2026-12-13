@@ -1,52 +1,127 @@
 package com.seasonplan.ritual.application;
-import com.seasonplan.ritual.api.*;
-import com.seasonplan.ritual.application.port.*;
-import com.seasonplan.identity.api.*;
-import com.seasonplan.season.api.*;
-import org.junit.jupiter.api.Test;
-import java.util.*;
+
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
+
+import com.seasonplan.identity.api.*;
+import com.seasonplan.ritual.api.*;
+import com.seasonplan.ritual.application.port.*;
+import com.seasonplan.season.api.*;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+
 class RitualCommandServiceTest {
-    @Test void replayReturnsOriginalReceiptWithoutStartingAgain() {
-        var engine = mock(RitualService.class); var store = mock(RitualStartRepository.class);
-        var seasons = mock(SeasonQueries.class); var policy = mock(RitualAuthority.class);
-        CommandTransaction tx = new CommandTransaction() {
-            public <T> T execute(UUID id, java.util.function.Supplier<T> work) { return work.get(); }
-            public <T> T create(java.util.function.Supplier<T> work) { return work.get(); }
+  @Test
+  void replayReturnsOriginalReceiptWithoutStartingAgain() {
+    var engine = mock(RitualService.class);
+    var store = mock(RitualStartRepository.class);
+    var seasons = mock(SeasonQueries.class);
+    var policy = mock(RitualAuthority.class);
+    CommandTransaction tx =
+        new CommandTransaction() {
+          public <T> T execute(UUID id, java.util.function.Supplier<T> work) {
+            return work.get();
+          }
+
+          public <T> T create(java.util.function.Supplier<T> work) {
+            return work.get();
+          }
         };
-        var actor = new CurrentActor(UUID.randomUUID(), "coordinator", Set.of(ActorRole.TALENT_COORDINATOR));
-        var request = new RitualCommands.Start(UUID.randomUUID(), UUID.randomUUID());
-        var participant = new com.seasonplan.ritual.domain.RitualSession.Participant("fairy", "lead", java.time.Instant.EPOCH);
-        var session = com.seasonplan.ritual.domain.RitualSession.start(UUID.randomUUID(), request.planId(), 1, actor.userId().toString(), java.time.Instant.EPOCH, List.of(participant));
-        var receipt = new RitualCommands.Started(request, actor.userId().toString(), 4, "sanction-1", "authority-v1", RitualCommands.LaunchOutcome.STARTED, session);
-        when(store.find(request.operationId())).thenReturn(Optional.of(receipt));
-        var service = new RitualCommandService(engine, store, seasons, tx, policy, mock(SeasonApprovalEvidence.class));
-        assertThat(service.start(request, actor)).isEqualTo(receipt);
-        assertThatThrownBy(() -> service.start(new RitualCommands.Start(request.operationId(), UUID.randomUUID()), actor)).isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
-        verifyNoInteractions(engine, seasons);
-        verify(store, never()).insert(any());
-        verify(store, never()).insert(any(), any());
-    }
-    @Test void diagnosticEventAndFailureUseActualActorAndPolicy() {
-        var engine = mock(RitualService.class); var store = mock(RitualStartRepository.class);
-        var seasons = mock(SeasonQueries.class); var policy = mock(RitualAuthority.class);
-        var actor = new CurrentActor(UUID.randomUUID(), "coordinator", Set.of(ActorRole.TALENT_COORDINATOR));
-        var service = new RitualCommandService(engine, store, seasons, mock(CommandTransaction.class), policy, mock(SeasonApprovalEvidence.class));
-        UUID session = UUID.randomUUID();
-        service.event(new RitualCommands.ProtocolEvent(session, "DIAGNOSTIC", "observed"), actor);
-        verify(engine).recordEvent(session, "DIAGNOSTIC", "observed", ActorRole.TALENT_COORDINATOR, actor.userId().toString());
-        service.finish(new RitualCommands.Finish(session, "FAILED", "actual failure"), actor);
-        verifyNoInteractions(policy);
-        verify(engine).finishAuthorized(eq(session), eq("FAILED"), eq("actual failure"), eq(ActorRole.TALENT_COORDINATOR), eq(actor.userId().toString()), any());
-    }
-    @Test void missingLaunchPolicyCannotStartOrPersist() {
-        var engine = mock(RitualService.class); var store = mock(RitualStartRepository.class);
-        var seasons = mock(SeasonQueries.class);
-        var service = new RitualCommandService(engine, store, seasons, mock(CommandTransaction.class), new UnavailableRitualAuthority(), mock(SeasonApprovalEvidence.class));
-        var actor = new CurrentActor(UUID.randomUUID(), "coordinator", Set.of(ActorRole.TALENT_COORDINATOR));
-        assertThatThrownBy(() -> service.start(new RitualCommands.Start(UUID.randomUUID(), UUID.randomUUID()), actor))
-            .isInstanceOf(RitualPolicyUnavailableException.class);
-        verifyNoInteractions(engine, store, seasons);
-    }
+    var actor =
+        new CurrentActor(UUID.randomUUID(), "coordinator", Set.of(ActorRole.TALENT_COORDINATOR));
+    var request = new RitualCommands.Start(UUID.randomUUID(), UUID.randomUUID());
+    var participant =
+        new com.seasonplan.ritual.domain.RitualSession.Participant(
+            "fairy", "lead", java.time.Instant.EPOCH);
+    var session =
+        com.seasonplan.ritual.domain.RitualSession.start(
+            UUID.randomUUID(),
+            request.planId(),
+            1,
+            actor.userId().toString(),
+            java.time.Instant.EPOCH,
+            List.of(participant));
+    var receipt =
+        new RitualCommands.Started(
+            request,
+            actor.userId().toString(),
+            4,
+            "sanction-1",
+            "authority-v1",
+            RitualCommands.LaunchOutcome.STARTED,
+            session);
+    when(store.find(request.operationId())).thenReturn(Optional.of(receipt));
+    var service =
+        new RitualCommandService(
+            engine, store, seasons, tx, policy, mock(SeasonApprovalEvidence.class));
+    assertThat(service.start(request, actor)).isEqualTo(receipt);
+    assertThatThrownBy(
+            () ->
+                service.start(
+                    new RitualCommands.Start(request.operationId(), UUID.randomUUID()), actor))
+        .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+    verifyNoInteractions(engine, seasons);
+    verify(store, never()).insert(any());
+    verify(store, never()).insert(any(), any());
+  }
+
+  @Test
+  void diagnosticEventAndFailureUseActualActorAndPolicy() {
+    var engine = mock(RitualService.class);
+    var store = mock(RitualStartRepository.class);
+    var seasons = mock(SeasonQueries.class);
+    var policy = mock(RitualAuthority.class);
+    var actor =
+        new CurrentActor(UUID.randomUUID(), "coordinator", Set.of(ActorRole.TALENT_COORDINATOR));
+    var service =
+        new RitualCommandService(
+            engine,
+            store,
+            seasons,
+            mock(CommandTransaction.class),
+            policy,
+            mock(SeasonApprovalEvidence.class));
+    UUID session = UUID.randomUUID();
+    service.event(new RitualCommands.ProtocolEvent(session, "DIAGNOSTIC", "observed"), actor);
+    verify(engine)
+        .recordEvent(
+            session,
+            "DIAGNOSTIC",
+            "observed",
+            ActorRole.TALENT_COORDINATOR,
+            actor.userId().toString());
+    service.finish(new RitualCommands.Finish(session, "FAILED", "actual failure"), actor);
+    verifyNoInteractions(policy);
+    verify(engine)
+        .finishAuthorized(
+            eq(session),
+            eq("FAILED"),
+            eq("actual failure"),
+            eq(ActorRole.TALENT_COORDINATOR),
+            eq(actor.userId().toString()),
+            any());
+  }
+
+  @Test
+  void missingLaunchPolicyCannotStartOrPersist() {
+    var engine = mock(RitualService.class);
+    var store = mock(RitualStartRepository.class);
+    var seasons = mock(SeasonQueries.class);
+    var service =
+        new RitualCommandService(
+            engine,
+            store,
+            seasons,
+            mock(CommandTransaction.class),
+            new UnavailableRitualAuthority(),
+            mock(SeasonApprovalEvidence.class));
+    var actor =
+        new CurrentActor(UUID.randomUUID(), "coordinator", Set.of(ActorRole.TALENT_COORDINATOR));
+    assertThatThrownBy(
+            () ->
+                service.start(
+                    new RitualCommands.Start(UUID.randomUUID(), UUID.randomUUID()), actor))
+        .isInstanceOf(RitualPolicyUnavailableException.class);
+    verifyNoInteractions(engine, store, seasons);
+  }
 }

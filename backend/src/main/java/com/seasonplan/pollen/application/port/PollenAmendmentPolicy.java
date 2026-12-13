@@ -9,12 +9,18 @@ import java.util.Set;
 
 @FunctionalInterface
 public interface PollenAmendmentPolicy {
-    record Decision(boolean allowed, AmendmentMode mode, String policyVersion) {
-        public Decision {
-            if (allowed) Objects.requireNonNull(mode);
-            if (policyVersion == null || policyVersion.isBlank() || policyVersion.length() > 200)
-                throw new IllegalArgumentException("Valid amendment policy version required");
-        }
+  record Decision(boolean allowed, AmendmentMode mode, String policyVersion) {
+    public Decision {
+      if (allowed) Objects.requireNonNull(mode);
+      if (policyVersion == null || policyVersion.isBlank() || policyVersion.length() > 200)
+        throw new IllegalArgumentException("Valid amendment policy version required");
     }
-    Decision decide(Amend command, SeasonFacts plan, ReservationFacts current, Set<AmendmentMode> supported, CurrentActor actor);
+  }
+
+  Decision decide(
+      Amend command,
+      SeasonFacts plan,
+      ReservationFacts current,
+      Set<AmendmentMode> supported,
+      CurrentActor actor);
 }

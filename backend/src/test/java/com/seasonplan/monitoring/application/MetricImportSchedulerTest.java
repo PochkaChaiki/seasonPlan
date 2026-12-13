@@ -1,18 +1,38 @@
 package com.seasonplan.monitoring.application;
-import com.seasonplan.monitoring.adapter.in.scheduling.MetricImportScheduler;
-import com.seasonplan.monitoring.application.port.*;
-import com.seasonplan.monitoring.api.MetricIngestion;
-import com.seasonplan.season.api.CommandTransaction;
-import com.seasonplan.audit.api.AuditTrail;
-import org.junit.jupiter.api.Test;
-import java.time.*;import java.util.*;
+
 import static org.mockito.Mockito.*;
+
+import com.seasonplan.audit.api.AuditTrail;
+import com.seasonplan.monitoring.adapter.in.scheduling.MetricImportScheduler;
+import com.seasonplan.monitoring.api.MetricIngestion;
+import com.seasonplan.monitoring.application.port.*;
+import com.seasonplan.season.api.CommandTransaction;
+import java.time.*;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+
 class MetricImportSchedulerTest {
- @Test void schedulerIsBoundedAndAbsentSystemAuthorityNeverFetches() {
-  var jobs=mock(MetricImportJobs.class);var source=mock(MetricSourceClient.class);var ingestion=mock(MetricIngestion.class);
-  var job=new MetricImportJobs.Job(UUID.randomUUID(),UUID.randomUUID(),"sensor","",60,5,UUID.randomUUID(),null);
-  when(jobs.claim(any())).thenReturn(Optional.of(job));
-  var worker=new MetricImportService(jobs,source,ingestion,mock(CommandTransaction.class),mock(AuditTrail.class),new UnavailableMetricSourcePolicy(),Clock.systemUTC());
-  new MetricImportScheduler(worker).poll();verify(jobs,times(10)).claim(any());verify(jobs,times(10)).fail(eq(job),any(),eq("SOURCE_IMPORT_UNAVAILABLE"));verifyNoInteractions(source,ingestion);
- }
+  @Test
+  void schedulerIsBoundedAndAbsentSystemAuthorityNeverFetches() {
+    var jobs = mock(MetricImportJobs.class);
+    var source = mock(MetricSourceClient.class);
+    var ingestion = mock(MetricIngestion.class);
+    var job =
+        new MetricImportJobs.Job(
+            UUID.randomUUID(), UUID.randomUUID(), "sensor", "", 60, 5, UUID.randomUUID(), null);
+    when(jobs.claim(any())).thenReturn(Optional.of(job));
+    var worker =
+        new MetricImportService(
+            jobs,
+            source,
+            ingestion,
+            mock(CommandTransaction.class),
+            mock(AuditTrail.class),
+            new UnavailableMetricSourcePolicy(),
+            Clock.systemUTC());
+    new MetricImportScheduler(worker).poll();
+    verify(jobs, times(10)).claim(any());
+    verify(jobs, times(10)).fail(eq(job), any(), eq("SOURCE_IMPORT_UNAVAILABLE"));
+    verifyNoInteractions(source, ingestion);
+  }
 }

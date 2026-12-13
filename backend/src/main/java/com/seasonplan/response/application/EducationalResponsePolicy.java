@@ -11,11 +11,25 @@ import java.util.List;
 
 /** Manual operations retain the existing command, authorization and transition invariants. */
 public final class EducationalResponsePolicy implements ResponseOperationPolicy {
- public static final String VERSION = "educational-response-v1";
- private final IncidentRuleProvider rules;
- public EducationalResponsePolicy(IncidentRuleProvider rules) { this.rules = rules; }
- public void requireAvailable() { }
- public Decision evaluate(Command command, SeasonFacts plan, List<MagicIncident> incidents, List<CorrectionAction> corrections, CurrentActor actor) {
-  return new Decision(VERSION, command.kind() == com.seasonplan.response.api.ResponseCommands.Kind.REGISTER ? rules.severityFor(command.type()) : null);
- }
+  public static final String VERSION = "educational-response-v1";
+  private final IncidentRuleProvider rules;
+
+  public EducationalResponsePolicy(IncidentRuleProvider rules) {
+    this.rules = rules;
+  }
+
+  public void requireAvailable() {}
+
+  public Decision evaluate(
+      Command command,
+      SeasonFacts plan,
+      List<MagicIncident> incidents,
+      List<CorrectionAction> corrections,
+      CurrentActor actor) {
+    return new Decision(
+        VERSION,
+        command.kind() == com.seasonplan.response.api.ResponseCommands.Kind.REGISTER
+            ? rules.severityFor(command.type())
+            : null);
+  }
 }

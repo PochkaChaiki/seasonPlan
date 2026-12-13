@@ -6,6 +6,8 @@ import com.seasonplan.season.domain.ApprovalCondition;
 
 /** Validates an evidence reference and its scope for the named approval condition. */
 public interface ApprovalConditionPolicy {
-    String version();
-    void requireValid(SeasonFacts plan, ApprovalCondition condition, String reference, CurrentActor actor);
+  String version();
+
+  void requireValid(
+      SeasonFacts plan, ApprovalCondition condition, String reference, CurrentActor actor);
 }

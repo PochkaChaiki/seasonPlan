@@ -7,7 +7,14 @@ import java.util.List;
 import java.util.UUID;
 
 public final class RitualQueryService implements RitualQueries {
-    private final RitualSessionRepository records;
-    public RitualQueryService(RitualSessionRepository records) { this.records = records; }
-    @Override public List<RitualSession> forPlan(UUID planId) { return List.copyOf(records.forPlan(planId)); }
+  private final RitualSessionRepository records;
+
+  public RitualQueryService(RitualSessionRepository records) {
+    this.records = records;
+  }
+
+  @Override
+  public List<RitualSession> forPlan(UUID planId) {
+    return List.copyOf(records.forPlan(planId));
+  }
 }

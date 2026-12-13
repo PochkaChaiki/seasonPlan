@@ -6,5 +6,5 @@ import java.util.List;
 /** Return only immutable, actually approved archived usage facts. No synthesized legacy values. */
 @FunctionalInterface
 public interface PollenDemandHistory {
-    List<HistoricalUsage> archivedUsage();
+  List<HistoricalUsage> archivedUsage();
 }
