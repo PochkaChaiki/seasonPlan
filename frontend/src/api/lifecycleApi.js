@@ -18,11 +18,37 @@ export async function apiRequest(path, { method = 'GET', body, editToken, planSn
       method, headers, credentials: 'include', body: body === undefined ? undefined : JSON.stringify(body)
     });
   } catch {
-    throw { message: 'Network error. Check that the backend API is reachable.', errors: {} };
+    throw { message: 'Нет связи с сервером. Проверьте подключение и повторите попытку.', errors: {} };
   }
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw { status: response.status, code: data.code, message: data.message ?? `Request failed with status ${response.status}`, errors: data.errors ?? {} };
+  if (response.status === 204 || (response.ok && method === 'HEAD')) return {};
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw {
+    status: response.status,
+    code: data?.code,
+    operationId: data?.operationId,
+    policy: data?.policy,
+    message: apiErrorMessage(response.status, data?.code, data?.message),
+    errors: data?.errors ?? {}
+  };
+  if (data === null) throw { code: 'INVALID_RESPONSE', message: 'Сервер вернул некорректный ответ.', errors: {} };
   return planSnapshot ? { ...data, editToken: response.headers.get('ETag') } : data;
+}
+
+function apiErrorMessage(status, code, message) {
+  if (code === 'CSRF_INVALID') return 'Защитный токен сеанса недействителен. Перезагрузите страницу.';
+  if (code === 'POLLEN_OPERATION_PENDING') return 'Результат операции пока неизвестен. Выполните сверку.';
+  if (code === 'UNAUTHENTICATED') return 'Сеанс завершён. Войдите снова.';
+  if (code === 'ACCESS_DENIED') return 'У вас нет прав на эту операцию.';
+  if (message) return message;
+  switch (status) {
+    case 400: return 'Сервер отклонил введённые данные.';
+    case 401: return 'Сеанс завершён. Войдите снова.';
+    case 403: return 'У вас нет прав на эту операцию.';
+    case 404: return 'Запись не найдена.';
+    case 412: return 'План изменён на сервере. Загрузите актуальную версию.';
+    case 503: return 'Операция временно недоступна на сервере.';
+    default: return `Ошибка сервера (${status}).`;
+  }
 }
 
 export const lifecycleApi = {
@@ -34,11 +60,8 @@ export const lifecycleApi = {
   verifyPlan: (id) => apiRequest(`/season-plans/${id}/verify`, { method: 'POST' }),
   approvePlan: (id, payload) => apiRequest(`/season-plans/${id}/approve`, { method: 'POST', body: payload }),
   returnPlan: (id, payload) => apiRequest(`/season-plans/${id}/return`, { method: 'POST', body: payload }),
-  listPlans: () => apiRequest('/season-plans'), getPlan: (id) => apiRequest(`/season-plans/${id}`, { planSnapshot: true }),
-  getReadiness: (id) => apiRequest(`/season-plans/${id}/readiness`), listTasks: (id) => apiRequest(`/season-plans/${id}/tasks`),
-  requestReservation: (id, payload) => apiRequest(`/season-plans/${id}/pollen-reservations`, { method: 'POST', body: payload }),
-  confirmReservation: (id, payload) => apiRequest(`/pollen-reservations/${id}/confirm`, { method: 'POST', body: payload }),
-  rejectReservation: (id, payload) => apiRequest(`/pollen-reservations/${id}/reject`, { method: 'POST', body: payload }),
+  getPlan: (id) => apiRequest(`/season-plans/${id}`, { planSnapshot: true }),
+  getReadiness: (id) => apiRequest(`/season-plans/${id}/readiness`),
   createTask: (id, payload) => apiRequest(`/season-plans/${id}/tasks`, { method: 'POST', body: payload }),
   updateTask: (id, payload) => apiRequest(`/tasks/${id}`, { method: 'PATCH', body: payload }),
   listAssignments: (id) => apiRequest(`/tasks/${id}/assignments`),

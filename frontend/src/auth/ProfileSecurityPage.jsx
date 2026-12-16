@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useAuth } from './AuthContext.jsx';
+import { useAuth } from './AuthContext.js';
 import { PASSWORD_HELP, validateNewPassword } from './passwordPolicy.js';
 
 export default function ProfileSecurityPage() {

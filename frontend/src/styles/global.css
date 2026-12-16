@@ -82,6 +82,7 @@ button[disabled] {
 
 .auth-bar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
@@ -99,6 +100,43 @@ button[disabled] {
 
 .auth-nav a {
   font-size: 14px;
+}
+
+.workspace-brand {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.season-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 12px;
+}
+
+.plan-list,
+.season-steps,
+.notice-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.plan-list li,
+.notice-list li {
+  overflow-wrap: anywhere;
+}
+
+.notice-list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.notice-list li {
+  padding: 0.75rem 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
 
 .role-checkboxes {
@@ -364,6 +402,7 @@ button[disabled] {
 
 .stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
@@ -403,6 +442,11 @@ button[disabled] {
 
 .compact {
   max-width: 360px;
+}
+
+.table-scroll {
+  max-width: 100%;
+  overflow: auto;
 }
 
 .table {
@@ -515,7 +559,7 @@ button[disabled] {
   }
 
   .screen {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sidebar {

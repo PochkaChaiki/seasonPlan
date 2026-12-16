@@ -5,7 +5,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import reactRefresh from 'eslint-plugin-react-refresh';
 
 export default [
-  { ignores: ['dist', 'coverage'] },
+  { ignores: ['dist', 'coverage', 'browser-results', 'browser-report'] },
   js.configs.recommended,
   {
     files: ['**/*.{js,jsx}'],
@@ -41,6 +41,12 @@ export default [
         ...globals.browser,
         ...globals.vitest
       }
+    }
+  },
+  {
+    files: ['browser/**/*.mjs', 'playwright.config.mjs'],
+    languageOptions: {
+      globals: { ...globals.node, ...globals.browser }
     }
   },
   {

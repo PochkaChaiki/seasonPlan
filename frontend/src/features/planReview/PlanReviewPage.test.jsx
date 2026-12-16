@@ -19,7 +19,7 @@ function renderPage() {
   return render(
     <MemoryRouter initialEntries={['/season-plans/plan-1/review']}>
       <Routes>
-        <Route path="/season-plans/:id/review" element={<PlanReviewPage />} />
+        <Route path="/season-plans/:id/review" element={<PlanReviewPage currentActor={{ id: 'chief', roles: ['CHIEF_GUARDIAN'] }} />} />
       </Routes>
     </MemoryRouter>
   );
@@ -92,6 +92,54 @@ describe('PlanReviewPage', () => {
     await screen.findByText(/План plan-1 утвержден/i);
     const payload = JSON.parse(fetchMock.mock.calls[3][1].body);
     expect(payload.conditions).toEqual([{ key: 'weather-evidence', displayText: 'Weather evidence', evidenceRequirement: 'Calibration record', ownerRole: 'TALENT_COORDINATOR' }]);
+  });
+
+  it('offers only condition owners who can submit approved-phase evidence and sends their enum values', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ ...plan, status: 'VERIFIED', createdBy: 'planner-1' }))
+      .mockResolvedValueOnce(Response.json({ ready: false, errors: {} }))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json({ ...plan, status: 'APPROVED' }))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json({ ready: false, errors: {} }));
+    renderPage();
+    const owner = await screen.findByLabelText('Роль владельца');
+    const allowedRoles = ['TALENT_COORDINATOR', 'POLLEN_GUARDIAN', 'CHIEF_GUARDIAN', 'FAIRY_PLANNER'];
+    expect(Array.from(owner.options, (option) => option.value)).toEqual(allowedRoles);
+    expect(screen.getByText(/CLIMATE_BALANCER, MAGIC_ANOMALY_CONTROLLER и FAIRY_PARTICIPANT недоступны/)).toHaveTextContent(/нет доступа к утверждённому плану/);
+    expect(screen.getByText(/FAIRY_PLANNER.*только автор плана/)).toBeInTheDocument();
+    for (const role of allowedRoles) {
+      await user.type(screen.getByLabelText('Ключ условия'), role.toLowerCase());
+      await user.type(screen.getByLabelText('Название условия'), `Proof ${role}`);
+      await user.type(screen.getByLabelText('Требуемое подтверждение'), 'Record');
+      await user.selectOptions(owner, role);
+      await user.click(screen.getByRole('button', { name: 'Добавить условие' }));
+    }
+    await user.click(screen.getByRole('button', { name: 'Утвердить план' }));
+    await screen.findByText(/План plan-1 утвержден/);
+    expect(JSON.parse(fetchMock.mock.calls[3][1].body).conditions.map((condition) => condition.ownerRole)).toEqual(allowedRoles);
+  });
+
+  it('keeps persisted inaccessible condition owners and their server readiness blocker visible', async () => {
+    const legacyConditions = [
+      { key: 'legacy-climate', displayText: 'Climate proof', evidenceRequirement: 'Calibration', ownerRole: 'CLIMATE_BALANCER' },
+      { key: 'legacy-anomaly', displayText: 'Anomaly proof', evidenceRequirement: 'Inspection', ownerRole: 'MAGIC_ANOMALY_CONTROLLER' },
+      { key: 'legacy-participant', displayText: 'Participant proof', evidenceRequirement: 'Protocol', ownerRole: 'FAIRY_PARTICIPANT' }
+    ];
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ ...plan, status: 'APPROVED', approvalConditions: legacyConditions }))
+      .mockResolvedValueOnce(Response.json({ ready: false, errors: { approvalConditions: ['Legacy condition evidence is not verified'] } }))
+      .mockResolvedValueOnce(Response.json([]));
+    renderPage();
+    const persisted = await screen.findByText(/legacy-climate:/);
+    for (const condition of legacyConditions) {
+      expect(persisted).toHaveTextContent(`${condition.key}: ${condition.displayText} — ${condition.evidenceRequirement} (${condition.ownerRole})`);
+    }
+    expect(screen.getByText('Legacy condition evidence is not verified')).toBeInTheDocument();
+    expect(screen.queryByText(/Готовность: да/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Утвердить план' })).toBeDisabled();
+    expect(fetchMock.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true);
   });
 
   it('refreshes readiness after conditional approval', async () => {
@@ -220,6 +268,66 @@ describe('PlanReviewPage', () => {
     renderPageAs({ role: 'FAIRY_PLANNER', id: 'planner-1' });
     expect(await screen.findByText('SEASON_PLAN_SUBMITTED')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Утвердить план' })).not.toBeInTheDocument();
+  });
+
+  it('keeps details and decisions visible when readiness is unavailable and shows the failure', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(plan))
+      .mockResolvedValueOnce(Response.json({ message: 'readiness offline' }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json([]));
+    renderPage();
+    expect(await screen.findByText('Northern Forest')).toBeInTheDocument();
+    expect(screen.getByText(/readiness offline/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Проверить план' })).toBeEnabled();
+  });
+
+  it('keeps details visible when audit history fails instead of treating history as empty', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(plan))
+      .mockResolvedValueOnce(Response.json({ ready: false, errors: {} }))
+      .mockResolvedValueOnce(Response.json({ message: 'audit offline' }, { status: 503 }));
+    renderPage();
+    expect(await screen.findByText('Northern Forest')).toBeInTheDocument();
+    expect(screen.getByText(/audit offline/)).toBeInTheDocument();
+    expect(screen.queryByText(/История пуста/)).not.toBeInTheDocument();
+  });
+
+  it('does not present ready false with no blocker details as ready', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(plan))
+      .mockResolvedValueOnce(Response.json({ ready: false, errors: {} }))
+      .mockResolvedValueOnce(Response.json([]));
+    renderPage();
+    await screen.findByText('Northern Forest');
+    expect(screen.queryByText(/Готовность: да/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Готовность: нет/)).toBeInTheDocument();
+  });
+
+  it('shows detail load errors for a planner instead of leaving an empty screen', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ message: 'plan forbidden' }, { status: 403 }));
+    renderPageAs({ id: 'planner', roles: ['FAIRY_PLANNER'] });
+    expect(await screen.findByText('plan forbidden')).toBeInTheDocument();
+  });
+
+  it('requires a current guardian actor and supports a provided server id', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(plan));
+    render(<MemoryRouter><PlanReviewPage id="plan-1" /></MemoryRouter>);
+    expect(screen.queryByRole('button', { name: 'Проверить план' })).not.toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('reads a provided server id and clears previous account details on actor change', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(plan))
+      .mockResolvedValueOnce(Response.json({ ready: false, errors: {} }))
+      .mockResolvedValueOnce(Response.json([]));
+    const view = render(<MemoryRouter><PlanReviewPage id="plan-1" currentActor={{ id: 'chief', roles: ['CHIEF_GUARDIAN'] }} /></MemoryRouter>);
+    await screen.findByText('Northern Forest');
+    expect(fetch.mock.calls[0][0]).toBe('/api/season-plans/plan-1');
+    fetch.mockResolvedValueOnce(Response.json({ message: 'new account forbidden' }, { status: 403 }));
+    view.rerender(<MemoryRouter><PlanReviewPage id="plan-1" currentActor={{ id: 'other', roles: ['FAIRY_PLANNER'] }} /></MemoryRouter>);
+    expect(screen.queryByText('Northern Forest')).not.toBeInTheDocument();
+    expect(await screen.findByText('new account forbidden')).toBeInTheDocument();
   });
 
   it('hides review summary and decision blocks for non-guardian roles', async () => {

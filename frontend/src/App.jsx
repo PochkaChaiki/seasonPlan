@@ -1,233 +1,92 @@
-import { useEffect, useState } from 'react';
-import { Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
-import { lifecycleApi } from './api/lifecycleApi.js';
-import { cachePlans, readWorkflow } from './api/workflowStorage.js';
-import { AuthProvider, useAuth } from './auth/AuthContext.jsx';
+import { useState } from 'react';
+import { Link, Route, Routes, useParams } from 'react-router-dom';
+import { useAuth } from './auth/AuthContext.js';
+import { AuthProvider } from './auth/AuthProvider.jsx';
 import LoginPage from './auth/LoginPage.jsx';
 import ProfileSecurityPage from './auth/ProfileSecurityPage.jsx';
 import UserRegistrationPage from './auth/UserRegistrationPage.jsx';
+import AuditLogPage from './features/audit/AuditLogPage.jsx';
+import ClimateMetricsPage from './features/operations/ClimateMetricsPage.jsx';
+import IncidentsPage from './features/operations/IncidentsPage.jsx';
+import PollenPage from './features/pollen/PollenPage.jsx';
 import PreparationPage from './features/preparation/PreparationPage.jsx';
 import PlanReviewPage from './features/planReview/PlanReviewPage.jsx';
+import ReportsPage from './features/reporting/ReportsPage.jsx';
+import RitualPage from './features/ritual/RitualPage.jsx';
+import SeasonDetail from './features/seasonDirectory/SeasonDetail.jsx';
+import SeasonDirectory from './features/seasonDirectory/SeasonDirectory.jsx';
+import { canAudit, roleNames } from './features/seasonDirectory/seasonNavigation.js';
 import SeasonPlanningPage from './features/seasonPlanning/SeasonPlanningPage.jsx';
+import TasksPage from './features/tasks/TasksPage.jsx';
 import './styles/global.css';
 
-function Dashboard({ currentActor }) {
-  const [plans, setPlans] = useState([]);
-  const [loadingPlans, setLoadingPlans] = useState(true);
-  const [planLoadError, setPlanLoadError] = useState('');
-  const roles = currentActor.roles ?? [];
-  const canPlan = roles.includes('FAIRY_PLANNER');
-  const canReview = roles.includes('CHIEF_GUARDIAN');
-  const canPrepare = roles.includes('TALENT_COORDINATOR') || roles.includes('POLLEN_GUARDIAN');
-  const primaryPlan = plans[0];
-
-  useEffect(() => {
-    let active = true;
-    lifecycleApi.listPlans()
-      .then((loadedPlans) => {
-        if (!active) return;
-        setPlans(loadedPlans);
-        cachePlans(loadedPlans);
-        setPlanLoadError('');
-      })
-      .catch((error) => {
-        if (active) setPlanLoadError(error.message ?? 'Не удалось загрузить планы сезона.');
-      })
-      .finally(() => {
-        if (active) setLoadingPlans(false);
-      });
-    return () => { active = false; };
-  }, []);
-
-  return (
-    <main className="page-shell">
-      <header className="site-header">
-        <div>
-          <h1>SeasonPlan lifecycle</h1>
-          <p>Клиент для первых трех этапов жизненного цикла сезона.</p>
-        </div>
-      </header>
-      <section className="catalog-grid">
-        {canPlan ? (
-          <Link className="catalog-card" to="/season-plans/new">
-            <h2>Планирование сезона</h2>
-            <p>Создайте новый черновик или отредактируйте последний черновик через backend API.</p>
-            <span className="card-tag">UC 1</span>
-          </Link>
-        ) : (
-          <article className="catalog-card disabled-card">
-            <h2>Планирование сезона</h2>
-            <p>Planning controls are available only to FAIRY_PLANNER.</p>
-            <span className="card-tag">Observer</span>
-          </article>
-        )}
-        {canReview && primaryPlan ? (
-        <Link className="catalog-card" to={`/season-plans/${primaryPlan.id}/review`}>
-          <h2>Согласование сезонного плана</h2>
-          <p>Откройте план, проверьте его и примите решение после отправки на согласование.</p>
-          <span className="card-tag">UC 2</span>
-        </Link>
-        ) : (
-        <article className="catalog-card disabled-card">
-          <h2>Согласование сезонного плана</h2>
-          <p>{canReview ? 'Нет сохраненных планов.' : 'Review controls are available only to CHIEF_GUARDIAN.'}</p>
-          <span className="card-tag">Observer</span>
-        </article>
-        )}
-        {canPrepare && primaryPlan ? (
-        <Link className="catalog-card" to={`/season-plans/${primaryPlan.id}/preparation`}>
-          <h2>Подготовка сезона к запуску</h2>
-          <p>Настройте резерв пыльцы, задачи, назначения и готовность.</p>
-          <span className="card-tag">UC 3</span>
-        </Link>
-        ) : (
-        <article className="catalog-card disabled-card">
-          <h2>Подготовка сезона к запуску</h2>
-          <p>{canPrepare ? 'Нет сохраненных планов.' : 'Preparation controls are available to TALENT_COORDINATOR and POLLEN_GUARDIAN.'}</p>
-          <span className="card-tag">Observer</span>
-        </article>
-        )}
-      </section>
-
-      <DashboardNotifications />
-      <section className="card dashboard-card">
-        <h2>Доступные планы сезона</h2>
-        {loadingPlans && plans.length === 0 ? <p className="note">Загрузка планов…</p> : null}
-        {planLoadError ? <p className="note rose">{planLoadError}</p> : null}
-        {plans.length > 0 ? (
-          <div className="mini-list">
-            {plans.map((plan) => (
-              <div className="mini-item wrap" key={plan.id}>
-                <span>{plan.seasonType ?? 'SeasonPlan'} · {plan.id}</span>
-                <strong>{plan.status}</strong>
-                <div className="button-row">
-                  {canReview && (
-                    <Link className="back-link" aria-label={`Open review for plan ${plan.id}`} to={`/season-plans/${plan.id}/review`}>
-                      Открыть согласование
-                    </Link>
-                  )}
-                  {canPrepare && (
-                    <Link className="back-link" aria-label={`Open preparation for plan ${plan.id}`} to={`/season-plans/${plan.id}/preparation`}>
-                      Открыть подготовку
-                    </Link>
-                  )}
-                  {!canReview && !canPrepare && <span className="note">План доступен только для просмотра статуса.</span>}
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          !loadingPlans && <p className="note">Сохраненных планов пока нет.</p>
-        )}
-      </section>
-    </main>
-  );
-}
-
-function DashboardNotifications() {
-  const [notifications, setNotifications] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [refreshVersion, setRefreshVersion] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    lifecycleApi.listNotifications()
-      .then((items) => {
-        if (!Array.isArray(items)) throw new Error('Некорректный ответ уведомлений.');
-        if (active) { setNotifications(items); setError(''); }
-      })
-      .catch((failure) => { if (active) setError(failure.message ?? 'Не удалось загрузить уведомления.'); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [refreshVersion]);
-
-  function refreshNotifications() {
-    setLoading(true);
-    setRefreshVersion((version) => version + 1);
-  }
-
-  return <section className="card dashboard-card" aria-label="Уведомления">
-    <h2>Уведомления</h2>
-    <button disabled={loading} onClick={refreshNotifications}>Обновить уведомления</button>
-    {loading && <p className="note">Загрузка уведомлений…</p>}
-    {error && <p className="note rose" role="alert">{error}</p>}
-    {!loading && !error && notifications.length === 0 && <p className="note">Уведомлений пока нет.</p>}
-    {notifications.length > 0 && <ul>{notifications.map((item) => <li key={item.eventId}>
-      <strong>{item.eventType}</strong> — <time dateTime={item.occurredAt}>{item.occurredAt}</time>
-      <p>{item.message}</p>
-      <Link to={`/season-plans/${item.seasonPlanId}`} aria-label={`Открыть план ${item.seasonPlanId}`}>Открыть план</Link>
-    </li>)}</ul>}
-  </section>;
-}
-
-function PlanRedirect() {
-  const { id } = useParams();
-  const workflow = readWorkflow();
-  const status = workflow.latestPlan?.id === id ? workflow.latestPlan.status : null;
-  const target = ['APPROVED', 'RITUAL_READY'].includes(status) ? 'preparation' : 'review';
-  return <Navigate to={`/season-plans/${id}/${target}`} replace />;
-}
-
-function InactiveWorkflow() {
-  return (
-    <main className="page-shell">
-      <header className="site-header">
-        <div>
-          <h1>Этап неактивен</h1>
-          <p>Поздние этапы жизненного цикла намеренно не включены в этот frontend slice.</p>
-        </div>
-        <Link className="back-link" to="/">
-          К списку этапов
-        </Link>
-      </header>
-      <p className="note">Запуск RitualSession, мониторинг, инциденты, корректировки, завершение, отчеты и архив пока вне объема реализации.</p>
-    </main>
-  );
-}
-
-function AccessDenied() {
+function RouteMessage({ title, children }) {
   return <main className="page-shell"><section className="card compact">
-    <h1>Доступ запрещен</h1>
-    <p className="note">У вас нет прав для управления пользователями.</p>
+    <h1>{title}</h1>
+    <p>{children}</p>
     <Link className="back-link" to="/">На главную</Link>
   </section></main>;
 }
 
-function AdminRoute({ user }) {
-  return user.administrator ? <UserRegistrationPage /> : <AccessDenied />;
+function PlanRoute({ page: Page, actor }) {
+  const { id } = useParams();
+  return <Page key={id} id={id} currentActor={actor} />;
+}
+
+function Workspace({ user, logout }) {
+  const [logoutPending, setLogoutPending] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
+  async function endSession() {
+    setLogoutPending(true);
+    setLogoutError(false);
+    try { await logout(); }
+    catch { setLogoutError(true); }
+    finally { setLogoutPending(false); }
+  }
+  const planner = user.roles.includes('FAIRY_PLANNER');
+  const denied = <RouteMessage title="Доступ запрещен">У вас нет прав для этого раздела.</RouteMessage>;
+  return <>
+    <header className="auth-bar">
+      <Link className="workspace-brand" to="/">Долина Фей</Link>
+      <span>{user.displayName} · {user.roles.map((role) => roleNames[role] ?? role).join(', ')}</span>
+      <nav aria-label="Учетная запись" className="auth-nav">
+        <Link to="/">Сезоны</Link>
+        {canAudit(user) && <Link to="/audit-log">Журнал аудита</Link>}
+        <Link to="/profile/security">Профиль и безопасность</Link>
+        {user.administrator && <Link to="/admin/users">Управление пользователями</Link>}
+        <button type="button" disabled={logoutPending} onClick={endSession}>Выйти</button>
+      </nav>
+    </header>
+    {logoutError && <p className="note rose" role="alert">Не удалось завершить сеанс. Повторите попытку.</p>}
+    <Routes>
+      <Route path="/" element={<SeasonDirectory actor={user} />} />
+      <Route path="/season-plans/new" element={planner ? <SeasonPlanningPage key="new" currentActor={user} /> : denied} />
+      <Route path="/season-plans/:id" element={<PlanRoute page={SeasonDetail} actor={user} />} />
+      <Route path="/season-plans/:id/edit" element={planner ? <PlanRoute page={SeasonPlanningPage} actor={user} /> : denied} />
+      <Route path="/season-plans/:id/review" element={<PlanRoute page={PlanReviewPage} actor={user} />} />
+      <Route path="/season-plans/:id/preparation" element={<PlanRoute page={PreparationPage} actor={user} />} />
+      <Route path="/season-plans/:id/tasks" element={<PlanRoute page={TasksPage} actor={user} />} />
+      <Route path="/season-plans/:id/pollen" element={<PlanRoute page={PollenPage} actor={user} />} />
+      <Route path="/season-plans/:id/ritual" element={<PlanRoute page={RitualPage} actor={user} />} />
+      <Route path="/season-plans/:id/climate-metrics" element={<PlanRoute page={ClimateMetricsPage} actor={user} />} />
+      <Route path="/season-plans/:id/incidents" element={<PlanRoute page={IncidentsPage} actor={user} />} />
+      <Route path="/season-plans/:id/reports" element={<PlanRoute page={ReportsPage} actor={user} />} />
+      <Route path="/season-plans/:id/audit-log" element={canAudit(user) ? <PlanRoute page={AuditLogPage} actor={user} /> : denied} />
+      <Route path="/audit-log" element={canAudit(user) ? <AuditLogPage currentActor={user} /> : denied} />
+      {['incidents', 'climate-metrics', 'reports'].map((section) => <Route key={section} path={`/${section}`}
+        element={<SeasonDirectory key={section} actor={user} focus={section} />} />)}
+      <Route path="/profile/security" element={<ProfileSecurityPage />} />
+      <Route path="/admin/users" element={user.administrator ? <UserRegistrationPage /> : denied} />
+      <Route path="*" element={<RouteMessage title="Страница не найдена">Проверьте адрес или вернитесь к списку сезонов.</RouteMessage>} />
+    </Routes>
+  </>;
 }
 
 function AuthenticatedApp() {
   const { loading, user, logout, reauthenticationNotice } = useAuth();
-  if (loading) return <main className="page-shell"><p>Загрузка сеанса…</p></main>;
+  if (loading) return <main className="page-shell"><p role="status">Загрузка сеанса…</p></main>;
   if (!user) return <LoginPage notice={reauthenticationNotice} />;
-  return (
-    <>
-      <header className="auth-bar">
-        <span>{user.displayName} ({user.roles.join(', ')})</span>
-        <nav aria-label="Учетная запись" className="auth-nav">
-          <Link to="/profile/security">Профиль и безопасность</Link>
-          {user.administrator && <Link to="/admin/users">Управление пользователями</Link>}
-          <button onClick={logout}>Выйти</button>
-        </nav>
-      </header>
-      <Routes>
-        <Route path="/" element={<Dashboard currentActor={user} />} />
-        <Route path="/season-plans/new" element={<SeasonPlanningPage currentActor={user} />} />
-        <Route path="/season-plans/:id" element={<PlanRedirect />} />
-        <Route path="/season-plans/:id/review" element={<PlanReviewPage currentActor={user} />} />
-        <Route path="/season-plans/:id/preparation" element={<PreparationPage currentActor={user} />} />
-        <Route path="/incidents" element={<InactiveWorkflow />} />
-        <Route path="/climate-metrics" element={<InactiveWorkflow />} />
-        <Route path="/audit-log" element={<InactiveWorkflow />} />
-        <Route path="/reports" element={<InactiveWorkflow />} />
-        <Route path="/profile/security" element={<ProfileSecurityPage />} />
-        <Route path="/admin/users" element={<AdminRoute user={user} />} />
-        <Route path="*" element={<InactiveWorkflow />} />
-      </Routes>
-    </>
-  );
+  return <Workspace key={user.id} user={user} logout={logout} />;
 }
 
 export default function App() { return <AuthProvider><AuthenticatedApp /></AuthProvider>; }

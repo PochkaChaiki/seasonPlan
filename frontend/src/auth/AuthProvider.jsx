@@ -1,13 +1,14 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { apiRequest, setCsrfToken } from '../api/lifecycleApi.js';
+import { AuthContext } from './AuthContext.js';
 
-const AuthContext = createContext(null);
 const base = import.meta.env.VITE_API_BASE_URL ?? '/api';
 
 async function csrf() {
   const response = await fetch(`${base}/auth/csrf`, { credentials: 'include' });
-  if (!response.ok) throw new Error('Unable to initialize CSRF protection');
+  if (!response.ok) throw new Error('Не удалось получить защитный токен сеанса.');
   const token = await response.json();
+  if (!token?.token || !token.headerName) throw new Error('Сервер не вернул защитный токен сеанса.');
   setCsrfToken(token.token, token.headerName);
   return token;
 }
@@ -21,7 +22,11 @@ export function AuthProvider({ children }) {
       setState({ loading: false, user: response.ok ? await response.json() : null, reauthenticationNotice: '' });
     } catch { setState({ loading: false, user: null, reauthenticationNotice: '' }); }
   };
-  useEffect(() => { restore(); }, []);
+  useEffect(() => {
+    // Remove the previous client's account-independent snapshots. Keep scoped retry keys.
+    try { sessionStorage.removeItem('seasonPlan.workflow'); } catch { /* Storage may be disabled. */ }
+    restore();
+  }, []);
   const value = useMemo(() => ({ ...state,
     login: async (username, password) => {
       const token = await csrf();
@@ -32,24 +37,22 @@ export function AuthProvider({ children }) {
         },
         body: new URLSearchParams({ username, password }) });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) 
-        throw new Error(data.message ?? 'Invalid credentials');
-      setState({ loading: false, user: data, reauthenticationNotice: '' });
+      if (!response.ok) {
+        throw new Error(response.status === 401 ? 'Неверное имя пользователя или пароль.' :
+          'Не удалось войти в систему. Повторите попытку.');
+      }
+      setCsrfToken(null);
       await csrf();
+      setState({ loading: false, user: data, reauthenticationNotice: '' });
     },
     logout: async () => {
       const token = await csrf();
-      await fetch(
-        `${base}/auth/logout`, 
-        { 
-          method: 'POST', 
-          credentials: 'include', 
-          headers: {
-             [token.headerName]: token.token 
-            } 
-        }
-      );
-      setCsrfToken(null); setState({ loading: false, user: null, reauthenticationNotice: '' });
+      const response = await fetch(`${base}/auth/logout`, {
+        method: 'POST', credentials: 'include', headers: { [token.headerName]: token.token }
+      });
+      if (response.status !== 204 && response.status !== 401) throw new Error('Сеанс не завершён.');
+      setCsrfToken(null);
+      setState({ loading: false, user: null, reauthenticationNotice: '' });
     },
     createUser: (payload) => apiRequest('/admin/users', { method: 'POST', body: payload }),
     changeOwnCredentials: async (payload) => {
@@ -60,4 +63,3 @@ export function AuthProvider({ children }) {
   }), [state]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
-export function useAuth() { return useContext(AuthContext); }

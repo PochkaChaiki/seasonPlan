@@ -5,12 +5,16 @@ import FieldErrors from '../../components/FieldErrors.jsx';
 import LoadingState from '../../components/LoadingState.jsx';
 import ReadinessSummary from '../../components/ReadinessSummary.jsx';
 import { lifecycleApi } from '../../api/lifecycleApi.js';
-import { cachePlan } from '../../api/workflowStorage.js';
 
-export default function PlanReviewPage({ currentActor }) {
-  const { id } = useParams();
-  const actor = currentActor;
-  const canDecide = !actor || actor?.roles?.includes('CHIEF_GUARDIAN') || actor?.role === 'CHIEF_GUARDIAN';
+export default function PlanReviewPage({ currentActor, id: providedId }) {
+  const params = useParams();
+  const id = providedId ?? params.id;
+  const roles = currentActor?.roles ?? [currentActor?.role];
+  return <ReviewEditor key={`${id}-${currentActor?.id}-${roles.join(',')}`} id={id} actor={currentActor} />;
+}
+
+function ReviewEditor({ id, actor }) {
+  const canDecide = actor?.roles?.includes('CHIEF_GUARDIAN') || actor?.role === 'CHIEF_GUARDIAN';
   const [plan, setPlan] = useState(null);
   const [readiness, setReadiness] = useState(null);
   const [readinessError, setReadinessError] = useState('');
@@ -30,24 +34,24 @@ export default function PlanReviewPage({ currentActor }) {
   const hasUnaddedCondition = [condition.key, condition.displayText, condition.evidenceRequirement].some((value) => value.trim());
 
   useEffect(() => {
+    if (!id || !actor) return undefined;
     let active = true;
     setBusy(true);
-    Promise.all([lifecycleApi.getPlan(id), lifecycleApi.getReadiness(id),
-      canDecide ? lifecycleApi.getReviewHistory(id) : Promise.resolve([])])
-      .then(([loadedPlan, loadedReadiness, loadedHistory]) => {
-        if (active) {
-          setPlan(loadedPlan);
-          setReadiness(loadedReadiness);
-          setHistory(loadedHistory);
-          cachePlan(loadedPlan);
-        }
-      })
-      .catch((loadError) => active && setError(loadError))
-      .finally(() => active && setBusy(false));
-    return () => {
-      active = false;
-    };
-  }, [id, canDecide]);
+    lifecycleApi.getPlan(id).then(async (loadedPlan) => {
+      const [readinessResult, historyResult] = await Promise.allSettled([
+        lifecycleApi.getReadiness(id),
+        canDecide ? lifecycleApi.getReviewHistory(id) : Promise.resolve([])
+      ]);
+      if (!active) return;
+      setPlan(loadedPlan);
+      if (readinessResult.status === 'fulfilled') setReadiness(readinessResult.value);
+      else setReadinessError(`Не удалось загрузить готовность: ${readinessResult.reason.message}`);
+      if (historyResult.status === 'fulfilled') setHistory(historyResult.value);
+      else setHistoryError(`Не удалось загрузить историю аудита: ${historyResult.reason.message}`);
+    }).catch((loadError) => { if (active) setError(loadError); })
+      .finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, [id, canDecide, actor]);
 
   useEffect(() => {
     if (!canViewOwnHistory) return undefined;
@@ -70,11 +74,12 @@ export default function PlanReviewPage({ currentActor }) {
             ? await lifecycleApi.approvePlan(id, { comment, conditions }, actor)
             : await lifecycleApi.returnPlan(id, { comment }, actor);
       setPlan(result);
-      cachePlan(result);
       setComment('');
       setConditions([]);
       setReadiness(null);
       setReadinessError('');
+      setHistory([]);
+      setHistoryError('');
       lifecycleApi.getReviewHistory(id).then(setHistory).catch(() => setHistoryError('Не удалось обновить историю аудита'));
       setMessage(action === 'verify' ? `План ${result.id} проверен` : result.status === 'APPROVED' ? `План ${result.id} утвержден` : `План ${result.id} возвращен на доработку`);
       try {
@@ -99,16 +104,20 @@ export default function PlanReviewPage({ currentActor }) {
 
   return (
     <AppShell title="Согласование сезонного плана" activeStep={2} plan={plan}>
+      {error && <p className="note rose" role="alert">{error.message}</p>}
+      <FieldErrors errors={error?.errors} />
       {canViewOwnHistory && <section className="card stack"><AuditHistory history={history} error={historyError} /></section>}
       {canDecide && (
       <div className="content-grid two-col">
         <section className="card stack">
           <h4>Сводка плана</h4>
           <SummaryRows plan={plan} />
-          <ReadinessSummary readiness={readiness} />
+          {readiness?.ready === false && Object.keys(readiness.errors ?? {}).length === 0
+            ? <p className="note warn">Готовность: нет. Подробности блокировок не получены.</p>
+            : <ReadinessSummary readiness={readiness} />}
           {readinessError && <p className="note rose" role="alert">{readinessError}</p>}
           <AuditHistory history={history} error={historyError} />
-          <p className="note">Отдельного endpoint для валидации плана нет; показываем ошибки действий и ответ готовности.</p>
+          <p className="note">Готовность к запуску не заменяет решение об утверждении. Сервер повторно проверяет условия каждого действия. Резервом пыльцы управляет Хранитель пыльцы отдельно.</p>
         </section>
         {canDecide ? (
         <aside className="card stack">
@@ -126,8 +135,10 @@ export default function PlanReviewPage({ currentActor }) {
             <label className="field">Название условия<input value={condition.displayText} onChange={(event) => setCondition({ ...condition, displayText: event.target.value })} /></label>
             <label className="field">Требуемое подтверждение<input value={condition.evidenceRequirement} onChange={(event) => setCondition({ ...condition, evidenceRequirement: event.target.value })} /></label>
             <label className="field">Роль владельца<select value={condition.ownerRole} onChange={(event) => setCondition({ ...condition, ownerRole: event.target.value })}>
-              {['TALENT_COORDINATOR', 'POLLEN_GUARDIAN', 'CHIEF_GUARDIAN', 'FAIRY_PLANNER', 'CLIMATE_BALANCER', 'MAGIC_ANOMALY_CONTROLLER', 'FAIRY_PARTICIPANT'].map((role) => <option key={role} value={role}>{role}</option>)}
+              {['TALENT_COORDINATOR', 'POLLEN_GUARDIAN', 'CHIEF_GUARDIAN', 'FAIRY_PLANNER'].map((role) => <option key={role} value={role}>{role}</option>)}
             </select></label>
+            <p className="note">CLIMATE_BALANCER, MAGIC_ANOMALY_CONTROLLER и FAIRY_PARTICIPANT недоступны для новых условий: у этих ролей нет доступа к утверждённому плану и данным для предоставления подтверждения.</p>
+            <p className="note">Для FAIRY_PLANNER подтверждение предоставляет только автор плана: другие планировщики не видят этот план. Сохранённые условия не скрываются и не считаются выполненными без подтверждения сервера.</p>
             <button type="button" disabled={busy || !condition.key.trim() || !condition.displayText.trim() || !condition.evidenceRequirement.trim() || conditions.some((item) => item.key === condition.key)} onClick={() => {
               setConditions([...conditions, condition]);
               setCondition({ key: '', displayText: '', evidenceRequirement: '', ownerRole: 'TALENT_COORDINATOR' });
@@ -146,8 +157,7 @@ export default function PlanReviewPage({ currentActor }) {
             </button>
           </div>
           {message && <p className="note">{message}</p>}
-          {error && <p className="note rose">{error.message}</p>}
-          <FieldErrors errors={error?.errors} />
+
         </aside>
         ) : null}
       </div>
@@ -160,7 +170,7 @@ function AuditHistory({ history, error }) {
   return <>
     <h4>История аудита</h4>
     {error && <p className="note rose">{error}</p>}
-    {history.length === 0 ? <p>История пуста</p> : <ul>{history.map((entry) => (
+    {history.length === 0 ? (!error && <p>История пуста</p>) : <ul>{history.map((entry) => (
       <li key={entry.id ?? `${entry.action}-${entry.createdAt}`}><strong>{entry.action}</strong> — {entry.actorId} — {entry.createdAt}{entry.comment ? ` — ${entry.comment}` : ''}</li>
     ))}</ul>}
   </>;
