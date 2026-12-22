@@ -32,6 +32,7 @@ public record ReservationReceipt(
         confirmedBy);
   }
 
+  /** Initializes the reservation receipt and validates its inputs. */
   public ReservationReceipt {
     requestedAmount = PollenConsumptionPolicy.reservationGrams(requestedAmount, "requestedAmount");
     if (confirmedAmount != null) {
@@ -45,12 +46,15 @@ public record ReservationReceipt(
           value.confirm(Objects.requireNonNull(confirmedAmount), comment, confirmedBy);
       case REJECTED -> value.reject(comment, confirmedBy);
       case PENDING -> {
-        if (confirmedAmount != null || comment != null || confirmedBy != null)
+        if (confirmedAmount != null || comment != null || confirmedBy != null) {
           throw new IllegalArgumentException("invalid pending receipt");
+        }
       }
+      default -> {}
     }
   }
 
+  /** Copies the of. */
   public static ReservationReceipt copyOf(PollenReservation value) {
     return new ReservationReceipt(
         value.id(),
@@ -62,11 +66,14 @@ public record ReservationReceipt(
         value.confirmedBy());
   }
 
+  /** Returns the snapshot for reservation receipt. */
   public PollenReservation snapshot() {
     var value = new PollenReservation(id, seasonPlanId, requestedAmount);
-    if (status == PollenReservationStatus.CONFIRMED)
+    if (status == PollenReservationStatus.CONFIRMED) {
       value.confirm(confirmedAmount, comment, confirmedBy);
-    else if (status == PollenReservationStatus.REJECTED) value.reject(comment, confirmedBy);
+    } else if (status == PollenReservationStatus.REJECTED) {
+      value.reject(comment, confirmedBy);
+    }
     return value;
   }
 }

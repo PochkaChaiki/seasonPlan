@@ -26,6 +26,7 @@ public final class MetricReactionService implements MetricReactions {
   private final AuditTrail audit;
   private final Clock clock;
 
+  /** Creates a metric reaction service with its required collaborators. */
   public MetricReactionService(
       MagicIncidentRepository incidents,
       CorrectionActionRepository actions,
@@ -62,7 +63,8 @@ public final class MetricReactionService implements MetricReactions {
               correction != null
                   && (!specification.hasIncident()
                       || specification.incident().severity() != Severity.CRITICAL);
-          UUID incidentId = null, correctionId = null;
+          UUID incidentId = null;
+          UUID correctionId = null;
           if (specification.hasIncident()) {
             // Stable owner identity permits retry without a second incident or a new persistence
             // schema.
@@ -85,12 +87,13 @@ public final class MetricReactionService implements MetricReactions {
                       clock.instant());
               boolean before = IncidentResponsePolicy.hasCritical(incidents.forPlan(planId));
               incidents.save(incident);
-              if (!before && incident.critical())
+              if (!before && incident.critical()) {
                 audit.append(
                     planId,
                     AuditAction.SEASON_OPERATIONAL_DECISION,
                     actorId,
                     "CRITICAL condition opened");
+              }
               audit.appendForObject(
                   planId,
                   incidentId.toString(),
@@ -125,8 +128,9 @@ public final class MetricReactionService implements MetricReactions {
                   AuditAction.CORRECTION_ACTION_CREATED,
                   actorId,
                   action.id().toString());
-              if (specification.correctionAlert() != null)
+              if (specification.correctionAlert() != null) {
                 notify("correction:" + action.id(), planId, specification.correctionAlert());
+              }
             }
           }
           if (enterCorrection) {

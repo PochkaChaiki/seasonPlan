@@ -1,6 +1,9 @@
 package com.seasonplan.bootstrap;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.seasonplan.monitoring.api.MetricPolicyUnavailableException;
 import com.seasonplan.response.adapter.out.configuration.ConfiguredIncidentRuleProvider;
@@ -8,7 +11,8 @@ import com.seasonplan.response.api.ResponseCommands;
 import com.seasonplan.response.api.ResponsePolicyUnavailableException;
 import com.seasonplan.response.application.EducationalCorrectionEscalationPolicy;
 import com.seasonplan.response.domain.MagicIncident;
-import java.util.*;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 

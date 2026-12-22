@@ -1,10 +1,20 @@
 package com.seasonplan.season.application;
 
 import com.seasonplan.audit.api.AuditLogEntry;
-import com.seasonplan.identity.api.*;
-import com.seasonplan.season.api.*;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActor;
+import com.seasonplan.season.api.SeasonDraft;
+import com.seasonplan.season.api.SeasonFacts;
+import com.seasonplan.season.api.SeasonPlanning;
+import com.seasonplan.season.api.SeasonQueries;
+import com.seasonplan.season.api.SeasonTemplates;
 import com.seasonplan.season.domain.ApprovalCondition;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * Isolates immutable public inputs and snapshots command results directly, without rereading state.
@@ -13,6 +23,7 @@ public final class SeasonPlanningFacade implements SeasonPlanning {
   private final SeasonPlanService service;
   private final SeasonQueries queries;
 
+  /** Creates a season planning facade from the supplied service and queries. */
   public SeasonPlanningFacade(SeasonPlanService service, SeasonQueries queries) {
     this.service = service;
     this.queries = queries;

@@ -52,6 +52,7 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
   private final boolean allowUnclassifiedSchedule;
   private final boolean requireCalendarReceipt;
 
+  /** Creates a season plan service with its required collaborators. */
   public SeasonPlanService(
       SeasonPlanRepository plans,
       ResourceEvidenceSource resources,
@@ -83,6 +84,7 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
     this.requireCalendarReceipt = requireCalendarReceipt;
   }
 
+  /** Creates the draft. */
   public SeasonPlan createDraft(SeasonPlan draft, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.CREATE_DRAFT);
     return createDraft(draft, actorId, null);
@@ -91,7 +93,7 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
   private SeasonPlan createDraft(SeasonPlan draft, String actorId, String templateProvenance) {
     draft = ServiceSupport.copyDraft(draft);
     SeasonPlanPolicy.validate(draft, List.of());
-    String mapping = resolveSchedule(draft, null);
+    final String mapping = resolveSchedule(draft, null);
     ExecutionRuleSnapshot rules;
     try {
       rules = executionRules.get();
@@ -128,6 +130,7 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
         });
   }
 
+  /** Updates the draft. */
   public SeasonPlan updateDraft(
       UUID id, UUID expectedVersion, SeasonPlan draft, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.UPDATE_DRAFT);
@@ -141,7 +144,7 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
           }
           SeasonPlan edited = ServiceSupport.copyDraft(draft);
           SeasonPlanPolicy.validate(edited, List.of());
-          String mapping = resolveSchedule(edited, existing);
+          final String mapping = resolveSchedule(edited, existing);
           SeasonPlanPolicy.requireCatalogSeason(edited, existing.executionRules(), true);
           existing.updateDraftFieldsFrom(edited, actorId, clock.instant());
           plans.lockSeasonWindows();
@@ -153,15 +156,18 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
         });
   }
 
+  /** Validates the plan. */
   public LinkedHashMap<String, List<String>> validatePlan(SeasonPlan plan) {
     SeasonPlanPolicy.validate(plan, List.of());
     return SeasonPlanPolicy.validate(plan, calendar.validate(SeasonCalendarEvidence.scope(plan)));
   }
 
+  /** Validates the for review. */
   public void validateForReview(SeasonPlan plan) {
     assess(plan, Stage.VERIFIED, persistedSchedule(plan));
   }
 
+  /** Submits the for approval. */
   public SeasonPlan submitForApproval(UUID id, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.SUBMIT_PLAN);
     return transactions.execute(
@@ -188,6 +194,7 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
         });
   }
 
+  /** Verifies the season plan. */
   public SeasonPlan verify(UUID id, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.VERIFY_PLAN);
     return transactions.execute(
@@ -204,10 +211,12 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
         });
   }
 
+  /** Approves the season plan. */
   public SeasonPlan approve(UUID id, String comment, ActorRole role, String actorId) {
     return approve(id, comment, List.of(), role, actorId);
   }
 
+  /** Approves the season plan. */
   public SeasonPlan approve(
       UUID id, String comment, List<ApprovalCondition> conditions, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.APPROVE_PLAN);
@@ -228,6 +237,7 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
         });
   }
 
+  /** Returns the season plan for revision. */
   public SeasonPlan returnForRevision(UUID id, String comment, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.RETURN_PLAN);
     return transactions.execute(
@@ -245,8 +255,10 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
         evidence.planId(),
         () -> {
           var plan = get(evidence.planId());
-          if (!SeasonPlanPolicy.canReturnForReservationRejection(plan, evidence.materialRevision()))
+          if (!SeasonPlanPolicy.canReturnForReservationRejection(
+              plan, evidence.materialRevision())) {
             return null;
+          }
           var history = audit.entriesFor(plan.id());
           var submission = latestReviewTime(history, AuditAction.SEASON_PLAN_SUBMITTED);
           var lastReturn = latestReviewTime(history, AuditAction.SEASON_PLAN_RETURNED);
@@ -277,20 +289,23 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
         .orElse(null);
   }
 
+  /** Copies the draft. */
   public SeasonPlan copyDraft(UUID archivedId, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.CREATE_DRAFT);
     SeasonPlan source = get(archivedId);
     SeasonPlanPolicy.requireTemplateSource(source.status());
     String version = requireTemplates();
-    if (!templates.mayCopy(actorId, archived(source)))
+    if (!templates.mayCopy(actorId, archived(source))) {
       throw new AccessDeniedForRoleException("Archived template access denied");
+    }
     return createDraft(source, actorId, "template:" + archivedId + ":" + version);
   }
 
+  /** Suggests the templates. */
   public SeasonTemplates.Suggestions suggestTemplates(
       SeasonPlan proposal, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.CREATE_DRAFT);
-    String version = requireTemplates();
+    final String version = requireTemplates();
     proposal = ServiceSupport.copyDraft(proposal);
     SeasonPlanPolicy.validate(proposal, List.of());
     resolveSchedule(proposal, null);
@@ -304,12 +319,14 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
     var candidates = new LinkedHashMap<UUID, SeasonTemplatePolicy.Archived>();
     visible.forEach(source -> candidates.put(source.id(), source));
     var proposedRanking = templates.rank(actorId, proposal.materialSnapshot(), visible);
-    if (proposedRanking == null || proposedRanking.stream().anyMatch(java.util.Objects::isNull))
+    if (proposedRanking == null || proposedRanking.stream().anyMatch(java.util.Objects::isNull)) {
       throw new PlanningPolicyUnavailableException("season-template");
+    }
     var ranked = List.copyOf(proposedRanking);
     if (ranked.stream().distinct().count() != ranked.size()
-        || !candidates.keySet().containsAll(ranked))
+        || !candidates.keySet().containsAll(ranked)) {
       throw new PlanningPolicyUnavailableException("season-template");
+    }
     return new SeasonTemplates.Suggestions(
         version,
         ranked.stream()
@@ -318,7 +335,9 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
   }
 
   private String requireTemplates() {
-    if (templates == null) throw new PlanningPolicyUnavailableException("season-template");
+    if (templates == null) {
+      throw new PlanningPolicyUnavailableException("season-template");
+    }
     return requireVersion(templates.version(), "season-template");
   }
 
@@ -326,16 +345,19 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
     return new SeasonTemplatePolicy.Archived(plan.id(), plan.createdBy(), plan.materialSnapshot());
   }
 
+  /** Reviews the history. */
   public List<AuditLogEntry> reviewHistory(UUID id, CurrentActor actor) {
     SeasonPlan plan = get(id);
     LifecycleAccessPolicy.requireReviewHistory(actor, plan.createdBy());
     return audit.entriesFor(id);
   }
 
+  /** Calculates the checklist. */
   public Map<String, List<String>> calculateChecklist(UUID seasonPlanId) {
     return SeasonPlanPolicy.readinessErrors(readiness.blockers(seasonPlanId));
   }
 
+  /** Completes the item. */
   public SeasonPlan completeItem(UUID seasonPlanId, String key, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.COMPLETE_CHECKLIST);
     return transactions.execute(
@@ -347,6 +369,7 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
         });
   }
 
+  /** Marks the season plan as ritual ready. */
   public SeasonPlan markRitualReady(UUID id, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.MARK_RITUAL_READY);
     return transactions.execute(
@@ -354,9 +377,10 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
         () -> {
           SeasonPlan plan = get(id);
           var assessment = readiness.assess(id);
-          if (!assessment.criticalIncidents().isEmpty())
+          if (!assessment.criticalIncidents().isEmpty()) {
             ServiceSupport.reject(
                 "incidents", "unresolved critical incidents block ritual readiness");
+          }
           SeasonPlanPolicy.requireReady(SeasonPlanPolicy.readinessErrors(assessment.blockers()));
           var checkedAt = clock.instant();
           plan.markRitualReady(actorId, checkedAt);
@@ -376,16 +400,20 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
         });
   }
 
+  /** Returns the season plan by ID. */
   public SeasonPlan get(UUID id) {
     return ServiceSupport.plan(plans, id);
   }
 
+  /** Lists the plans. */
   public List<SeasonPlan> listPlans() {
     return plans.findAll();
   }
 
   private String resolveSchedule(SeasonPlan plan, SeasonPlan previous) {
-    if (plan.schedule() != null) return "explicit-v1";
+    if (plan.schedule() != null) {
+      return "explicit-v1";
+    }
     if (previous != null
         && previous.schedule() != null
         && SeasonPlanPolicy.sameUntypedMaterial(previous, plan)) {
@@ -395,19 +423,25 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
     if (scheduleMapping != null) {
       String version = requireVersion(scheduleMapping.version(), "legacy-schedule-mapping");
       var schedule = scheduleMapping.map(plan.materialSnapshot());
-      if (schedule == null) throw new PlanningPolicyUnavailableException("legacy-schedule-mapping");
+      if (schedule == null) {
+        throw new PlanningPolicyUnavailableException("legacy-schedule-mapping");
+      }
       plan.setSchedule(schedule);
       return version;
     }
-    if (!allowUnclassifiedSchedule || (previous != null && previous.schedule() != null))
+    if (!allowUnclassifiedSchedule || (previous != null && previous.schedule() != null)) {
       throw new PlanningPolicyUnavailableException("legacy-schedule-mapping");
+    }
     return "educational-unclassified-v1";
   }
 
   private String persistedSchedule(SeasonPlan plan) {
-    if (plan.schedule() != null) return "retained-v1";
-    if (!allowUnclassifiedSchedule)
+    if (plan.schedule() != null) {
+      return "retained-v1";
+    }
+    if (!allowUnclassifiedSchedule) {
       throw new PlanningPolicyUnavailableException("legacy-schedule-mapping");
+    }
     return "educational-unclassified-v1";
   }
 
@@ -420,18 +454,22 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
   private Acceptance assess(SeasonPlan plan, Stage stage, String scheduleProvenance) {
     SeasonPlanPolicy.validate(plan, List.of());
     if (!allowUnclassifiedSchedule
-        && (plan.executionRules() == null || !plan.executionRules().hasApprovedSeasonalCatalog()))
+        && (plan.executionRules() == null || !plan.executionRules().hasApprovedSeasonalCatalog())) {
       throw new PlanningPolicyUnavailableException("seasonal-catalog");
-    if (conflictPolicy == null)
+    }
+    if (conflictPolicy == null) {
       throw new PlanningPolicyUnavailableException("season-window-conflicts");
-    String version = requireVersion(conflictPolicy.version(), "season-window-conflicts");
+    }
+    final String version = requireVersion(conflictPolicy.version(), "season-window-conflicts");
     var others =
         plans.findAll().stream()
             .filter(other -> !plan.id().equals(other.id()))
             .map(SeasonPlan::windowCandidate)
             .toList();
     var conflicts = conflictPolicy.conflicts(stage, plan.windowCandidate(), others);
-    if (conflicts == null) throw new PlanningPolicyUnavailableException("season-window-conflicts");
+    if (conflicts == null) {
+      throw new PlanningPolicyUnavailableException("season-window-conflicts");
+    }
     ValidationSupport.throwIfAny(new LinkedHashMap<>(conflicts));
     var request = SeasonCalendarEvidence.scope(plan);
     var result = calendar.assess(request);
@@ -466,7 +504,9 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
   }
 
   private static String requireVersion(String version, String policy) {
-    if (version == null || version.isBlank()) throw new PlanningPolicyUnavailableException(policy);
+    if (version == null || version.isBlank()) {
+      throw new PlanningPolicyUnavailableException(policy);
+    }
     return version;
   }
 

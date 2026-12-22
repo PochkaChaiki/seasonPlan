@@ -3,6 +3,7 @@ package com.seasonplan.reference.api;
 import java.util.Arrays;
 import java.util.List;
 
+/** Supported climate measurements and their canonical units. */
 public enum MetricDefinition {
   TEMPERATURE("temperature", "CELSIUS"),
   HUMIDITY("humidity", "PERCENT"),
@@ -19,10 +20,12 @@ public enum MetricDefinition {
     this.unit = unit;
   }
 
+  /** Returns the key. */
   public String key() {
     return key;
   }
 
+  /** Returns the unit. */
   public String unit() {
     return unit;
   }
@@ -35,6 +38,7 @@ public enum MetricDefinition {
     return REQUIRED_PLAN_METRICS;
   }
 
+  /** Resolves the metric definition for the supplied key. */
   public static MetricDefinition forKey(String key) {
     return Arrays.stream(values())
         .filter(value -> value.key.equals(key))

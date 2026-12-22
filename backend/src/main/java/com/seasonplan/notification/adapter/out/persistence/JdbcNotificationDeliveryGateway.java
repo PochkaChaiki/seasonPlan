@@ -12,6 +12,7 @@ public class JdbcNotificationDeliveryGateway implements NotificationDeliveryGate
   private final JdbcTemplate jdbc;
   private final NotificationEmailGateway email;
 
+  /** Creates a JDBC notification delivery gateway from the supplied JDBC and email. */
   public JdbcNotificationDeliveryGateway(JdbcTemplate jdbc, NotificationEmailGateway email) {
     this.jdbc = jdbc;
     this.email = email;
@@ -26,9 +27,9 @@ public class JdbcNotificationDeliveryGateway implements NotificationDeliveryGate
     }
     jdbc.update(
         """
-                insert into notification_inbox (event_id, recipient, season_plan_id, event_type, message, occurred_at)
-                values (?, ?, ?, ?, ?, ?) on conflict (event_id, recipient) do nothing
-                """,
+        insert into notification_inbox (event_id, recipient, season_plan_id, event_type, message, occurred_at)
+        values (?, ?, ?, ?, ?, ?) on conflict (event_id, recipient) do nothing
+        """,
         event.deduplicationKey(),
         recipient.toString(),
         event.seasonPlanId(),

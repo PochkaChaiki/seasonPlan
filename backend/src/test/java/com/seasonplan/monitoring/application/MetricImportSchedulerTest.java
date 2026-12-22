@@ -1,14 +1,22 @@
 package com.seasonplan.monitoring.application;
 
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import com.seasonplan.audit.api.AuditTrail;
 import com.seasonplan.monitoring.adapter.in.scheduling.MetricImportScheduler;
 import com.seasonplan.monitoring.api.MetricIngestion;
-import com.seasonplan.monitoring.application.port.*;
+import com.seasonplan.monitoring.application.port.MetricImportJobs;
+import com.seasonplan.monitoring.application.port.MetricSourceClient;
 import com.seasonplan.season.api.CommandTransaction;
-import java.time.*;
-import java.util.*;
+import java.time.Clock;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class MetricImportSchedulerTest {

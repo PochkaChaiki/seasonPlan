@@ -27,6 +27,7 @@ import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.transaction.PlatformTransactionManager;
 
+/** Spring wiring for notification delivery. */
 @Configuration
 @EnableScheduling
 @EnableConfigurationProperties(NotificationDeliveryConfiguration.SmtpSettings.class)
@@ -48,10 +49,12 @@ public class NotificationDeliveryConfiguration {
         environment.acceptsProfiles(
             org.springframework.core.env.Profiles.of("dev & !prod & !production"));
     String mode = environment.getProperty("notifications.email.mode", dev ? "simulated" : "smtp");
-    if ("simulated".equals(mode) && dev)
+    if ("simulated".equals(mode) && dev) {
       return new com.seasonplan.notification.adapter.out.fake.EducationalNotificationEmailGateway();
-    if (!"smtp".equals(mode))
+    }
+    if (!"smtp".equals(mode)) {
       throw new IllegalStateException("Invalid or unavailable notification email mode");
+    }
     return new SmtpNotificationEmailGateway(
         () -> settings.configured() ? createSmtpSender(settings) : null,
         recipients,
@@ -89,6 +92,7 @@ public class NotificationDeliveryConfiguration {
     return new JdbcNotificationDeliveryWorker(jdbc, mapper, gateway, recipients, manager, clock);
   }
 
+  /** Creates the SMTP sender. */
   public static JavaMailSenderImpl createSmtpSender(SmtpSettings settings) {
     JavaMailSenderImpl sender = new JavaMailSenderImpl();
     sender.setHost(settings.getHost());
@@ -107,6 +111,7 @@ public class NotificationDeliveryConfiguration {
     return sender;
   }
 
+  /** Configuration values for SMTP. */
   @ConfigurationProperties(prefix = "notifications.smtp")
   public static class SmtpSettings {
     private String host;

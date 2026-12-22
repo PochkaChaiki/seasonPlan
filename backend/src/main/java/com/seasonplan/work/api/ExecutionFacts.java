@@ -13,6 +13,7 @@ public record ExecutionFacts(
     String provenance,
     String policyVersion,
     List<AssignmentFacts> participants) {
+  /** Initializes the execution facts and validates its inputs. */
   public ExecutionFacts {
     participants = List.copyOf(participants);
   }

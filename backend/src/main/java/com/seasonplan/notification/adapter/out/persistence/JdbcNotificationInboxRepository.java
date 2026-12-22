@@ -7,10 +7,12 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/** PostgreSQL implementation of the notification inbox repository contract. */
 @Repository
 public class JdbcNotificationInboxRepository implements NotificationInboxRepository {
   private final JdbcTemplate jdbc;
 
+  /** Creates a JDBC notification inbox repository with the supplied JDBC. */
   public JdbcNotificationInboxRepository(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
   }
@@ -20,10 +22,10 @@ public class JdbcNotificationInboxRepository implements NotificationInboxReposit
     return List.copyOf(
         jdbc.query(
             """
-                select event_id, season_plan_id, event_type, message, occurred_at
-                  from notification_inbox where recipient = ?
-                 order by occurred_at desc, event_id desc limit 50
-                """,
+            select event_id, season_plan_id, event_type, message, occurred_at
+              from notification_inbox where recipient = ?
+             order by occurred_at desc, event_id desc limit 50
+            """,
             (rs, row) ->
                 new NotificationInboxItem(
                     rs.getString("event_id"),

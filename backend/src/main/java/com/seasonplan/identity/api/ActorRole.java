@@ -1,5 +1,6 @@
 package com.seasonplan.identity.api;
 
+/** Application roles used to authorize lifecycle operations. */
 public enum ActorRole {
   FAIRY_PLANNER,
   CHIEF_GUARDIAN,

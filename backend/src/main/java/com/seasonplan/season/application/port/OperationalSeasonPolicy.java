@@ -1,7 +1,10 @@
 package com.seasonplan.season.application.port;
 
 import com.seasonplan.identity.api.CurrentActor;
-import com.seasonplan.season.api.OperationalSeasonControl.*;
+import com.seasonplan.season.api.OperationalSeasonControl.Command;
+import com.seasonplan.season.api.OperationalSeasonControl.Decision;
+import com.seasonplan.season.api.OperationalSeasonControl.Evidence;
+import com.seasonplan.season.api.OperationalSeasonControl.Receipt;
 import com.seasonplan.season.api.SeasonFacts;
 import java.time.Instant;
 import java.util.Optional;
@@ -12,6 +15,7 @@ import java.util.Optional;
  */
 @FunctionalInterface
 public interface OperationalSeasonPolicy {
+  /** Returns the decide. */
   Decision decide(
       Command command,
       SeasonFacts season,

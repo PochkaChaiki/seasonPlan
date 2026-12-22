@@ -9,10 +9,12 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/** PostgreSQL implementation of the identity directory contract. */
 @Repository
 public class JdbcIdentityDirectory implements RecipientDirectory, UserReferenceQueries {
   private final JdbcTemplate jdbc;
 
+  /** Creates a JDBC identity directory with the supplied JDBC. */
   public JdbcIdentityDirectory(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
   }
@@ -22,9 +24,9 @@ public class JdbcIdentityDirectory implements RecipientDirectory, UserReferenceQ
     return Set.copyOf(
         jdbc.query(
             """
-                select u.id from user_roles r join users u on u.id = r.user_id
-                 where r.role = ? and u.enabled
-                """,
+            select u.id from user_roles r join users u on u.id = r.user_id
+             where r.role = ? and u.enabled
+            """,
             (rs, row) -> rs.getObject(1, UUID.class),
             role.name()));
   }

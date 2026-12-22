@@ -1,6 +1,6 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import com.seasonplan.identity.api.ActorRole;
 import com.seasonplan.monitoring.application.MonitoringService;
@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 
 class EmergencyTransitionTest {
   @Test
-  void aRunningRitualCanRecordDiagnosticsButNotSucceedWithCriticalIncident() {
+  void runningRitualCanRecordDiagnosticsButNotSucceedWithCriticalIncident() {
     var f = new ExecutionTestFixture(SeasonPlanStatus.RITUAL_READY);
     var session = f.rituals.start(f.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
     f.response.registerIncident(

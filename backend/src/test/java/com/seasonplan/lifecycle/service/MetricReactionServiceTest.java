@@ -1,6 +1,7 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.monitoring.domain.ClimateMetric;
 import com.seasonplan.monitoring.domain.MetricReactionPolicy;
@@ -11,7 +12,9 @@ import com.seasonplan.season.application.SeasonLifecycleService;
 import com.seasonplan.season.domain.SeasonPlanStatus;
 import java.math.BigDecimal;
 import java.time.Duration;
-import java.util.*;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class MetricReactionServiceTest {
@@ -187,8 +190,9 @@ class MetricReactionServiceTest {
       var spec = MetricReactionPolicy.evaluate(metric, "v1", "owner", Duration.ofMinutes(5), f.now);
       var result = f.metricReactions.react(f.plan.id(), metric.id(), spec, "balancer");
       assertThat(result.incidentId()).isNull();
-      if (value.equals("20")) assertThat(result.correctionId()).isNull();
-      else {
+      if (value.equals("20")) {
+        assertThat(result.correctionId()).isNull();
+      } else {
         assertThat(f.actions.get(result.correctionId()).owner()).isEqualTo("owner");
         assertThat(f.actions.get(result.correctionId()).deadline())
             .isEqualTo(f.now.plusSeconds(300));

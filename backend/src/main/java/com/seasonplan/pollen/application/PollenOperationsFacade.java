@@ -1,10 +1,14 @@
 package com.seasonplan.pollen.application;
 
 import com.seasonplan.identity.api.ActorRole;
-import com.seasonplan.pollen.api.*;
-import com.seasonplan.pollen.domain.*;
+import com.seasonplan.pollen.api.PollenOperations;
+import com.seasonplan.pollen.api.ReservationFacts;
+import com.seasonplan.pollen.domain.PollenCapacity;
+import com.seasonplan.pollen.domain.PollenReservation;
+import com.seasonplan.pollen.domain.PollenUsage;
 import java.math.BigDecimal;
-import java.util.*;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Isolates immutable public inputs and snapshots command results directly, without rereading state.
@@ -12,6 +16,7 @@ import java.util.*;
 public final class PollenOperationsFacade implements PollenOperations {
   private final PollenService service;
 
+  /** Creates a pollen operations facade with the supplied service. */
   public PollenOperationsFacade(PollenService service) {
     this.service = service;
   }

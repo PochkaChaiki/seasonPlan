@@ -8,17 +8,21 @@ import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 
+/** Model for assignment confirmation notices. */
 public final class AssignmentConfirmationNotices {
   private final ParticipantAccountLink accounts;
   private final NotificationOutbox outbox;
 
+  /** Creates assignment confirmation notices from the supplied accounts and outbox. */
   public AssignmentConfirmationNotices(ParticipantAccountLink accounts, NotificationOutbox outbox) {
     this.accounts = accounts;
     this.outbox = outbox;
   }
 
   void proposed(UUID planId, FairyAssignment assignment, String coordinatorId, Instant now) {
-    if (assignment.status() != AssignmentStatus.PROPOSED) return;
+    if (assignment.status() != AssignmentStatus.PROPOSED) {
+      return;
+    }
     // A participant label is not an account ID. If no link exists, the assigning coordinator must
     // follow up.
     var account = accounts.accountForParticipant(assignment.fairyId());

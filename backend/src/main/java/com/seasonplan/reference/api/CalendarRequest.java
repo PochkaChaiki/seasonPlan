@@ -2,7 +2,11 @@ package com.seasonplan.reference.api;
 
 import com.seasonplan.shared.domain.SeasonSchedule;
 import com.seasonplan.shared.domain.TimeWindow;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /** Reference-owned calendar input. Invalid draft values remain available for domain validation. */
 public record CalendarRequest(
@@ -12,6 +16,7 @@ public record CalendarRequest(
     Map<String, String> naturalPhenomenonParameters,
     Map<String, Double> targetClimateMetrics,
     SeasonSchedule schedule) {
+  /** Initializes the calendar request and validates its inputs. */
   public CalendarRequest(
       String seasonType,
       List<String> targetTerritories,
@@ -27,6 +32,7 @@ public record CalendarRequest(
         null);
   }
 
+  /** Initializes the calendar request and validates its inputs. */
   public CalendarRequest {
     targetTerritories =
         Collections.unmodifiableList(

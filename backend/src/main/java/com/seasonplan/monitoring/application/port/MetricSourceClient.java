@@ -1,9 +1,12 @@
 package com.seasonplan.monitoring.application.port;
 
 import com.seasonplan.monitoring.api.MetricIngestion.Observation;
-import java.util.*;
+import java.util.List;
+import java.util.UUID;
 
+/** Client contract for metric source. */
 public interface MetricSourceClient {
+  /** Page for metric source client. */
   record Page(
       String contractVersion,
       String source,
@@ -21,9 +24,12 @@ public interface MetricSourceClient {
           || seasonPlanId == null
           || nextCursor == null
           || nextCursor.length() > 512
-          || observations.size() > 500) throw new IllegalArgumentException("invalid source page");
+          || observations.size() > 500) {
+        throw new IllegalArgumentException("invalid source page");
+      }
     }
   }
 
+  /** Fetches the metric source. */
   Page fetch(UUID plan, String source, String cursor, int limit);
 }

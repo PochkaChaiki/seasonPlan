@@ -1,12 +1,17 @@
 package com.seasonplan.work.application;
 
-import com.seasonplan.audit.api.*;
+import com.seasonplan.audit.api.AuditAction;
+import com.seasonplan.audit.api.AuditTrail;
 import com.seasonplan.notification.api.NotificationOutbox;
-import com.seasonplan.season.api.*;
-import com.seasonplan.work.application.port.*;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.SeasonQueries;
+import com.seasonplan.work.application.port.MagicTaskRepository;
+import com.seasonplan.work.application.port.TaskDeadlineJobs;
+import com.seasonplan.work.application.port.TaskDeadlinePolicy;
 import java.time.Clock;
 import java.util.Set;
 
+/** Coordinates task deadline operations. */
 public final class TaskDeadlineService {
   private final TaskDeadlineJobs jobs;
   private final MagicTaskRepository subjects;
@@ -17,6 +22,7 @@ public final class TaskDeadlineService {
   private final TaskDeadlinePolicy policy;
   private final Clock clock;
 
+  /** Creates a task deadline service with its required collaborators. */
   public TaskDeadlineService(
       TaskDeadlineJobs jobs,
       MagicTaskRepository subjects,
@@ -36,13 +42,17 @@ public final class TaskDeadlineService {
     this.clock = clock;
   }
 
+  /** Schedules eligible task deadline jobs that are not already tracked. */
   public void seed() {
     jobs.seed(clock.instant());
   }
 
+  /** Processes one eligible task deadline item, if available. */
   public boolean runOne() {
     var candidate = jobs.claim(clock.instant());
-    if (candidate.isEmpty()) return false;
+    if (candidate.isEmpty()) {
+      return false;
+    }
     var claim = candidate.get();
     try {
       tx.execute(
@@ -74,14 +84,15 @@ public final class TaskDeadlineService {
               return null;
             }
             String version = policy.version();
-            if (version == null || version.isBlank())
+            if (version == null || version.isBlank()) {
               throw new IllegalStateException("policy version required");
+            }
             var decision = policy.evaluate(subject, season, clock.instant());
             com.seasonplan.work.domain.TaskDeadlineRules.requireNextRun(
                 decision.finished(), decision.nextRun(), clock.instant());
             String key =
                 "TaskDeadline:" + claim.subjectId() + ":" + version + ":" + decision.noticeKey();
-            if (!decision.recipients().isEmpty())
+            if (!decision.recipients().isEmpty()) {
               outbox.enqueue(
                   new NotificationOutbox.Event(
                       key,
@@ -91,6 +102,7 @@ public final class TaskDeadlineService {
                       Set.of(NotificationOutbox.Channel.IN_APP, NotificationOutbox.Channel.EMAIL),
                       decision.message(),
                       clock.instant()));
+            }
             String receipt =
                 "subject="
                     + claim.subjectId()

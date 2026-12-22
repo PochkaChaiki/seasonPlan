@@ -1,9 +1,15 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
-import com.seasonplan.pollen.api.*;
+import com.seasonplan.pollen.api.PollenOperations;
+import com.seasonplan.pollen.api.PollenTreeUnavailableException;
+import com.seasonplan.pollen.api.ReservationFacts;
 import com.seasonplan.pollen.domain.PollenReservationStatus;
 import com.seasonplan.season.api.ResourceEvidenceSource;
 import com.seasonplan.workflows.application.PollenResourceEvidenceSource;
@@ -14,7 +20,8 @@ import org.junit.jupiter.api.Test;
 class ResourceEvidenceSourceTest {
   @Test
   void factCollectionRetainsSeparateLatestAndAuthorityQueries() {
-    UUID plan = UUID.randomUUID(), reservation = UUID.randomUUID();
+    UUID plan = UUID.randomUUID();
+    UUID reservation = UUID.randomUUID();
     var pollen = mock(PollenOperations.class);
     when(pollen.findLatestBySeasonPlanId(plan))
         .thenReturn(

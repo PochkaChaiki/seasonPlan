@@ -14,12 +14,15 @@ public final class EducationalResponsePolicy implements ResponseOperationPolicy 
   public static final String VERSION = "educational-response-v1";
   private final IncidentRuleProvider rules;
 
+  /** Creates an educational response policy with the supplied rules. */
   public EducationalResponsePolicy(IncidentRuleProvider rules) {
     this.rules = rules;
   }
 
+  /** Rejects operations when response is unavailable. */
   public void requireAvailable() {}
 
+  /** Evaluates the supplied facts for response. */
   public Decision evaluate(
       Command command,
       SeasonFacts plan,

@@ -15,6 +15,7 @@ public final class JdbcCommandTransaction implements CommandTransaction {
   private final JdbcTemplate jdbc;
   private final TransactionTemplate transaction;
 
+  /** Creates a JDBC command transaction from the supplied JDBC and manager. */
   public JdbcCommandTransaction(JdbcTemplate jdbc, PlatformTransactionManager manager) {
     this.jdbc = jdbc;
     this.transaction = new TransactionTemplate(manager);

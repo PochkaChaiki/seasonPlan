@@ -11,6 +11,7 @@ import java.time.Duration;
 public final class MetricRulePolicy {
   private MetricRulePolicy() {}
 
+  /** Selection for metric rule policy. */
   public record Selection(
       BigDecimal target,
       BigDecimal tolerance,
@@ -18,16 +19,19 @@ public final class MetricRulePolicy {
       String owner,
       Duration responseTime) {}
 
+  /** Selects the metric rule. */
   public static Selection select(SeasonFacts season, MetricDefinition metric) {
     var snapshot = season.executionRules();
     var targets = season.targetClimateMetrics();
-    if (snapshot == null)
+    if (snapshot == null) {
       throw new IllegalStateException(
           "Legacy plan has no pinned execution rules; operator remediation required");
+    }
     var settings = snapshot.metrics().get(metric.key());
     Double target = targets.get(metric.key());
-    if (settings == null || target == null || !Double.isFinite(target))
+    if (settings == null || target == null || !Double.isFinite(target)) {
       throw new IllegalStateException("Plan lacks configured target or rule for " + metric.key());
+    }
     return new Selection(
         BigDecimal.valueOf(target),
         settings.tolerance(),

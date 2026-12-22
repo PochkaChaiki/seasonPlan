@@ -1,16 +1,22 @@
 package com.seasonplan.work.application;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
-import com.seasonplan.audit.api.*;
-import com.seasonplan.identity.api.*;
-import com.seasonplan.season.api.*;
+import com.seasonplan.audit.api.AuditTrail;
+import com.seasonplan.identity.api.AccessDeniedForRoleException;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActor;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.SeasonQueries;
 import com.seasonplan.work.api.ParticipantQueries;
-import com.seasonplan.work.application.port.*;
-import com.seasonplan.work.domain.*;
-import java.time.*;
-import java.util.*;
+import com.seasonplan.work.application.port.FairyAssignmentRepository;
+import com.seasonplan.work.application.port.MagicTaskRepository;
+import com.seasonplan.work.application.port.ParticipantAccountLink;
+import java.time.Clock;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class AssignmentParticipationServiceTest {

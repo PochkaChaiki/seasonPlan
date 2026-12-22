@@ -1,18 +1,23 @@
 package com.seasonplan.ritual.application;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
-import com.seasonplan.ritual.api.RitualCommands.*;
-import com.seasonplan.ritual.domain.*;
+import com.seasonplan.ritual.api.RitualCommands.LaunchOutcome;
+import com.seasonplan.ritual.api.RitualCommands.Start;
+import com.seasonplan.ritual.api.RitualCommands.Started;
+import com.seasonplan.ritual.domain.RitualLaunchRules;
+import com.seasonplan.ritual.domain.RitualSession;
 import com.seasonplan.season.api.SeasonFacts;
 import java.time.Instant;
-import java.util.*;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class RitualLaunchRulesTest {
   @Test
-  void completionCannotUseAStaleApprovedRevision() {
+  void completionCannotUseStaleApprovedRevision() {
     UUID planId = UUID.randomUUID();
     var plan = mock(SeasonFacts.class);
     when(plan.id()).thenReturn(planId);

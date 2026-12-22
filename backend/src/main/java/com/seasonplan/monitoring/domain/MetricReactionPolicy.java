@@ -5,8 +5,11 @@ import com.seasonplan.response.api.MetricReactions.AlertSpec;
 import com.seasonplan.response.api.MetricReactions.CorrectionSpec;
 import com.seasonplan.response.api.MetricReactions.IncidentSpec;
 import com.seasonplan.response.api.MetricReactions.Reaction;
-import java.time.*;
-import java.util.*;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Existing metric response rules. Returns decisions/specifications, never performs side effects.
@@ -14,18 +17,22 @@ import java.util.*;
 public final class MetricReactionPolicy {
   private MetricReactionPolicy() {}
 
+  /** Checks the recording state before allowing the operation. */
   public static void requireRecordingState(com.seasonplan.season.domain.SeasonPlanStatus status) {
     if (!java.util.EnumSet.of(com.seasonplan.season.domain.SeasonPlanStatus.ACTIVE)
-        .contains(status))
+        .contains(status)) {
       throw new com.seasonplan.shared.domain.DomainValidationException(
           Map.of("status", List.of("operation is not allowed in " + status)));
+    }
   }
 
+  /** Evaluates the supplied facts for metric reaction. */
   public static Reaction evaluate(
       ClimateMetric metric, String version, String owner, Duration responseTime, Instant now) {
     IncidentSpec incident = null;
     CorrectionSpec correction = null;
-    AlertSpec criticalAlert = null, correctionAlert = null;
+    AlertSpec criticalAlert = null;
+    AlertSpec correctionAlert = null;
     if (metric.critical()) {
       incident =
           new IncidentSpec(
@@ -46,9 +53,10 @@ public final class MetricReactionPolicy {
               "Устранить отклонение " + metric.definition().key(),
               owner,
               now.plus(responseTime));
-      if (!metric.critical())
+      if (!metric.critical()) {
         correctionAlert =
             new AlertSpec("CORRECTION_ASSIGNED", Set.of(owner), correction.description());
+      }
     }
     return new Reaction(incident, correction, criticalAlert, correctionAlert);
   }

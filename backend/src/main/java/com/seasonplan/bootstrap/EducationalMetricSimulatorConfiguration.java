@@ -20,6 +20,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+/** Deterministic metric simulator configuration for the educational profile. */
 @Configuration
 @Profile("dev")
 @ConditionalOnProperty(name = "seasonplan.metric-simulator.enabled", havingValue = "true")

@@ -1,14 +1,24 @@
 package com.seasonplan.work.application;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
-import com.seasonplan.identity.api.*;
-import com.seasonplan.work.api.*;
-import com.seasonplan.work.application.port.*;
-import com.seasonplan.work.domain.*;
+import com.seasonplan.identity.api.AccessDeniedForRoleException;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActor;
+import com.seasonplan.work.api.ExecutionKind;
+import com.seasonplan.work.api.ExecutionRequest;
+import com.seasonplan.work.application.port.FairyAssignmentRepository;
+import com.seasonplan.work.application.port.ParticipantAccountLink;
+import com.seasonplan.work.domain.AssignmentStatus;
+import com.seasonplan.work.domain.FairyAssignment;
 import java.time.Instant;
-import java.util.*;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class EducationalWorkExecutionPolicyTest {
@@ -16,7 +26,8 @@ class EducationalWorkExecutionPolicyTest {
   private final FairyAssignmentRepository assignments = mock(FairyAssignmentRepository.class);
   private final EducationalWorkExecutionPolicy policy =
       new EducationalWorkExecutionPolicy(accounts, assignments);
-  private final UUID user = UUID.randomUUID(), task = UUID.randomUUID();
+  private final UUID user = UUID.randomUUID();
+  private final UUID task = UUID.randomUUID();
   private final CurrentActor actor =
       new CurrentActor(user, "fairy", Set.of(ActorRole.FAIRY_PARTICIPANT));
   private final ExecutionRequest request =
@@ -27,12 +38,13 @@ class EducationalWorkExecutionPolicyTest {
     when(accounts.participantForAccount(user)).thenReturn(Optional.of("fairy-1"));
     when(assignments.findByMagicTaskId(task))
         .thenReturn(List.of(assignment("fairy-1", AssignmentStatus.CONFIRMED, Instant.now())));
-    for (ExecutionKind kind : ExecutionKind.values())
+    for (ExecutionKind kind : ExecutionKind.values()) {
       assertThatCode(
               () ->
                   policy.require(
                       actor, new ExecutionRequest(UUID.randomUUID(), task, kind, "result")))
           .doesNotThrowAnyException();
+    }
     assertThatThrownBy(
             () ->
                 policy.require(

@@ -1,14 +1,25 @@
 package com.seasonplan.work.application;
 
-import com.seasonplan.audit.api.*;
-import com.seasonplan.identity.api.*;
-import com.seasonplan.season.api.*;
+import com.seasonplan.audit.api.AuditAction;
+import com.seasonplan.audit.api.AuditTrail;
+import com.seasonplan.identity.api.AccessDeniedForRoleException;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActor;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.SeasonQueries;
 import com.seasonplan.shared.application.NotFoundException;
-import com.seasonplan.work.api.*;
-import com.seasonplan.work.application.port.*;
-import com.seasonplan.work.domain.*;
+import com.seasonplan.work.api.AssignmentFacts;
+import com.seasonplan.work.api.AssignmentParticipation;
+import com.seasonplan.work.api.ParticipantQueries;
+import com.seasonplan.work.application.port.FairyAssignmentRepository;
+import com.seasonplan.work.application.port.MagicTaskRepository;
+import com.seasonplan.work.application.port.ParticipantAccountLink;
+import com.seasonplan.work.domain.AssignmentStatus;
+import com.seasonplan.work.domain.MagicTask;
+import com.seasonplan.work.domain.TaskPreparationPolicy;
 import java.time.Clock;
-import java.util.*;
+import java.util.List;
+import java.util.UUID;
 
 /** Season lock precedes the participant lock, as in preparation and readiness commands. */
 public final class AssignmentParticipationService implements AssignmentParticipation {
@@ -21,6 +32,7 @@ public final class AssignmentParticipationService implements AssignmentParticipa
   private final CommandTransaction transactions;
   private final Clock clock;
 
+  /** Creates an assignment participation service with its required collaborators. */
   public AssignmentParticipationService(
       MagicTaskRepository tasks,
       FairyAssignmentRepository assignments,
@@ -42,7 +54,9 @@ public final class AssignmentParticipationService implements AssignmentParticipa
 
   @Override
   public AssignmentFacts confirm(UUID taskId, UUID assignmentId, CurrentActor actor) {
-    if (!actor.roles().contains(ActorRole.FAIRY_PARTICIPANT)) throw denied();
+    if (!actor.roles().contains(ActorRole.FAIRY_PARTICIPANT)) {
+      throw denied();
+    }
     String participant =
         accounts
             .participantForAccount(actor.userId())
@@ -58,13 +72,16 @@ public final class AssignmentParticipationService implements AssignmentParticipa
                   .findFirst()
                   .orElseThrow(
                       () -> new NotFoundException("assignment not found: " + assignmentId));
-          if (!participant.equals(assignment.fairyId())) throw denied();
+          if (!participant.equals(assignment.fairyId())) {
+            throw denied();
+          }
           var plan = seasons.get(planId);
           TaskPreparationPolicy.requirePlanStatus(plan.status(), false);
           TaskPreparationPolicy.requireAssignmentMutable(task, plan.executionRules());
           assignments.lockParticipants(List.of(participant));
-          if (assignment.status() == AssignmentStatus.CONFIRMED)
+          if (assignment.status() == AssignmentStatus.CONFIRMED) {
             return WorkFactMapper.assignment(assignment);
+          }
           var assignedTasks =
               assignments.findConfirmedByFairyId(participant).stream()
                   .map(a -> task(a.magicTaskId()))

@@ -43,6 +43,19 @@ beforeEach(() => { sessionStorage.clear(); vi.restoreAllMocks(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('TestPlan §3.3 shared loading, feedback and navigation', () => {
+  it('distinguishes two approved seasons from lightweight browse summaries', async () => {
+    const summary = { seasonType: 'SPRING', status: 'APPROVED', createdBy: actorId,
+      updatedBy: actorId, updatedAt: '2027-03-07T12:00:00Z', materialRevision: 1 };
+    const otherId = '11111111-1111-4111-8111-111111111112';
+    mockSession(chief, path => path.startsWith('/season-plans/search?') ? Response.json({ items: [
+      { ...summary, id: planId, createdAt: '2027-03-01T10:00:00Z' },
+      { ...summary, id: otherId, createdAt: '2027-03-01T12:00:00Z' }
+    ], hasMore: false }) : undefined);
+    show();
+    expect(await screen.findByRole('link', { name: /Весна.*01\.03\.2027.*10:00/ })).toHaveAttribute('href', planPath);
+    expect(screen.getByRole('link', { name: /Весна.*01\.03\.2027.*12:00/ })).toHaveAttribute('href', `/season-plans/${otherId}`);
+  });
+
   it('keeps protected navigation hidden while the session is loading', async () => {
     let finish;
     const pending = new Promise(resolve => { finish = resolve; });
@@ -84,13 +97,13 @@ describe('TestPlan §3.3 shared loading, feedback and navigation', () => {
     const user = userEvent.setup();
     show(planPath);
     expect(await screen.findByRole('alert')).toHaveTextContent('Запись не найдена.');
-    expect(screen.queryByText('Активен (ACTIVE)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Активен')).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Разделы сезона' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
-    expect(await screen.findByText('Активен (ACTIVE)')).toBeInTheDocument();
+    expect(await screen.findByText('Активен')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: 'К списку сезонов' }));
-    expect(await screen.findByRole('link', { name: `Открыть план ${planId}` })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Весна — Северный лес' })).toBeInTheDocument();
     expect(reads).toBe(2);
   });
 
@@ -101,7 +114,7 @@ describe('TestPlan §3.3 shared loading, feedback and navigation', () => {
     const user = userEvent.setup();
     show(planPath);
     expect(await screen.findByRole('alert')).toHaveTextContent('Сводка временно недоступна.');
-    expect(screen.getByText('Активен (ACTIVE)')).toBeInTheDocument();
+    expect(screen.getByText('Активен')).toBeInTheDocument();
     expect(screen.queryByText('Открытых инцидентов нет.')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Повторить загрузку сводки' }));
     expect(await screen.findByText('Открытых инцидентов нет.')).toBeInTheDocument();
@@ -193,13 +206,13 @@ describe('TestPlan §3.3 / DC-06 role-specific season navigation', () => {
     const user = userEvent.setup();
     show(planPath);
     expect(await screen.findByRole('alert')).toHaveTextContent('У вас нет прав на эту операцию.');
-    expect(screen.queryByText('Территории: Северный лес')).not.toBeInTheDocument();
-    expect(screen.queryByText('Активен (ACTIVE)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Весна — Северный лес')).not.toBeInTheDocument();
+    expect(screen.queryByText('Активен')).not.toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Разделы сезона' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: 'Мои задачи сезона' }));
     expect(await screen.findByRole('heading', { name: 'Задачи и назначения' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Применить фильтры' })).toBeEnabled();
-    expect(screen.getByRole('table', { name: `Задачи плана ${planId}` })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Задачи плана' })).not.toHaveTextContent(planId);
     expect(screen.queryByRole('button', { name: 'Новая задача' })).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(requests.mock.calls.filter(([url]) => String(url) === `/api${planPath}`)).toHaveLength(1);
@@ -230,13 +243,13 @@ describe('TestPlan §3.3 / UR-04 screen access within three transitions', () => 
     });
     const user = userEvent.setup();
     show();
-    await user.click(await screen.findByRole('link', { name: `Согласование плана ${planId}` }));
+    await user.click(await screen.findByRole('link', { name: 'Согласование' }));
     expect(await screen.findByText('Нет подтверждённого резерва.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Проверить план' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Утвердить план' })).toBeDisabled();
     await user.click(screen.getByRole('link', { name: 'К карточке сезона' }));
-    expect(await screen.findByText('На согласовании (SUBMITTED)')).toBeInTheDocument();
-    expect(screen.getByText('Территории: Северный лес')).toBeInTheDocument();
+    expect(await screen.findByText('На согласовании')).toBeInTheDocument();
+    expect(screen.getByText('Весна — Северный лес')).toBeInTheDocument();
   });
 
   it('UC-3 opens coordinator preparation and follows the task link with the same season id', async () => {
@@ -250,7 +263,7 @@ describe('TestPlan §3.3 / UR-04 screen access within three transitions', () => 
     });
     const user = userEvent.setup();
     show();
-    await user.click(await screen.findByRole('link', { name: `Подготовка плана ${planId}` }));
+    await user.click(await screen.findByRole('link', { name: 'Подготовка' }));
     expect(await screen.findByText('Обязательные задачи не готовы.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Подтвердить готовность' })).toBeDisabled();
     await user.click(screen.getByRole('link', { name: 'Задачи и назначения' }));
@@ -266,7 +279,7 @@ describe('TestPlan §3.3 / UR-04 screen access within three transitions', () => 
     });
     const user = userEvent.setup();
     show();
-    await user.click(await screen.findByRole('link', { name: `Открыть план ${planId}` }));
+    await user.click(await screen.findByRole('link', { name: 'Весна — Северный лес' }));
     await user.click(await screen.findByRole('link', { name: 'Метрики' }));
     expect(await screen.findByRole('heading', { name: 'Климатические метрики' })).toBeInTheDocument();
     expect(await screen.findByText('Наблюдений по фильтру нет.')).toBeInTheDocument();
@@ -281,11 +294,137 @@ describe('TestPlan §3.3 / UR-04 screen access within three transitions', () => 
     });
     const user = userEvent.setup();
     show();
-    await user.click(await screen.findByRole('link', { name: `Открыть план ${planId}` }));
+    await user.click(await screen.findByRole('link', { name: 'Весна — Северный лес' }));
     await user.click(await screen.findByRole('link', { name: 'Отчёты и архив' }));
     expect(await screen.findByRole('heading', { name: 'Итоговые отчёты сезона' })).toBeInTheDocument();
     expect(await screen.findByText('Отчётов пока нет.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Утвердить отчёт и завершить сезон' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Архивировать сезон' })).not.toBeInTheDocument();
+  });
+});
+
+describe('shared season workspace', () => {
+  const egor = { id: actorId, displayName: 'Егор', roles: [
+    'TALENT_COORDINATOR', 'POLLEN_GUARDIAN', 'FAIRY_PLANNER', 'CHIEF_GUARDIAN'
+  ] };
+  const approved = { ...plan, status: 'APPROVED', timeWindows: [{ start: '2027-03-01T10:00:00Z' }] };
+
+  it.each(['pollen', 'tasks', 'ritual'])('lets Егор return directly from %s to preparation', async section => {
+    mockSession(egor, path => path === planPath ? Response.json(approved) : undefined);
+    const user = userEvent.setup();
+    show(`${planPath}/${section}`);
+    const nav = await screen.findByRole('navigation', { name: 'Разделы сезона' });
+    expect(nav.querySelector('[aria-current="page"]')).toHaveAttribute('href', `${planPath}/${section}`);
+    expect(screen.getByText('Весна 2027 — Северный лес')).toBeInTheDocument();
+    const adjacent = screen.getByRole('navigation', { name: 'Соседние разделы сезона' });
+    expect(within(adjacent).getByRole('link', { name: /предыдущий/i })).toBeVisible();
+    expect(within(adjacent).getByRole('link', { name: /следующий/i })).toBeVisible();
+    await user.click(within(nav).getByRole('link', { name: 'Подготовка' }));
+    expect(await screen.findByRole('heading', { name: 'Подготовка сезона к запуску', level: 1 })).toBeVisible();
+    expect(document.querySelectorAll('h1')).toHaveLength(1);
+  });
+
+  it.each(['reports', 'audit-log'])('shows active season context on the scoped %s route', async section => {
+    mockSession(egor);
+    show(`${planPath}/${section}`);
+    const nav = await screen.findByRole('navigation', { name: 'Разделы сезона' });
+    expect(nav.querySelector('[aria-current="page"]')).toHaveAttribute('href', `${planPath}/${section}`);
+    expect(screen.getByRole('link', { name: 'К карточке сезона' })).toHaveAttribute('href', planPath);
+  });
+
+  it('updates the shared phase from the verified plan without sending an extra command', async () => {
+    const submitted = { ...approved, status: 'SUBMITTED' };
+    const requests = mockSession(egor, path => {
+      if (path === planPath) return Response.json(submitted);
+      if (path === `${planPath}/verify`) return Response.json({ ...submitted, status: 'VERIFIED' });
+      if (path === `${planPath}/review-history`) return Response.json([]);
+      if (path === `${planPath}/readiness`) return Response.json({ ready: true });
+    });
+    const user = userEvent.setup();
+    show(`${planPath}/review`);
+    expect(await screen.findByText('На согласовании')).toBeVisible();
+    await user.click(await screen.findByRole('button', { name: 'Проверить план' }));
+    expect(await screen.findByText('Проверен', { exact: true })).toBeVisible();
+    expect(screen.queryByText('На согласовании', { exact: true })).not.toBeInTheDocument();
+    expect(requests.mock.calls.filter(([, options]) => options.method === 'POST').map(([url]) => url))
+      .toEqual([`/api${planPath}/verify`]);
+  });
+
+  it('recomputes workspace stages when the server activates a season after ritual completion', async () => {
+    let status = 'RITUAL_READY';
+    const session = { id: 'synthetic-session', seasonPlanId: planId, attempt: 1, participants: [], events: [] };
+    const requests = mockSession(egor, path => {
+      if (path === planPath) return Response.json({ ...approved, status });
+      if (path === `${planPath}/readiness`) return Response.json({ ready: true });
+      if (path === `${planPath}/pollen-resources`) return Response.json({ planId, materialRevision: 1 });
+      if (path === `${planPath}/ritual-sessions`) return Response.json([{ ...session, result: status === 'ACTIVE' ? 'SUCCESS' : null }]);
+      if (path === '/ritual-sessions/synthetic-session/finish') {
+        status = 'ACTIVE';
+        return Response.json({ ...session, result: 'SUCCESS' });
+      }
+    });
+    const user = userEvent.setup();
+    show(`${planPath}/ritual`);
+    const nav = within(await screen.findByRole('navigation', { name: 'Разделы сезона' }));
+    expect(nav.getByRole('link', { name: 'Подготовка' })).toBeVisible();
+    expect(nav.queryByRole('link', { name: 'Отчёты и архив' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Завершить успешно' }));
+    expect(await screen.findByText('Активен', { exact: true })).toBeVisible();
+    expect(nav.queryByRole('link', { name: 'Подготовка' })).not.toBeInTheDocument();
+    expect(nav.getByRole('link', { name: 'Отчёты и архив' })).toHaveAttribute('href', `${planPath}/reports`);
+    expect(nav.getByRole('link', { name: 'Ритуал' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(document.body).not.toHaveTextContent(planId);
+    expect(requests.mock.calls.filter(([, options]) => options.method === 'POST').map(([url]) => url))
+      .toEqual(['/api/ritual-sessions/synthetic-session/finish']);
+  });
+
+  it('retries missing navigation without blocking the scoped audit page', async () => {
+    let reads = 0;
+    mockSession(egor, path => {
+      if (path === planPath) return ++reads === 1 ? new Response(null, { status: 503 }) : Response.json(plan);
+      if (path.startsWith('/audit-log?')) return Response.json({ items: [], hasMore: false });
+    });
+    const user = userEvent.setup();
+    show(`${planPath}/audit-log`);
+    expect(await screen.findByRole('heading', { name: 'Журнал аудита' })).toBeVisible();
+    expect(screen.queryByRole('navigation', { name: 'Разделы сезона' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Повторить загрузку разделов' }));
+    expect(await screen.findByRole('navigation', { name: 'Разделы сезона' })).toBeVisible();
+    expect(reads).toBe(2);
+  });
+
+  it('puts a keyboard-operated summary beside its season and links to available work', async () => {
+    mockSession(egor, path => path === `${planPath}/dashboard` ? Response.json({ ...overview,
+      activeIncidents: { items: [{ id: 'incident', severity: 'CRITICAL', cause: 'Резкий мороз' }] }
+    }) : undefined);
+    const user = userEvent.setup();
+    show();
+    const open = await screen.findByRole('button', { name: 'Показать сводку' });
+    expect(open).toHaveAttribute('aria-expanded', 'false');
+    open.focus();
+    await user.keyboard('{Enter}');
+    expect(open).toHaveAccessibleName('Скрыть сводку');
+    expect(open).toHaveFocus();
+    expect(open).toHaveAttribute('aria-expanded', 'true');
+    const summary = await screen.findByRole('region', { name: 'Оперативная сводка' });
+    expect(summary.id).toBe(open.getAttribute('aria-controls'));
+    expect(within(summary).getByRole('link', { name: /Резкий мороз/ })).toHaveAttribute('href', `${planPath}/incidents`);
+    expect(within(summary).getByRole('link', { name: 'Все задачи' })).toHaveAttribute('href', `${planPath}/tasks`);
+    expect(within(summary).getByRole('link', { name: 'К метрикам' })).toHaveAttribute('href', `${planPath}/climate-metrics`);
+    await user.keyboard('{Enter}');
+    expect(open).toHaveAttribute('aria-expanded', 'false');
+    expect(summary).not.toBeVisible();
+    expect(document.body).not.toHaveTextContent(planId);
+  });
+
+  it('shows no additional stages or summary for a restricted anomaly controller', async () => {
+    const actor = { id: actorId, displayName: 'Контролёр', roles: ['MAGIC_ANOMALY_CONTROLLER'] };
+    const requests = mockSession(actor);
+    show(`${planPath}/incidents`);
+    const nav = await screen.findByRole('navigation', { name: 'Разделы сезона' });
+    expect(within(nav).getAllByRole('link').map(link => link.textContent)).toEqual(['Инциденты и коррекции']);
+    expect(screen.queryByRole('button', { name: /сводку/i })).not.toBeInTheDocument();
+    expect(requests.mock.calls.some(([url]) => String(url).endsWith('/dashboard'))).toBe(false);
   });
 });

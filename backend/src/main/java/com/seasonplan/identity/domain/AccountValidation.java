@@ -5,18 +5,22 @@ import com.seasonplan.identity.api.UserAdministrationException;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
 
+/** Model for account validation. */
 public final class AccountValidation {
   private AccountValidation() {}
 
+  /** Returns the username. */
   public static String username(String username) {
     try {
       return UsernameNormalizer.normalize(username);
     } catch (IllegalArgumentException error) {
       throw invalid(
-          "Username must contain 1 to 100 lowercase letters, digits, dots, underscores, or hyphens");
+          "Username must contain 1 to 100 lowercase letters, digits, dots, "
+              + "underscores, or hyphens");
     }
   }
 
+  /** Returns the display name. */
   public static String displayName(String displayName) {
     if (displayName == null || displayName.isBlank() || displayName.trim().length() > 200) {
       throw invalid("Display name is required and must be at most 200 characters");
@@ -24,6 +28,7 @@ public final class AccountValidation {
     return displayName.trim();
   }
 
+  /** Returns the password. */
   public static String password(String password) {
     if (password == null
         || password.length() < 12
@@ -33,8 +38,11 @@ public final class AccountValidation {
     return password;
   }
 
+  /** Returns the roles. */
   public static Set<ActorRole> roles(Set<ActorRole> roles) {
-    if (roles == null || roles.isEmpty()) throw invalid("At least one business role is required");
+    if (roles == null || roles.isEmpty()) {
+      throw invalid("At least one business role is required");
+    }
     return Set.copyOf(roles);
   }
 

@@ -1,77 +1,31 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import AppShell from '../../components/AppShell.jsx';
-import FieldErrors from '../../components/FieldErrors.jsx';
+import { DateTimePeriod } from '../../components/dateTime/DateTimeField.jsx';
+import { formatDateTime } from '../../components/dateTime/dateTime.js';
+import { seasonNames } from '../../components/seasonDisplay.js';
 import { lifecycleApi } from '../../api/lifecycleApi.js';
 import { loadPlanningSnapshot, planningApi } from './planningApi.js';
+import { checkedPayload, emptyPeriod, formatPeriod, metricNames, phenomenonNames, phenomenonValue, planToForm, requiredMetrics, scheduleNames, seasonalExample, validYear } from './planningForm.js';
+import './seasonPlanning.css';
 
-const seasonTypes = ['SPRING', 'SUMMER', 'AUTUMN', 'WINTER'];
-const scheduleNames = { seasonPeriod: 'Период сезона', launchWindow: 'Окно запуска', completionWindow: 'Окно завершения' };
-const initialWindow = { start: '2027-03-01T09:00:00', end: '2027-03-05T18:00:00' };
-function newForm() {
-  return {
-    seasonType: 'SPRING', targetTerritories: 'Northern Forest, Central Valley',
-    timeWindows: [{ ...initialWindow }],
-    schedule: {
-      seasonPeriod: { start: '2027-03-01T00:00:00', end: '2027-06-01T00:00:00' },
-      launchWindow: { ...initialWindow },
-      completionWindow: { start: '2027-05-30T09:00:00', end: '2027-05-31T18:00:00' }
-    },
-    naturalPhenomenonParameters: [{ key: 'blooming', value: 'early' }],
-    targetClimateMetrics: [{ key: 'temperature', value: '12' }, { key: 'humidity', value: '60' }, { key: 'pollen_density', value: '1' }]
-  };
-}
-function planToForm(plan, schedule) {
-  return {
-    seasonType: plan.seasonType,
-    targetTerritories: (plan.targetTerritories ?? []).join(', '),
-    timeWindows: plan.timeWindows ?? [], schedule,
-    naturalPhenomenonParameters: Object.entries(plan.naturalPhenomenonParameters ?? {}).map(([key, value]) => ({ key, value })),
-    targetClimateMetrics: Object.entries(plan.targetClimateMetrics ?? {}).map(([key, value]) => ({ key, value: String(value) }))
-  };
-}
-function toPayload(form) {
-  const pairs = (rows, numeric = false) => Object.fromEntries(rows.filter((row) => row.key.trim()).map((row) => [row.key.trim(), numeric ? Number(row.value) : row.value]));
-  return {
-    seasonType: form.seasonType,
-    targetTerritories: form.targetTerritories.split(',').map((item) => item.trim()).filter(Boolean),
-    timeWindows: form.timeWindows, schedule: form.schedule,
-    naturalPhenomenonParameters: pairs(form.naturalPhenomenonParameters),
-    targetClimateMetrics: pairs(form.targetClimateMetrics, true)
-  };
-}
+const initialYear = '2027';
+const windowExampleKey = key => `window:${key}`;
+const phenomenonExampleKey = key => `phenomenon:${key}`;
+const revisionNames = { CREATE: 'Создание', EDIT: 'Правка', LEGACY_BASELINE: 'Исходная версия' };
+const serverFields = {
+  seasonType: 'Выберите другой тип сезона.', targetTerritories: 'Проверьте территории и их пересечение с окнами других планов.',
+  timeWindows: 'Проверьте, что окна проведения не пересекаются.',
+  naturalPhenomenonParameters: 'Проверьте параметры природных явлений.', targetClimateMetrics: 'Проверьте целевые значения климата.',
+  naturalCalendar: 'Календарь не подтвердил план. Проверьте даты и повторите проверку.'
+};
 
-function checkedPayload(form) {
-  const payload = toPayload(form);
-  const errors = {};
-  if (!payload.targetTerritories.length) errors.targetTerritories = ['Укажите хотя бы одну территорию.'];
-  if (!form.timeWindows.length) errors.timeWindows = ['Добавьте хотя бы одно окно проведения.'];
-  const timestamp = (value) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?$/.test(value ?? '')
-    ? Date.parse(`${value}Z`) : NaN;
-  const intervalError = ({ start, end }, title) => {
-    const begin = timestamp(start);
-    const finish = timestamp(end);
-    if (!Number.isFinite(begin) || !Number.isFinite(finish)) return `${title}: укажите дату и время начала и окончания.`;
-    if (begin >= finish) return `${title}: начало должно быть раньше окончания.`;
-    return null;
-  };
-  for (const [index, window] of form.timeWindows.entries()) {
-    const reason = intervalError(window, `Окно ${index + 1}`);
-    if (reason) errors[`timeWindows.${index}`] = [reason];
-  }
-  if (form.schedule) {
-    for (const [key, title] of Object.entries(scheduleNames)) {
-      const reason = intervalError(form.schedule[key], title);
-      if (reason) errors[`schedule.${key}`] = [reason];
-    }
-  }
-  for (const key of ['temperature', 'humidity', 'pollen_density']) {
-    if (!form.targetClimateMetrics.some((row) => row.key.trim() === key && row.value.trim() && Number.isFinite(Number(row.value)))) {
-      (errors.targetClimateMetrics ??= []).push(`Укажите числовую цель метрики ${key}.`);
-    }
-  }
-  if (Object.keys(errors).length) throw { message: 'Исправьте значения в форме.', errors };
-  return payload;
+function calendarFindings(preview) {
+  const findings = preview.evidence?.findings;
+  if (!Array.isArray(findings)) return ['Не удалось получить результат проверки. Повторите попытку.'];
+  return [...new Set(findings.map(finding => finding === 'natural calendar rules reject this season plan'
+    ? 'Календарь отклонил план. Проверьте даты и параметры явлений.'
+    : 'Календарь нашёл ограничения. Проверьте окна проведения и повторите проверку.'))];
 }
 
 export default function SeasonPlanningPage({ currentActor, id: providedId }) {
@@ -83,7 +37,11 @@ export default function SeasonPlanningPage({ currentActor, id: providedId }) {
 
 function PlanningEditor({ id, canPlan, actorId }) {
   const navigate = useNavigate();
-  const [form, setForm] = useState(newForm);
+  const [form, setForm] = useState(() => ({ ...seasonalExample('SPRING', initialYear), targetTerritories: 'Северный лес, Центральная долина' }));
+  const [year, setYear] = useState(initialYear);
+  const [appliedYear, setAppliedYear] = useState(initialYear);
+  const [editedExamples, setEditedExamples] = useState(() => new Set());
+  const nextWindowKey = useRef(1);
   const [plan, setPlan] = useState(null);
   const [history, setHistory] = useState([]);
   const [savedForm, setSavedForm] = useState('');
@@ -91,128 +49,242 @@ function PlanningEditor({ id, canPlan, actorId }) {
   const [stale, setStale] = useState(false);
   const [reload, setReload] = useState(0);
   const [message, setMessage] = useState('');
-  const [error, setError] = useState(null);
+  const [error, setError] = useState('');
+  const [issues, setIssues] = useState({});
   const [historyError, setHistoryError] = useState('');
   const [preview, setPreview] = useState(null);
   const [templates, setTemplates] = useState(null);
   const editable = canPlan && (!id || (plan?.status === 'DRAFT' && plan?.createdBy === actorId && Boolean(plan?.editToken)));
   const dirty = savedForm !== JSON.stringify(form);
+  const restricted = plan && !editable && (plan.status !== 'DRAFT' ? 'Редактировать можно только черновик.' : 'Редактировать черновик может только его автор.');
+  const blocked = stale ? 'План изменён на сервере. Перечитайте план: несохранённые изменения будут заменены.' : restricted;
+  const submitReason = !id ? 'Сначала сохраните черновик.' : dirty && editable ? 'Сохраните изменения перед отправкой.' : '';
 
   useEffect(() => {
     if (!id || !canPlan) return undefined;
     let active = true;
-    setBusy(true);
-    setPlan(null);
-    setError(null);
-    setHistoryError('');
-    loadPlanningSnapshot(id).then((snapshot) => {
+    loadPlanningSnapshot(id).then(snapshot => {
       if (!active) return;
       const loaded = planToForm(snapshot.plan, snapshot.schedule);
+      nextWindowKey.current = loaded.timeWindows.length;
       setPlan(snapshot.plan);
       setForm(loaded);
       setSavedForm(JSON.stringify(loaded));
       setHistory(snapshot.history);
       setStale(false);
-    }).catch((failure) => { if (active) setError(failure); })
-      .finally(() => { if (active) setBusy(false); });
+    }).catch(failure => {
+      if (!active) return;
+      setError(failure.status === 403 ? 'Нет доступа к плану или его истории.' : 'Не удалось загрузить план. Перечитайте его.');
+    }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
   }, [id, canPlan, reload]);
 
-  function changeForm(next) {
+  function changeForm(next, example) {
+    if (example) markEdited(example);
     setForm(next);
     setPreview(null);
     setTemplates(null);
+    setIssues({});
+    setError('');
   }
-  async function run(command, onSuccess) {
+  function requestReload() {
     setBusy(true);
-    setError(null);
+    setPlan(null);
+    setError('');
+    setIssues({});
+    setMessage('');
+    setHistoryError('');
+    setReload(value => value + 1);
+  }
+  function markEdited(example) {
+    setEditedExamples(previous => previous.has(example) ? previous : new Set([...previous, example]));
+  }
+  function applyExample(seasonType, startYear) {
+    if (id) return changeForm({ ...form, seasonType });
+    const example = seasonalExample(seasonType, startYear);
+    changeForm({ ...form, seasonType,
+      timeWindows: form.timeWindows.map(row => row.key === example.timeWindows[0].key && !editedExamples.has(windowExampleKey(row.key))
+        ? example.timeWindows[0] : row),
+      schedule: Object.fromEntries(Object.entries(example.schedule).map(([key, period]) => [key, editedExamples.has(key) ? form.schedule[key] : period])),
+      naturalPhenomenonParameters: form.naturalPhenomenonParameters.map(row => row.catalogued && !editedExamples.has(phenomenonExampleKey(row.key))
+        ? example.naturalPhenomenonParameters[0] : row),
+      targetClimateMetrics: { ...form.targetClimateMetrics, ...Object.fromEntries(Object.entries(example.targetClimateMetrics).filter(([key]) => !editedExamples.has(key))) }
+    });
+  }
+  function changeYear(value) {
+    setYear(value);
+    if (validYear(value)) { setAppliedYear(value); applyExample(form.seasonType, value); }
+  }
+  async function run(command, onSuccess, failureMessage) {
+    setBusy(true);
+    setError('');
+    setIssues({});
     setMessage('');
     try { await onSuccess(await command()); }
-    catch (failure) { setError(failure); if (failure.status === 412) setStale(true); }
-    finally { setBusy(false); }
+    catch (failure) {
+      if (failure.status === 412) setStale(true);
+      else if (failure.validation) {
+        setError('Исправьте отмеченные поля.');
+        setIssues(failure.validation);
+      } else {
+        const fieldIssues = Object.fromEntries(Object.keys(failure.errors ?? {}).map(key => [key, serverFields[key]
+          ?? (key.startsWith('schedule.') ? 'Проверьте начало и конец периода.' : 'Проверьте данные плана и повторите попытку.')]));
+        setIssues(fieldIssues);
+        setError(failure.code === 'CSRF_INVALID' ? failure.message : failure.status === 403 ? 'У вас нет прав на это действие.' : failureMessage);
+      }
+    } finally { setBusy(false); }
   }
   async function refreshHistory() {
     try { setHistory(await planningApi.materialHistory(id)); setHistoryError(''); }
-    catch { setHistoryError('Не удалось обновить материальную историю'); }
+    catch { setHistoryError('Не удалось обновить историю изменений.'); }
   }
-  function updatePair(group, index, field, value) {
-    changeForm({ ...form, [group]: form[group].map((row, i) => i === index ? { ...row, [field]: value } : row) });
+  const openDraft = result => navigate(`/season-plans/${encodeURIComponent(result.id)}/edit`, { replace: true });
+  function validateAndRun(event, command, onSuccess, failureMessage) {
+    const editor = event.currentTarget.form ?? event.currentTarget;
+    if (editor.reportValidity()) run(() => command(checkedPayload(form)), onSuccess, failureMessage);
   }
+  function save(event) {
+    event.preventDefault();
+    if (busy || !editable || stale) return;
+    if (!id) validateAndRun(event, lifecycleApi.createPlan, openDraft, 'Не удалось сохранить черновик.');
+    else validateAndRun(event, payload => lifecycleApi.updatePlan(id, payload, plan.editToken), async result => {
+      setPlan(result); setSavedForm(JSON.stringify(form)); setMessage('Черновик сохранён.'); await refreshHistory();
+    }, 'Не удалось сохранить изменения.');
+  }
+  function submit(event) {
+    if (!event.currentTarget.form.reportValidity()) return;
+    run(() => lifecycleApi.submitPlan(id), async result => {
+      setPlan(result); setMessage('План отправлен на согласование.'); await refreshHistory();
+    }, 'Не удалось отправить план.');
+  }
+  function changeParameter(index, field, value) {
+    const parameter = form.naturalPhenomenonParameters[index];
+    changeForm({ ...form, naturalPhenomenonParameters: form.naturalPhenomenonParameters.map((row, i) => i === index ? { ...row, [field]: value } : row) },
+      parameter.catalogued ? phenomenonExampleKey(parameter.key) : undefined);
+  }
+  const optionalMetric = 'migration_index';
+  const metrics = [...new Set([...requiredMetrics, ...Object.keys(form.targetClimateMetrics)])];
+  const addMetricReason = metrics.includes(optionalMetric) ? 'Все доступные метрики уже добавлены.' : '';
+  const findings = preview ? calendarFindings(preview) : null;
 
-  return <AppShell title="Планирование сезона" activeStep={1} plan={plan}>
-    {!canPlan ? null : <div className="content-grid two-col">
-      <section className="card stack">
-        <h4>{id ? 'Черновик SeasonPlan' : 'Новый черновик SeasonPlan'}</h4>
-        {busy && !plan && id && <p role="status">Загружаем план...</p>}
-        {(!id || plan) && <form onSubmit={(event) => event.preventDefault()}>
-          <fieldset className="stack" disabled={busy || !editable || stale}>
-            <label className="field">Тип сезона
-              <select aria-label="season-type" value={form.seasonType} onChange={(event) => changeForm({ ...form, seasonType: event.target.value })}>
-                {!seasonTypes.includes(form.seasonType) && <option value={form.seasonType}>{form.seasonType} (legacy)</option>}
-                {seasonTypes.map((type) => <option key={type}>{type}</option>)}
-              </select>
-            </label>
-            <label className="field">Целевые территории<textarea value={form.targetTerritories}
-              aria-invalid={Boolean(error?.errors?.targetTerritories)} aria-describedby={error?.errors?.targetTerritories ? 'planning-errors' : undefined}
-              onChange={(event) => changeForm({ ...form, targetTerritories: event.target.value })} /></label>
-            <h4>Именованное расписание</h4>
-            {form.schedule ? Object.entries(scheduleNames).map(([key, title]) => <IntervalEditor key={key} title={title} value={form.schedule[key]} invalid={Boolean(error?.errors?.[`schedule.${key}`])} onChange={(value) => changeForm({ ...form, schedule: { ...form.schedule, [key]: value } })} />) : <>
-              <p>Именованное расписание отсутствует (legacy). Роли старых окон не определены.</p>
-              <button type="button" onClick={() => changeForm({ ...form, schedule: { seasonPeriod: { start: '', end: '' }, launchWindow: { start: '', end: '' }, completionWindow: { start: '', end: '' } } })}>Задать именованное расписание</button>
+  return <AppShell title="Планирование сезона" plan={plan}>
+    {!canPlan ? null : <div className="planning-work">
+      {busy && !plan && id && <p role="status">Загружаем план…</p>}
+      {(!id || plan) && <form className="card planning-form" noValidate onSubmit={save}>
+        <div className="planning-toolbar">
+          <h2>{id ? 'Параметры плана' : 'Новый черновик'}</h2>
+          <div className="button-row">
+            <button type="submit" className="primary" disabled={busy || !editable || stale} aria-describedby={blocked ? 'planning-blocked' : undefined}>{id ? 'Обновить текущий черновик' : 'Сохранить новый черновик'}</button>
+            <button type="button" disabled={busy || !editable || stale || !plan || dirty} aria-describedby={blocked ? 'planning-blocked' : submitReason ? 'planning-submit-reason' : undefined} onClick={submit}>Отправить на согласование</button>
+          </div>
+          {blocked && <p className="note warn" id="planning-blocked" role="status">{blocked}</p>}
+          {!blocked && submitReason && <p className="planning-help" id="planning-submit-reason">{submitReason}</p>}
+          <div className="button-row">
+            <button type="button" disabled={busy || !editable || stale} onClick={event => validateAndRun(event, planningApi.previewCalendar, setPreview, 'Не удалось проверить календарь.')}>Проверить календарь</button>
+            {!id && <button type="button" disabled={busy} onClick={event => validateAndRun(event, planningApi.findTemplates, setTemplates, 'Архивные шаблоны недоступны. Повторите попытку позже.')}>Найти архивные шаблоны</button>}
+            {id && <button type="button" disabled={busy} onClick={requestReload}>Перечитать план</button>}
+            {id && <Link to="/season-plans/new">Начать новый черновик</Link>}
+          </div>
+        </div>
+        {message && <p role="status" className="note">{message}</p>}
+        {error && <p role="alert" className="note rose">{error}</p>}
+        {issues.naturalCalendar && <p role="alert" className="planning-error">{issues.naturalCalendar}</p>}
+        {findings && <section className={`note${findings.length ? ' warn' : ''}`} aria-live="polite"><h3>Проверка календаря</h3>
+          {findings.length ? <ul>{findings.map(finding => <li key={finding}>{finding}</li>)}</ul> : <p>Календарных ограничений не найдено.</p>}
+        </section>}
+        {templates && <section className="note" aria-live="polite"><h3>Архивные шаблоны</h3>
+          {templates.candidates.length === 0 && <p>Шаблоны не найдены.</p>}
+          {templates.candidates.map(candidate => <div className="planning-template" key={candidate.archivedPlanId}>
+            <p>{seasonNames[candidate.parameters.seasonType] ?? 'Сезон'} — {candidate.parameters.targetTerritories.join(', ')}</p>
+            <button type="button" disabled={busy} onClick={() => run(() => planningApi.copyDraft(candidate.archivedPlanId), openDraft, 'Не удалось скопировать шаблон.')}>Копировать в черновик</button>
+          </div>)}
+        </section>}
+        <fieldset className="planning-fields" disabled={busy || !editable || stale}>
+          <div className="planning-season-fields">
+            <PlanningField label="Тип сезона" issue={issues.seasonType}>{props => <select {...props} value={form.seasonType} onChange={event => applyExample(event.target.value, appliedYear)}>
+              {!Object.hasOwn(seasonNames, form.seasonType) && <option value={form.seasonType}>Сезон вне справочника</option>}
+              {Object.entries(seasonNames).map(([type, label]) => <option key={type} value={type}>{label}</option>)}
+            </select>}</PlanningField>
+            {!id && <PlanningField label="Год начала сезона" issue={year && !validYear(year) ? 'Введите год от 1000 до 9998.' : ''}>{props => <input {...props} required pattern="[1-9][0-9]{3}" maxLength={4} inputMode="numeric" value={year} onChange={event => {
+              event.target.setCustomValidity(validYear(event.target.value) ? '' : 'Введите год от 1000 до 9998.');
+              changeYear(event.target.value);
+            }} />}</PlanningField>}
+          </div>
+          {!id && <p className="planning-help">Это пример для нового плана. При смене сезона или года ваши правки и территории сохранятся.</p>}
+          <PlanningField label="Целевые территории" issue={issues.targetTerritories}>{props => <textarea {...props} rows={2} value={form.targetTerritories} onChange={event => changeForm({ ...form, targetTerritories: event.target.value })} />}</PlanningField>
+          <section className="planning-section"><h3>Расписание</h3>
+            {form.schedule ? Object.entries(scheduleNames).map(([key, title]) => <IntervalEditor key={key} title={title} startLabel={key === 'seasonPeriod' ? `${title}: начало` : undefined} value={form.schedule[key]} issue={issues[`schedule.${key}`]} onEdit={() => markEdited(key)} onChange={period => changeForm({ ...form, schedule: { ...form.schedule, [key]: period } }, key)} />) : <>
+              <p>Именованное расписание отсутствует.</p>
+              <button type="button" onClick={() => changeForm({ ...form, schedule: Object.fromEntries(Object.keys(scheduleNames).map(key => [key, emptyPeriod()])) })}>Задать расписание</button>
             </>}
-            <h4>Окна проведения</h4>
-            {form.timeWindows.map((window, index) => <div key={index}>
-              <IntervalEditor title={`Окно ${index + 1}`} value={window} invalid={Boolean(error?.errors?.[`timeWindows.${index}`])} onChange={(value) => changeForm({ ...form, timeWindows: form.timeWindows.map((item, i) => i === index ? value : item) })} />
-              <button type="button" onClick={() => changeForm({ ...form, timeWindows: form.timeWindows.filter((_, i) => i !== index) })}>Удалить окно {index + 1}</button>
+          </section>
+          <section className="planning-section"><h3>Окна проведения</h3>
+            {issues.timeWindows && <p role="alert" className="planning-error">{issues.timeWindows}</p>}
+            {form.timeWindows.map(({ key, period }, index) => <div className="planning-window" key={key}>
+              <IntervalEditor title={`Окно ${index + 1}`} value={period} issue={issues[`timeWindows.${index}`]} onEdit={() => markEdited(windowExampleKey(key))} onChange={value => changeForm({ ...form, timeWindows: form.timeWindows.map(item => item.key === key ? { ...item, period: value } : item) }, windowExampleKey(key))} />
+              <button type="button" disabled={form.timeWindows.length === 1} aria-describedby={form.timeWindows.length === 1 ? 'planning-last-window' : undefined} onClick={() => changeForm({ ...form, timeWindows: form.timeWindows.filter(item => item.key !== key) })}>Удалить окно {index + 1}</button>
+              {form.timeWindows.length === 1 && <p className="planning-help" id="planning-last-window">Оставьте хотя бы одно окно.</p>}
             </div>)}
-            <button type="button" onClick={() => changeForm({ ...form, timeWindows: [...form.timeWindows, { start: '', end: '' }] })}>Добавить окно</button>
-            <KeyValueEditor title="Параметры природных явлений" rows={form.naturalPhenomenonParameters} onChange={(...args) => updatePair('naturalPhenomenonParameters', ...args)} onAdd={() => changeForm({ ...form, naturalPhenomenonParameters: [...form.naturalPhenomenonParameters, { key: '', value: '' }] })} />
-            <KeyValueEditor title="Целевые климатические метрики" rows={form.targetClimateMetrics} onChange={(...args) => updatePair('targetClimateMetrics', ...args)} onAdd={() => changeForm({ ...form, targetClimateMetrics: [...form.targetClimateMetrics, { key: '', value: '' }] })} />
-            <p>Метрики: temperature/CELSIUS, humidity/PERCENT, pollen_density/G_PER_M3; migration_index/INDEX — необязательная. Допуски закрепляет сервер, форма их не изменяет.</p>
-            {!id ? <button type="button" className="primary" onClick={() => run(() => lifecycleApi.createPlan(checkedPayload(form)), (result) => navigate(`/season-plans/${result.id}/edit`, { replace: true }))}>Сохранить новый черновик</button>
-              : <button type="button" onClick={() => run(() => lifecycleApi.updatePlan(id, checkedPayload(form), plan.editToken), async (result) => {
-                setPlan(result); setSavedForm(JSON.stringify(form)); setMessage(`Обновлен черновик ${result.id}`); await refreshHistory();
-              })}>Обновить текущий черновик</button>}
-            <button type="button" onClick={() => run(() => planningApi.previewCalendar(checkedPayload(form)), setPreview)}>Проверить календарь</button>
-            {!id && <button type="button" onClick={() => run(() => planningApi.findTemplates(toPayload(form)), setTemplates)}>Найти архивные шаблоны</button>}
-          </fieldset>
-          <button type="button" disabled={busy || !editable || stale || !plan || dirty} onClick={() => run(() => lifecycleApi.submitPlan(id), async (result) => {
-            setPlan(result); setMessage(`План ${result.id} отправлен на согласование`); await refreshHistory();
-          })}>Отправить на согласование</button>
-          {id && dirty && editable && <p>Сохраните изменения перед отправкой.</p>}
-        </form>}
-        {id && <button type="button" disabled={busy} onClick={() => setReload((value) => value + 1)}>Перечитать план</button>}
-        {id && <Link to="/season-plans/new">Начать новый черновик</Link>}
-      </section>
-      <aside className="card stack">
-        {message && <p role="status">{message}</p>}
-        {error && <p role="alert">{error.message}</p>}
-        <div id="planning-errors"><FieldErrors errors={error?.errors} /></div>
-        {stale && <p role="alert">План изменён на сервере. Перечитайте план перед повторным сохранением. Несохранённые изменения будут заменены.</p>}
-        {preview && <section><h4>Предварительная проверка календаря</h4><p>Это не сохранение плана и не разрешение на запуск.</p><p>{preview.evidence?.ruleVersion}</p><ul>{(preview.evidence?.findings ?? []).map((finding, i) => <li key={i}>{finding}</li>)}</ul></section>}
-        {templates && <section><h4>Архивные шаблоны</h4><p>Политика: {templates.policyVersion}</p>{templates.candidates.length === 0 && <p>Шаблоны не найдены</p>}{templates.candidates.map((candidate) => <div key={candidate.archivedPlanId}>
-          <p>{candidate.parameters.seasonType} — {candidate.parameters.targetTerritories.join(', ')}</p>
-          <button type="button" disabled={busy} onClick={() => run(() => planningApi.copyDraft(candidate.archivedPlanId), (result) => navigate(`/season-plans/${result.id}/edit`, { replace: true }))}>Копировать {candidate.archivedPlanId}</button>
-        </div>)}</section>}
-        {plan && <><p>Plan id: {plan.id}</p><p>Статус: {plan.status}</p><p>Комментарий согласования: {plan.approvalComment || 'нет'}</p>
-          <h4>Материальная история</h4>{historyError && <p role="alert">{historyError}</p>}
-          <ul>{history.map((entry) => <li key={entry.stamp.number}><details><summary>#{entry.stamp.number} — {entry.stamp.reason} — {entry.stamp.actorId} — {entry.stamp.capturedAt}</summary><pre>{JSON.stringify(entry.material, null, 2)}</pre></details></li>)}</ul>
-        </>}
-      </aside>
+            <button type="button" onClick={() => changeForm({ ...form, timeWindows: [...form.timeWindows, { key: nextWindowKey.current++, period: emptyPeriod() }] })}>Добавить окно</button>
+          </section>
+          <section className="planning-section"><h3>Природные явления</h3>
+            {issues.naturalPhenomenonParameters && <p role="alert" className="planning-error">{issues.naturalPhenomenonParameters}</p>}
+            {form.naturalPhenomenonParameters.map(({ key, value, catalogued }, index) => <div className="planning-pair" key={index}>
+              {catalogued
+                ? <PlanningField label={phenomenonNames[key]} issue={issues[`parameter.${index}.value`]}>{props => <input {...props} value={phenomenonValue(key, value)} onChange={event => changeParameter(index, 'value', event.target.value)} />}</PlanningField>
+                : <>
+                  <PlanningField label={`Обозначение параметра ${index + 1}`} issue={issues[`parameter.${index}.key`]}>{props => <input {...props} value={key} onChange={event => changeParameter(index, 'key', event.target.value)} />}</PlanningField>
+                  <PlanningField label={`Значение параметра ${index + 1}`} issue={issues[`parameter.${index}.value`]}>{props => <input {...props} value={value} onChange={event => changeParameter(index, 'value', event.target.value)} />}</PlanningField>
+                </>}
+              <button type="button" disabled={form.naturalPhenomenonParameters.length === 1} aria-describedby={form.naturalPhenomenonParameters.length === 1 ? 'planning-last-phenomenon' : undefined} onClick={() => changeForm({ ...form, naturalPhenomenonParameters: form.naturalPhenomenonParameters.filter((_, i) => index !== i) })}>Удалить параметр {index + 1}</button>
+            </div>)}
+            {form.naturalPhenomenonParameters.length === 1 && <p className="planning-help" id="planning-last-phenomenon">Оставьте хотя бы одно природное явление.</p>}
+            <button type="button" onClick={() => changeForm({ ...form, naturalPhenomenonParameters: [...form.naturalPhenomenonParameters, { key: '', value: '' }] })}>Добавить параметр</button>
+          </section>
+          <section className="planning-section"><h3>Целевые значения климата</h3>
+            {issues.targetClimateMetrics && <p role="alert" className="planning-error">{issues.targetClimateMetrics}</p>}
+            <div className="planning-metrics">{metrics.map(key => <div key={key} className="planning-metric">
+              <PlanningField label={Object.hasOwn(metricNames, key) ? metricNames[key] : 'Неизвестная метрика'} issue={issues[`metric.${key}`]}>{props => <input {...props} inputMode="decimal" value={form.targetClimateMetrics[key] ?? ''} onChange={event => changeForm({ ...form, targetClimateMetrics: { ...form.targetClimateMetrics, [key]: event.target.value } }, key)} />}</PlanningField>
+              {!requiredMetrics.includes(key) && <button type="button" onClick={() => changeForm({ ...form, targetClimateMetrics: Object.fromEntries(Object.entries(form.targetClimateMetrics).filter(([name]) => name !== key)) }, key)}>Удалить: {Object.hasOwn(metricNames, key) ? metricNames[key] : 'неизвестная метрика'}</button>}
+            </div>)}</div>
+            <button type="button" disabled={Boolean(addMetricReason)} aria-describedby={addMetricReason ? 'planning-add-metric' : undefined} onClick={() => changeForm({ ...form, targetClimateMetrics: { ...form.targetClimateMetrics, [optionalMetric]: '' } }, optionalMetric)}>Добавить метрику</button>
+            {addMetricReason && <p className="planning-help" id="planning-add-metric">{addMetricReason}</p>}
+          </section>
+        </fieldset>
+      </form>}
+      {!plan && id && error && <div className="card planning-form"><p role="alert">{error}</p><button type="button" disabled={busy} onClick={requestReload}>Перечитать план</button></div>}
+      {plan && <section className="card planning-history">
+        <h2>История изменений</h2>
+        {!plan.approvalComment ? null : <p><strong>Комментарий согласования:</strong> {plan.approvalComment}</p>}
+        {historyError && <p role="alert">{historyError}</p>}
+        {history.map(({ stamp, material }) => <details key={stamp.number}>
+          <summary>Версия {stamp.number} — {revisionNames[stamp.reason] ?? 'Изменение'} — {formatDateTime(stamp.capturedAt, { seconds: true })}</summary>
+          <p>{seasonNames[material.seasonType] ?? 'Сезон'} · {(material.targetTerritories ?? []).join(', ')}</p>
+          <ul>
+            {Object.entries(material.schedule ?? {}).map(([key, period]) => period && <li key={key}>{scheduleNames[key]}: {formatPeriod(period)}</li>)}
+            {(material.timeWindows ?? []).map((period, index) => <li key={index}>Окно {index + 1}: {formatPeriod(period)}</li>)}
+            {Object.entries(material.naturalPhenomenonParameters ?? {}).map(([key, value]) => <li key={key}>{phenomenonNames[key] ?? 'Природное явление'}: {phenomenonValue(key, value)}</li>)}
+            {Object.entries(material.targetClimateMetrics ?? {}).map(([key, value]) => <li key={key}>{metricNames[key] ?? 'Метрика'}: {value}</li>)}
+          </ul>
+        </details>)}
+      </section>}
     </div>}
   </AppShell>;
 }
 
-function IntervalEditor({ title, value, invalid, onChange }) {
-  const issue = { 'aria-invalid': invalid, 'aria-describedby': invalid ? 'planning-errors' : undefined };
-  return <div className="field-grid">
-    <label className="field">{title}: начало<input {...issue} value={value?.start ?? ''} onChange={(event) => onChange({ ...value, start: event.target.value })} /></label>
-    <label className="field">{title}: окончание<input {...issue} value={value?.end ?? ''} onChange={(event) => onChange({ ...value, end: event.target.value })} /></label>
+
+function IntervalEditor({ title, value, issue, onEdit, onChange, startLabel }) {
+  return <div onChangeCapture={onEdit}>
+    <DateTimePeriod label={title} startLabel={startLabel} value={value} invalid={Boolean(issue)} onChange={onChange} required />
+    {issue && <p role="alert" className="planning-error">{issue}</p>}
   </div>;
 }
-function KeyValueEditor({ title, rows, onChange, onAdd }) {
-  return <section className="stack"><h4>{title}</h4>{rows.map((row, index) => <div className="field-grid" key={index}>
-    <label className="field">{title}: ключ {index + 1}<input value={row.key} onChange={(event) => onChange(index, 'key', event.target.value)} /></label>
-    <label className="field">{row.key || title}: значение {index + 1}<input value={row.value} onChange={(event) => onChange(index, 'value', event.target.value)} /></label>
-  </div>)}<button type="button" onClick={onAdd}>Добавить строку: {title}</button></section>;
+
+function PlanningField({ label, issue, children }) {
+  const id = useId();
+  return <div className="field planning-field">
+    <label htmlFor={id}>{label}</label>
+    {children({ id, 'aria-invalid': Boolean(issue) || undefined, 'aria-describedby': issue ? `${id}-error` : undefined })}
+    {issue && <p id={`${id}-error`} className="planning-error" role="alert">{issue}</p>}
+  </div>;
 }

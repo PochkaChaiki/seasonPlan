@@ -1,8 +1,3 @@
-export const seasonNames = { SPRING: 'Весна', SUMMER: 'Лето', AUTUMN: 'Осень', WINTER: 'Зима' };
-export const phaseNames = {
-  DRAFT: 'Черновик', SUBMITTED: 'На согласовании', VERIFIED: 'Проверен', APPROVED: 'Утверждён',
-  RITUAL_READY: 'Готов к ритуалу', ACTIVE: 'Активен', COMPLETED: 'Завершён', ARCHIVED: 'В архиве'
-};
 export const roleNames = {
   FAIRY_PLANNER: 'Планировщик сезона', CHIEF_GUARDIAN: 'Главный хранитель',
   TALENT_COORDINATOR: 'Координатор талантов', POLLEN_GUARDIAN: 'Хранитель пыльцы',

@@ -1,7 +1,8 @@
 package com.seasonplan.pollen.application;
 
 import com.seasonplan.identity.api.CurrentActor;
-import com.seasonplan.pollen.api.PollenResources.*;
+import com.seasonplan.pollen.api.PollenResources.Amend;
+import com.seasonplan.pollen.api.PollenResources.AmendmentMode;
 import com.seasonplan.pollen.api.ReservationFacts;
 import com.seasonplan.pollen.application.port.PollenAmendmentPolicy;
 import com.seasonplan.pollen.domain.PollenReservationStatus;

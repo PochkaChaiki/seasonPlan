@@ -3,12 +3,16 @@ package com.seasonplan.workflows.adapter.in.web;
 import com.seasonplan.pollen.api.PollenTreeUnavailableException;
 import com.seasonplan.shared.application.NotFoundException;
 import com.seasonplan.shared.domain.DomainValidationException;
+import com.seasonplan.work.api.ParticipantProvisionConflictException;
+import java.sql.SQLException;
 import java.util.Map;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+/** Converts lifecycle exception into an application response. */
 @RestControllerAdvice
 public class LifecycleExceptionHandler {
   @ExceptionHandler(com.seasonplan.season.api.OperationalPolicyUnavailableException.class)
@@ -129,6 +133,38 @@ public class LifecycleExceptionHandler {
                 "REFERENCE_UNAVAILABLE",
                 "capability",
                 error.capability()));
+  }
+
+  @ExceptionHandler(DataIntegrityViolationException.class)
+  ResponseEntity<Map<String, Object>> disabledAccount(DataIntegrityViolationException error) {
+    // The account guards raise CHECK violations with fixed primary messages.
+    if (error.getMostSpecificCause() instanceof SQLException sql
+        && "23514".equals(sql.getSQLState())
+        && sql.getMessage() != null) {
+      String primaryMessage = sql.getMessage().lines().findFirst().orElse("");
+      if (primaryMessage.endsWith(": linked account is disabled")) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+            .body(
+                Map.of(
+                    "code", "ASSIGNEE_ACCOUNT_DISABLED",
+                    "message", "Нельзя назначить работу отключённой учётной записи."));
+      }
+      if (primaryMessage.endsWith(": season plan creator account is disabled")) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+            .body(
+                Map.of(
+                    "code", "PLAN_CREATOR_ACCOUNT_DISABLED",
+                    "message", "Учётная запись создателя плана отключена."));
+      }
+    }
+    throw error;
+  }
+
+  @ExceptionHandler(ParticipantProvisionConflictException.class)
+  ResponseEntity<Map<String, Object>> participantProvisionConflict(
+      ParticipantProvisionConflictException error) {
+    return ResponseEntity.status(HttpStatus.CONFLICT)
+        .body(Map.of("code", error.code().name(), "message", error.getMessage()));
   }
 
   @ExceptionHandler(DomainValidationException.class)

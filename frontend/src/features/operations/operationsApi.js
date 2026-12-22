@@ -39,7 +39,7 @@ export function readIntent(actor, id, channel) {
 }
 
 // Keep the full body until acknowledgement. A timeout does not prove that the server rolled back.
-export function prepareIntent(actor, id, channel, payload) {
+export function prepareIntent(actor, id, channel, payload, subject) {
   const key = intentKey(actor, id, channel);
   const previous = readIntent(actor, id, channel);
   if (previous) {
@@ -50,7 +50,7 @@ export function prepareIntent(actor, id, channel, payload) {
   }
   const body = channel === 'response' ? { ...payload, planId: id, operationId: crypto.randomUUID() }
     : channel === 'measurement' ? { ...payload, eventId: crypto.randomUUID() } : payload;
-  sessionStorage.setItem(key, JSON.stringify({ payload, body }));
+  sessionStorage.setItem(key, JSON.stringify({ payload, body, subject }));
   return body;
 }
 export function finishIntent(actor, id, channel) {
@@ -69,14 +69,24 @@ export function parseImport(text, catalogue) {
   if (!Array.isArray(observations) || observations.length < 1 || observations.length > 500) {
     throw new Error('JSON должен содержать массив из 1–500 наблюдений.');
   }
-  for (const observation of observations) {
-    if (!observation || ['territory', 'source', 'eventId', 'sourceVersion', 'metric', 'unit', 'observedAt']
-      .some(key => typeof observation[key] !== 'string' || !observation[key].trim())
-      || typeof observation.value !== 'number' || !Number.isFinite(observation.value)
-      || !catalogue.some(metric => metric.key === observation.metric && metric.unit === observation.unit)
-      || Number.isNaN(Date.parse(observation.observedAt))
-      || !/(Z|[+-]\d{2}:\d{2})$/i.test(observation.observedAt)) {
-      throw new Error('JSON: проверьте источник, eventId, версию, территорию, метрику, единицу, значение и время с часовым поясом.');
+  const requiredText = {
+    territory: 'территория', source: 'источник', eventId: 'номер записи источника',
+    sourceVersion: 'версия источника', metric: 'метрика', unit: 'единица измерения', observedAt: 'время наблюдения'
+  };
+  for (const [index, observation] of observations.entries()) {
+    const invalid = (field, hint) => new Error(`JSON: Запись ${index + 1}, ${field}: ${hint}.`);
+    if (!observation || typeof observation !== 'object' || Array.isArray(observation)) {
+      throw new Error(`JSON: Запись ${index + 1} должна содержать поля наблюдения.`);
+    }
+    for (const [key, label] of Object.entries(requiredText)) {
+      if (typeof observation[key] !== 'string' || !observation[key].trim()) throw invalid(label, 'укажите значение');
+    }
+    if (!Number.isFinite(observation.value)) throw invalid('значение', 'укажите число');
+    const metric = catalogue.find(metric => metric.key === observation.metric);
+    if (!metric) throw invalid('метрика', 'выберите метрику из списка');
+    if (metric.unit !== observation.unit) throw invalid('единица измерения', 'сверьте её с выбранной метрикой');
+    if (Number.isNaN(Date.parse(observation.observedAt)) || !/(Z|[+-]\d{2}:\d{2})$/i.test(observation.observedAt)) {
+      throw invalid('время наблюдения', 'проверьте дату, время и часовой пояс');
     }
   }
   return { observations: observations.map(({ territory, source, eventId, sourceVersion, metric, unit, value, observedAt }) =>

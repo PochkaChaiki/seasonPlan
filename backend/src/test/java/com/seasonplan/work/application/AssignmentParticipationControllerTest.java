@@ -1,15 +1,37 @@
 package com.seasonplan.work.application;
 
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.seasonplan.identity.api.*;
-import com.seasonplan.work.api.*;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActor;
+import com.seasonplan.identity.api.CurrentActorProvider;
+import com.seasonplan.work.api.AssignmentFacts;
+import com.seasonplan.work.api.AssignmentParticipation;
+import com.seasonplan.work.api.AssignmentReplanning;
+import com.seasonplan.work.api.ExecutionFacts;
+import com.seasonplan.work.api.ExecutionKind;
+import com.seasonplan.work.api.ExecutionRequest;
+import com.seasonplan.work.api.ParticipantFacts;
+import com.seasonplan.work.api.ParticipantProvisioning;
+import com.seasonplan.work.api.ParticipantQueries;
+import com.seasonplan.work.api.ReplacementFacts;
+import com.seasonplan.work.api.ReplacementRequest;
+import com.seasonplan.work.api.RequiredWorkFacts;
+import com.seasonplan.work.api.TaskFacts;
+import com.seasonplan.work.api.WorkExecution;
+import com.seasonplan.work.api.WorkQueries;
+import com.seasonplan.work.api.WorkTaskQueries;
 import com.seasonplan.work.domain.AssignmentStatus;
 import com.seasonplan.workflows.adapter.in.web.AssignmentParticipationController;
 import java.time.Instant;
-import java.util.*;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -47,7 +69,8 @@ class AssignmentParticipationControllerTest {
   void taskDetailAndFilteredQueriesUseOwnerFacts() throws Exception {
     var tasks = mock(WorkQueries.class);
     var queries = mock(WorkTaskQueries.class);
-    UUID task = UUID.randomUUID(), plan = UUID.randomUUID();
+    UUID task = UUID.randomUUID();
+    UUID plan = UUID.randomUUID();
     when(tasks.get(task))
         .thenReturn(
             new TaskFacts(
@@ -96,7 +119,8 @@ class AssignmentParticipationControllerTest {
             post("/work-participants")
                 .contentType("application/json")
                 .content(
-                    "{\"participant\":{\"id\":\"fairy\",\"displayName\":\"Fairy\",\"talents\":[\"water\"],\"availability\":[]}}"))
+                    "{\"participant\":{\"id\":\"fairy\",\"displayName\":\"Fairy\","
+                        + "\"talents\":[\"water\"],\"availability\":[]}}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("id").value("fairy"));
     verify(provisioning).provision(facts, null, actor);
@@ -109,7 +133,8 @@ class AssignmentParticipationControllerTest {
     var actor =
         new CurrentActor(UUID.randomUUID(), "coordinator", Set.of(ActorRole.TALENT_COORDINATOR));
     when(actors.currentActor()).thenReturn(actor);
-    UUID task = UUID.randomUUID(), operation = UUID.randomUUID();
+    UUID task = UUID.randomUUID();
+    UUID operation = UUID.randomUUID();
     var request = new ExecutionRequest(operation, task, ExecutionKind.COMPLETE, null);
     when(execution.record(request, actor))
         .thenReturn(
@@ -140,7 +165,9 @@ class AssignmentParticipationControllerTest {
     var actor =
         new CurrentActor(UUID.randomUUID(), "coordinator", Set.of(ActorRole.TALENT_COORDINATOR));
     when(actors.currentActor()).thenReturn(actor);
-    UUID task = UUID.randomUUID(), assignment = UUID.randomUUID(), operation = UUID.randomUUID();
+    UUID task = UUID.randomUUID();
+    UUID assignment = UUID.randomUUID();
+    UUID operation = UUID.randomUUID();
     var request = new ReplacementRequest(operation, task, assignment, "new-fairy");
     when(replanning.replace(request, actor))
         .thenReturn(
@@ -168,7 +195,8 @@ class AssignmentParticipationControllerTest {
     var participation = mock(AssignmentParticipation.class);
     var actors = mock(CurrentActorProvider.class);
     var actor = new CurrentActor(UUID.randomUUID(), "linked", Set.of(ActorRole.FAIRY_PARTICIPANT));
-    UUID task = UUID.randomUUID(), assignment = UUID.randomUUID();
+    UUID task = UUID.randomUUID();
+    UUID assignment = UUID.randomUUID();
     when(actors.currentActor()).thenReturn(actor);
     when(participation.confirm(task, assignment, actor))
         .thenReturn(

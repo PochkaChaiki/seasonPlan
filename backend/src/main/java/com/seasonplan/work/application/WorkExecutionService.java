@@ -1,16 +1,33 @@
 package com.seasonplan.work.application;
 
-import com.seasonplan.audit.api.*;
+import com.seasonplan.audit.api.AuditAction;
+import com.seasonplan.audit.api.AuditTrail;
 import com.seasonplan.identity.api.CurrentActor;
-import com.seasonplan.season.api.*;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.EmergencyRestrictions;
+import com.seasonplan.season.api.SeasonQueries;
 import com.seasonplan.shared.application.NotFoundException;
-import com.seasonplan.shared.domain.*;
-import com.seasonplan.work.api.*;
-import com.seasonplan.work.application.port.*;
-import com.seasonplan.work.domain.*;
+import com.seasonplan.shared.domain.ExecutionTime;
+import com.seasonplan.work.api.ExecutionFacts;
+import com.seasonplan.work.api.ExecutionKind;
+import com.seasonplan.work.api.ExecutionRequest;
+import com.seasonplan.work.api.WorkExecution;
+import com.seasonplan.work.application.port.FairyAssignmentRepository;
+import com.seasonplan.work.application.port.MagicTaskRepository;
+import com.seasonplan.work.application.port.WorkExecutionPolicy;
+import com.seasonplan.work.application.port.WorkExecutionRepository;
+import com.seasonplan.work.domain.AssignmentStatus;
+import com.seasonplan.work.domain.FairyAssignment;
+import com.seasonplan.work.domain.MagicTask;
+import com.seasonplan.work.domain.MagicTaskStatus;
+import com.seasonplan.work.domain.TaskPreparationPolicy;
+import com.seasonplan.work.domain.WorkExecutionRules;
 import java.time.Clock;
-import java.util.*;
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
 
+/** Coordinates work execution operations. */
 public final class WorkExecutionService implements WorkExecution {
   private final MagicTaskRepository tasks;
   private final FairyAssignmentRepository assignments;
@@ -22,6 +39,7 @@ public final class WorkExecutionService implements WorkExecution {
   private final WorkExecutionPolicy policy;
   private final EmergencyRestrictions emergency;
 
+  /** Creates a work execution service with its required collaborators. */
   public WorkExecutionService(
       MagicTaskRepository tasks,
       FairyAssignmentRepository assignments,
@@ -43,6 +61,7 @@ public final class WorkExecutionService implements WorkExecution {
         com.seasonplan.season.api.EmergencyRestrictions.unconfigured());
   }
 
+  /** Creates a work execution service with its required collaborators. */
   public WorkExecutionService(
       MagicTaskRepository tasks,
       FairyAssignmentRepository assignments,
@@ -64,6 +83,7 @@ public final class WorkExecutionService implements WorkExecution {
     this.policy = policy;
   }
 
+  /** Records the work execution. */
   public ExecutionFacts record(ExecutionRequest request, CurrentActor actor) {
     UUID planId = task(request.taskId()).seasonPlanId();
     return transactions.execute(
@@ -129,6 +149,7 @@ public final class WorkExecutionService implements WorkExecution {
         });
   }
 
+  /** Returns the history for work execution. */
   public List<ExecutionFacts> history(UUID taskId) {
     task(taskId);
     return List.copyOf(events.history(taskId));

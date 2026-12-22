@@ -3,12 +3,16 @@ package com.seasonplan.pollen.adapter.out.persistence;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seasonplan.pollen.application.port.PollenIntentRepository;
-import com.seasonplan.pollen.domain.*;
+import com.seasonplan.pollen.domain.ConsumptionIntent;
+import com.seasonplan.pollen.domain.PollenIntent;
+import com.seasonplan.pollen.domain.ReservationBinding;
+import com.seasonplan.pollen.domain.ReservationReceipt;
 import com.seasonplan.shared.adapter.out.persistence.JdbcJson;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
-import java.util.*;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Pollen-owned integration evidence. No authoritative inventory is maintained here. */
@@ -16,6 +20,7 @@ public final class JdbcPollenIntentRepository implements PollenIntentRepository 
   private final JdbcTemplate jdbc;
   private final ObjectMapper mapper;
 
+  /** Creates a JDBC pollen intent repository from the supplied JDBC and mapper. */
   public JdbcPollenIntentRepository(JdbcTemplate jdbc, ObjectMapper mapper) {
     this.jdbc = jdbc;
     this.mapper = mapper;
@@ -25,7 +30,10 @@ public final class JdbcPollenIntentRepository implements PollenIntentRepository 
   public ConsumptionClaim insertConsumption(ConsumptionIntent value) {
     int inserted =
         jdbc.update(
-            "insert into pollen_consumption_operations(id, season_plan_id, material_revision, intent, state, receipt) values (?, ?, ?, cast(? as jsonb), ?, cast(? as jsonb)) on conflict(id) do nothing",
+            "insert into pollen_consumption_operations(id, "
+                + "season_plan_id, material_revision, intent, state, receipt) "
+                + "values (?, ?, ?, cast(? as jsonb), ?, cast(? as jsonb)) on "
+                + "conflict(id) do nothing",
             value.id(),
             value.planId(),
             value.materialRevision(),
@@ -70,18 +78,23 @@ public final class JdbcPollenIntentRepository implements PollenIntentRepository 
   @Override
   public void updateConsumption(ConsumptionIntent value) {
     if (jdbc.update(
-            "update pollen_consumption_operations set state = ?, receipt = cast(? as jsonb) where id = ?",
+            "update pollen_consumption_operations set state = ?, receipt "
+                + "= cast(? as jsonb) where id = ?",
             value.state().name(),
             value.receipt() == null ? null : JdbcJson.write(mapper, value.receipt()),
             value.id())
-        != 1) throw new IllegalStateException("consumption intent missing");
+        != 1) {
+      throw new IllegalStateException("consumption intent missing");
+    }
   }
 
   @Override
   public Optional<UUID> unresolvedConsumption(UUID planId) {
     return jdbc
         .query(
-            "select id from pollen_consumption_operations where season_plan_id = ? and state not in ('APPLIED','DENIED') order by id limit 1",
+            "select id from pollen_consumption_operations where "
+                + "season_plan_id = ? and state not in ('APPLIED','DENIED') "
+                + "order by id limit 1",
             (rs, row) -> rs.getObject("id", UUID.class),
             planId)
         .stream()
@@ -92,7 +105,9 @@ public final class JdbcPollenIntentRepository implements PollenIntentRepository 
   public Claim insert(PollenIntent intent) {
     int inserted =
         jdbc.update(
-            "insert into pollen_operations(id, season_plan_id, material_revision, payload, state, created_at) values (?, ?, ?, cast(? as jsonb), ?, ?) on conflict(id) do nothing",
+            "insert into pollen_operations(id, season_plan_id, "
+                + "material_revision, payload, state, created_at) values (?, ?, "
+                + "?, cast(? as jsonb), ?, ?) on conflict(id) do nothing",
             intent.id(),
             intent.payload().planId(),
             intent.payload().materialRevision(),
@@ -112,12 +127,15 @@ public final class JdbcPollenIntentRepository implements PollenIntentRepository 
   public void update(PollenIntent value) {
     int changed =
         jdbc.update(
-            "update pollen_operations set state = ?, receipt = cast(? as jsonb), denial_field = ? where id = ?",
+            "update pollen_operations set state = ?, receipt = cast(? as "
+                + "jsonb), denial_field = ? where id = ?",
             value.state().name(),
             value.receipt() == null ? null : JdbcJson.write(mapper, value.receipt()),
             value.denialField(),
             value.id());
-    if (changed != 1) throw new IllegalStateException("pollen operation missing");
+    if (changed != 1) {
+      throw new IllegalStateException("pollen operation missing");
+    }
   }
 
   @Override
@@ -140,20 +158,25 @@ public final class JdbcPollenIntentRepository implements PollenIntentRepository 
   public void bind(ReservationBinding binding) {
     binding.requireRequestEvidence(find(binding.requestOperationId()).orElseThrow());
     jdbc.update(
-        "insert into pollen_reservation_bindings(reservation_id, season_plan_id, material_revision, request_operation_id) values (?, ?, ?, ?) on conflict(reservation_id) do nothing",
+        "insert into pollen_reservation_bindings(reservation_id, "
+            + "season_plan_id, material_revision, request_operation_id) "
+            + "values (?, ?, ?, ?) on conflict(reservation_id) do nothing",
         binding.reservationId(),
         binding.planId(),
         binding.materialRevision(),
         binding.requestOperationId());
-    if (!binding.equals(binding(binding.reservationId()).orElseThrow()))
+    if (!binding.equals(binding(binding.reservationId()).orElseThrow())) {
       throw new IllegalStateException("reservation binding cannot change");
+    }
   }
 
   @Override
   public Optional<UUID> unresolvedOperation(UUID planId) {
     return jdbc
         .query(
-            "select id from pollen_operations where season_plan_id = ? and state in ('DISPATCHED','UNKNOWN','RECEIVED') order by created_at, id limit 1",
+            "select id from pollen_operations where season_plan_id = ? "
+                + "and state in ('DISPATCHED','UNKNOWN','RECEIVED') order by "
+                + "created_at, id limit 1",
             (rs, row) -> rs.getObject("id", UUID.class),
             planId)
         .stream()
@@ -165,10 +188,10 @@ public final class JdbcPollenIntentRepository implements PollenIntentRepository 
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
             """
-                select exists(select 1 from pollen_operations where payload->>'kind' = 'AMEND'
-                    and payload#>>'{amendment,mode}' = 'ATOMIC_PENDING_REPLACEMENT'
-                    and payload->>'reservationId' = ? and receipt is not null)
-                """,
+            select exists(select 1 from pollen_operations where payload->>'kind' = 'AMEND'
+                and payload#>>'{amendment,mode}' = 'ATOMIC_PENDING_REPLACEMENT'
+                and payload->>'reservationId' = ? and receipt is not null)
+            """,
             Boolean.class,
             reservationId.toString()));
   }
@@ -178,11 +201,11 @@ public final class JdbcPollenIntentRepository implements PollenIntentRepository 
     var mostRecent =
         jdbc.query(
             """
-                select b.reservation_id, b.request_operation_id
-                  from pollen_reservation_bindings b join pollen_operations o on o.id = b.request_operation_id
-                 where b.season_plan_id = ? and b.material_revision = ? and o.state = 'APPLIED'
-                 order by o.created_at desc fetch first 1 row with ties
-                """,
+            select b.reservation_id, b.request_operation_id
+              from pollen_reservation_bindings b join pollen_operations o on o.id = b.request_operation_id
+             where b.season_plan_id = ? and b.material_revision = ? and o.state = 'APPLIED'
+             order by o.created_at desc fetch first 1 row with ties
+            """,
             (rs, row) ->
                 new ReservationBinding(
                     rs.getObject(1, UUID.class),
@@ -200,16 +223,16 @@ public final class JdbcPollenIntentRepository implements PollenIntentRepository 
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
             """
-                select exists(select 1 from pollen_reservation_bindings b
-                  join pollen_operations o on o.season_plan_id = b.season_plan_id and o.material_revision = b.material_revision
-                    and o.receipt->>'id' = b.reservation_id::text
-                 where b.season_plan_id = ? and b.material_revision = ? and b.reservation_id <> ?
-                   and o.state = 'APPLIED' and o.receipt->>'status' = 'CONFIRMED'
-                   and not exists(select 1 from pollen_operations replacement
-                     where replacement.payload->>'kind' = 'AMEND'
-                       and replacement.payload#>>'{amendment,mode}' = 'ATOMIC_PENDING_REPLACEMENT'
-                       and replacement.payload->>'reservationId' = b.reservation_id::text and replacement.receipt is not null))
-                """,
+            select exists(select 1 from pollen_reservation_bindings b
+              join pollen_operations o on o.season_plan_id = b.season_plan_id and o.material_revision = b.material_revision
+                and o.receipt->>'id' = b.reservation_id::text
+             where b.season_plan_id = ? and b.material_revision = ? and b.reservation_id <> ?
+               and o.state = 'APPLIED' and o.receipt->>'status' = 'CONFIRMED'
+               and not exists(select 1 from pollen_operations replacement
+                 where replacement.payload->>'kind' = 'AMEND'
+                   and replacement.payload#>>'{amendment,mode}' = 'ATOMIC_PENDING_REPLACEMENT'
+                   and replacement.payload->>'reservationId' = b.reservation_id::text and replacement.receipt is not null))
+            """,
             Boolean.class,
             planId,
             materialRevision,

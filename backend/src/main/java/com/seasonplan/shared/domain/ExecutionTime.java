@@ -7,6 +7,7 @@ import java.time.temporal.ChronoUnit;
 public final class ExecutionTime {
   private ExecutionTime() {}
 
+  /** Normalizes an execution timestamp to database precision. */
   public static Instant canonical(Instant instant) {
     return instant == null ? null : instant.truncatedTo(ChronoUnit.MICROS);
   }

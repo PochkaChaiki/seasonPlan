@@ -2,7 +2,12 @@ package com.seasonplan.season.domain;
 
 import com.seasonplan.shared.domain.SeasonSchedule;
 import com.seasonplan.shared.domain.TimeWindow;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /** Canonical material identity: order is not persisted, but exact values are significant. */
 public record MaterialParameters(
@@ -12,6 +17,7 @@ public record MaterialParameters(
     Map<String, String> naturalPhenomenonParameters,
     Map<String, Double> targetClimateMetrics,
     SeasonSchedule schedule) {
+  /** Initializes the material parameters and validates its inputs. */
   public MaterialParameters(
       String seasonType,
       List<String> targetTerritories,
@@ -27,6 +33,7 @@ public record MaterialParameters(
         null);
   }
 
+  /** Initializes the material parameters and validates its inputs. */
   public MaterialParameters {
     var territories = new ArrayList<>(targetTerritories);
     territories.sort(Comparator.nullsFirst(Comparator.naturalOrder()));

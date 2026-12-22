@@ -1,6 +1,7 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.audit.api.AuditAction;
 import com.seasonplan.audit.api.AuditLogEntry;
@@ -397,7 +398,7 @@ class MagicTaskServiceTest {
         org.mockito.Mockito.mock(com.seasonplan.season.application.port.SeasonPlanRepository.class);
     org.mockito.Mockito.when(planRepository.findById(plan.id()))
         .thenReturn(java.util.Optional.of(fixture.seasonPlanService().get(plan.id())));
-    var service =
+    final var service =
         new MagicTaskService(
             repository,
             assignments,
@@ -530,7 +531,7 @@ class MagicTaskServiceTest {
   }
 
   @Test
-  void aParticipantCannotBeConfirmedInOverlappingTasksAcrossSeasons() {
+  void participantCannotBeConfirmedInOverlappingTasksAcrossSeasons() {
     MagicTask first = createTask();
     assign(first, "shared-fairy", AssignmentStatus.CONFIRMED);
     SeasonPlan draft = SeasonPlanTestFixture.validPlanDraft("planner");

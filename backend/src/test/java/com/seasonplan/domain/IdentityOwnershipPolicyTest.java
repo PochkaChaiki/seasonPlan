@@ -1,8 +1,12 @@
 package com.seasonplan.domain;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.seasonplan.identity.api.*;
+import com.seasonplan.identity.api.AccessDeniedForRoleException;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActor;
+import com.seasonplan.identity.api.LifecycleAccessPolicy;
 import com.seasonplan.identity.domain.LifecycleAuthorizationPolicy;
 import java.util.Set;
 import java.util.UUID;
@@ -28,14 +32,15 @@ class IdentityOwnershipPolicyTest {
     assertThatCode(
             () -> LifecycleAuthorizationPolicy.requireCorrectionOwner(role, "owner", "owner"))
         .doesNotThrowAnyException();
-    if (role == ActorRole.FAIRY_PARTICIPANT || role == ActorRole.TALENT_COORDINATOR)
+    if (role == ActorRole.FAIRY_PARTICIPANT || role == ActorRole.TALENT_COORDINATOR) {
       assertThatThrownBy(
               () -> LifecycleAuthorizationPolicy.requireCorrectionOwner(role, "other", "owner"))
           .isInstanceOf(AccessDeniedForRoleException.class);
-    else
+    } else {
       assertThatCode(
               () -> LifecycleAuthorizationPolicy.requireCorrectionOwner(role, "other", "owner"))
           .doesNotThrowAnyException();
+    }
   }
 
   @Test

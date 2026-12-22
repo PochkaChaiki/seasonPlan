@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+/** In-memory implementation of season plan repository for local use and tests. */
 public class InMemorySeasonPlanRepository implements SeasonPlanRepository {
   private final Map<UUID, com.seasonplan.season.domain.PlanningAcceptance> approvals =
       new ConcurrentHashMap<>();
@@ -17,8 +18,9 @@ public class InMemorySeasonPlanRepository implements SeasonPlanRepository {
 
   @Override
   public void recordAcceptance(com.seasonplan.season.domain.PlanningAcceptance acceptance) {
-    if (acceptance.stage() == com.seasonplan.season.domain.PlanningAcceptance.Stage.APPROVED)
+    if (acceptance.stage() == com.seasonplan.season.domain.PlanningAcceptance.Stage.APPROVED) {
       approvals.put(acceptance.planId(), acceptance);
+    }
   }
 
   @Override
@@ -98,7 +100,9 @@ public class InMemorySeasonPlanRepository implements SeasonPlanRepository {
             plan.updatedAt(),
             plan.approvalConditions(),
             stamp);
-    if (plan.executionRules() != null) copy.pinExecutionRules(plan.executionRules());
+    if (plan.executionRules() != null) {
+      copy.pinExecutionRules(plan.executionRules());
+    }
     copy.setReadinessChecklist(
         plan.readinessChecklist().stream()
             .map(

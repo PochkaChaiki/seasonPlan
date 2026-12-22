@@ -2,7 +2,11 @@ package com.seasonplan.season.api;
 
 import com.seasonplan.shared.domain.SeasonSchedule;
 import com.seasonplan.shared.domain.TimeWindow;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /** Immutable material input; invalid values are retained for the existing domain validators. */
 public record SeasonDraft(
@@ -12,6 +16,7 @@ public record SeasonDraft(
     Map<String, String> naturalPhenomenonParameters,
     Map<String, Double> targetClimateMetrics,
     SeasonSchedule schedule) {
+  /** Initializes the season draft and validates its inputs. */
   public SeasonDraft(
       String seasonType,
       List<String> targetTerritories,
@@ -27,6 +32,7 @@ public record SeasonDraft(
         null);
   }
 
+  /** Initializes the season draft and validates its inputs. */
   public SeasonDraft {
     targetTerritories =
         Collections.unmodifiableList(

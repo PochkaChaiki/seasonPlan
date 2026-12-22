@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+/** In-memory implementation of audit log repository for local use and tests. */
 public class InMemoryAuditLogRepository implements AuditLogRepository {
   private final Map<UUID, List<AuditLogEntry>> entriesBySeasonPlan = new ConcurrentHashMap<>();
 

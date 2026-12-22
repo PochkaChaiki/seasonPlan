@@ -1,6 +1,12 @@
 package com.seasonplan.identity.domain;
 
-import static com.seasonplan.identity.api.ActorRole.*;
+import static com.seasonplan.identity.api.ActorRole.CHIEF_GUARDIAN;
+import static com.seasonplan.identity.api.ActorRole.CLIMATE_BALANCER;
+import static com.seasonplan.identity.api.ActorRole.FAIRY_PARTICIPANT;
+import static com.seasonplan.identity.api.ActorRole.FAIRY_PLANNER;
+import static com.seasonplan.identity.api.ActorRole.MAGIC_ANOMALY_CONTROLLER;
+import static com.seasonplan.identity.api.ActorRole.POLLEN_GUARDIAN;
+import static com.seasonplan.identity.api.ActorRole.TALENT_COORDINATOR;
 
 import com.seasonplan.identity.api.AccessDeniedForRoleException;
 import com.seasonplan.identity.api.ActorRole;
@@ -8,6 +14,7 @@ import com.seasonplan.identity.api.CurrentActor;
 import com.seasonplan.identity.api.LifecyclePermission;
 import java.util.List;
 
+/** Decision rules for lifecycle authorization. */
 public final class LifecycleAuthorizationPolicy {
   private LifecycleAuthorizationPolicy() {}
 
@@ -46,15 +53,21 @@ public final class LifecycleAuthorizationPolicy {
     };
   }
 
+  /** Checks the role and permission before allowing the operation. */
   public static void require(ActorRole role, LifecyclePermission permission) {
-    if (role == null || !allowed(permission).contains(role))
+    if (role == null || !allowed(permission).contains(role)) {
       throw new AccessDeniedForRoleException(role);
+    }
   }
 
+  /** Checks the draft owner before allowing the operation. */
   public static void requireDraftOwner(ActorRole role, String actorId, String creatorId) {
-    if (actorId == null || !actorId.equals(creatorId)) throw new AccessDeniedForRoleException(role);
+    if (actorId == null || !actorId.equals(creatorId)) {
+      throw new AccessDeniedForRoleException(role);
+    }
   }
 
+  /** Checks the review history before allowing the operation. */
   public static void requireReviewHistory(CurrentActor actor, String creatorId) {
     if (!actor.roles().contains(CHIEF_GUARDIAN)
         && !(actor.roles().contains(FAIRY_PLANNER)
@@ -65,8 +78,9 @@ public final class LifecycleAuthorizationPolicy {
 
   /** Additional resource check after GENERATE_REPORT permission has been established. */
   public static void requireReportOwner(ActorRole role, String actorId, String creatorId) {
-    if (role == FAIRY_PLANNER && !actorId.equals(creatorId))
+    if (role == FAIRY_PLANNER && !actorId.equals(creatorId)) {
       throw new AccessDeniedForRoleException(role);
+    }
   }
 
   /** Additional resource check after CHANGE_CORRECTION permission has been established. */
@@ -76,9 +90,12 @@ public final class LifecycleAuthorizationPolicy {
     }
   }
 
+  /** Selects a role of the authenticated actor that grants the permission. */
   public static ActorRole roleFor(CurrentActor actor, LifecyclePermission permission) {
     for (ActorRole role : allowed(permission)) {
-      if (actor.roles().contains(role)) return role;
+      if (actor.roles().contains(role)) {
+        return role;
+      }
     }
     throw new AccessDeniedForRoleException("authenticated actor lacks required role");
   }

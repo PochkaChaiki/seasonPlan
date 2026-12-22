@@ -1,6 +1,7 @@
 package com.seasonplan.lifecycle.domain;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.reporting.domain.SeasonReport;
 import com.seasonplan.ritual.domain.RitualSession;

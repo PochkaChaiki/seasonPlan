@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,29 +16,55 @@ function renderPage(path = '/audit-log', actor = chief, props = {}) {
     <Route path="/season-plans/:id/audit-log" element={<AuditLogPage currentActor={actor} {...props} />} />
   </Routes></MemoryRouter>);
 }
+async function findApprovalRecord() {
+  const records = await screen.findByRole('region', { name: 'Записи аудита' });
+  return within(records).getByText('Отчёт утверждён');
+}
 beforeEach(() => {
   fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ items: [item], hasMore: false }));
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('AuditLogPage', () => {
-  it('loads authorized global audit records as escaped read-only text', async () => {
+  it('shows readable, read-only entries immediately without hashes or technical fields', async () => {
     const { container } = renderPage();
-    expect(await screen.findByText('report-1')).toBeInTheDocument();
+    expect(await findApprovalRecord()).toBeVisible();
     expect(screen.getByText('chief')).toBeInTheDocument();
     expect(screen.getByText(item.comment)).toBeInTheDocument();
-    expect(screen.getByText('hash-1')).toBeInTheDocument();
+    expect(screen.getByText('02.01.2027, 00:00:00 (UTC)')).toBeVisible();
+    expect(screen.getByText('Фильтры').closest('details')).not.toHaveAttribute('open');
+    expect(container).not.toHaveTextContent(/hash-1|report-1|plan-1|SEASON_REPORT_APPROVED/);
     expect(container.querySelector('img')).toBeNull();
     expect(screen.queryByRole('button', { name: /Удалить|Изменить/ })).not.toBeInTheDocument();
     expect(fetchMock.mock.calls[0][0]).toBe('/api/audit-log?limit=50&offset=0');
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'GET', credentials: 'include' });
   });
 
+  it('localizes approval evidence from other actors and preserves human comments', async () => {
+    const actorId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const approvalId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const calendarId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    fetchMock.mockResolvedValue(Response.json({ hasMore: false, items: [
+      { ...item, id: 's', actorId, action: 'RITUAL_LAUNCH_SANCTIONED', comment: `approval=${approvalId} revision=4` },
+      { ...item, id: 'r', actorId, action: 'SEASON_CALENDAR_RENEWED', comment: `approval=${approvalId} previous=${calendarId} policy=renewal-v1` },
+      { ...item, actorId, comment: 'Замечания устранены. Сезон принят.' }
+    ] }));
+    renderPage();
+    const region = await screen.findByRole('region', { name: 'Записи аудита' });
+    const records = within(region);
+    expect(records.getAllByText('Другой пользователь')).toHaveLength(3);
+    expect(records.getByText('Санкция выдана для версии плана 4.')).toBeVisible();
+    expect(records.getByText('Календарное подтверждение заменено.')).toBeVisible();
+    expect(records.getByText('Замечания устранены. Сезон принят.')).toBeVisible();
+    expect(region).not.toHaveTextContent(/aaaaaaaa|bbbbbbbb|cccccccc|renewal-v1/);
+  });
+
   it('applies supported filters to server queries, paginates with hasMore, and resets offset on filtering', async () => {
     fetchMock.mockImplementation(async (url) => Response.json({ items: [item], hasMore: !url.includes('offset=25') }));
     const user = userEvent.setup();
     renderPage();
-    await screen.findByText('report-1');
+    await findApprovalRecord();
+    await user.click(screen.getByText('Фильтры'));
     await user.type(screen.getByLabelText('Объект'), 'task-77');
     await user.type(screen.getByLabelText('Пользователь'), 'planner');
     await user.selectOptions(screen.getByLabelText('Действие'), 'SEASON_REPORT_APPROVED');
@@ -58,22 +84,28 @@ describe('AuditLogPage', () => {
 
   it('supports optional plan route and cannot change its plan filter', async () => {
     renderPage('/season-plans/plan-1/audit-log');
-    await screen.findByText('report-1');
+    await findApprovalRecord();
     expect(fetchMock.mock.calls[0][0]).toContain('seasonPlanId=plan-1');
+    await userEvent.setup().click(screen.getByText('Фильтры'));
     expect(screen.queryByRole('textbox', { name: 'План сезона' })).not.toBeInTheDocument();
   });
 
   it('validates date order before requesting and sends UTC instants for valid dates', async () => {
     const user = userEvent.setup();
     renderPage();
-    await screen.findByText('report-1');
-    await user.type(screen.getByLabelText('С даты'), '2027-02-02T12:00');
-    await user.type(screen.getByLabelText('До даты'), '2027-02-01T12:00');
+    await findApprovalRecord();
+    await user.click(screen.getByText('Фильтры'));
+    const start = within(screen.getByRole('group', { name: 'Начало' }));
+    const end = within(screen.getByRole('group', { name: 'Конец' }));
+    await user.type(start.getByLabelText('Дата'), '02.02.2027');
+    await user.type(start.getByLabelText('Время'), '12:00');
+    await user.type(end.getByLabelText('Дата'), '01.02.2027');
+    await user.type(end.getByLabelText('Время'), '12:00');
     await user.click(screen.getByRole('button', { name: 'Применить фильтры' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Начало периода должно быть раньше конца');
     expect(fetchMock).toHaveBeenCalledOnce();
-    await user.clear(screen.getByLabelText('До даты'));
-    await user.type(screen.getByLabelText('До даты'), '2027-02-03T12:00');
+    await user.clear(end.getByLabelText('Дата'));
+    await user.type(end.getByLabelText('Дата'), '03.02.2027');
     await user.click(screen.getByRole('button', { name: 'Применить фильтры' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     const query = new URL(fetchMock.mock.calls.at(-1)[0], 'https://test').searchParams;
@@ -96,21 +128,21 @@ describe('AuditLogPage', () => {
     const user = userEvent.setup();
     renderPage();
     expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(screen.queryByText('report-1')).not.toBeInTheDocument();
+    expect(screen.queryByText(item.comment)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Повторить загрузку' }));
-    expect(await screen.findByText('report-1')).toBeInTheDocument();
+    expect(await findApprovalRecord()).toBeVisible();
   });
 
   it('ignores a previous actor’s pending response after the actor changes', async () => {
     let resolveOld;
     fetchMock.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
-      .mockImplementation(async () => Response.json({ items: [{ ...item, id: 'new-audit', objectId: 'new-object' }], hasMore: false }));
+      .mockImplementation(async () => Response.json({ items: [{ ...item, id: 'new-audit', comment: 'Новая запись' }], hasMore: false }));
     const view = render(<MemoryRouter><AuditLogPage currentActor={chief} /></MemoryRouter>);
     view.rerender(<MemoryRouter><AuditLogPage currentActor={{ id: 'planner', roles: ['FAIRY_PLANNER'] }} /></MemoryRouter>);
-    expect(await screen.findByText('new-object')).toBeInTheDocument();
+    expect(await screen.findByText('Новая запись')).toBeInTheDocument();
     await act(async () => { resolveOld(Response.json({ items: [item], hasMore: false })); });
-    expect(screen.queryByText('report-1')).not.toBeInTheDocument();
-    expect(screen.getByText('new-object')).toBeInTheDocument();
+    expect(screen.queryByText(item.comment)).not.toBeInTheDocument();
+    expect(screen.getByText('Новая запись')).toBeInTheDocument();
   });
 
   it('shows an empty result without a made-up total count', async () => {

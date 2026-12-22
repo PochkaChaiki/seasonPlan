@@ -1,6 +1,7 @@
 package com.seasonplan.bootstrap;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.reference.api.CalendarRequest;
 import com.seasonplan.reference.api.MetricDefinition;
@@ -44,11 +45,13 @@ class DevelopmentDefaultsTest {
     var snapshot = deployment.snapshot();
     assertThat(snapshot.version()).isEqualTo("educational-v1");
     assertThat(snapshot.requiredEvents()).contains("LAUNCH_VALIDATED");
-    for (var metric : MetricDefinition.requiredPlanMetrics())
+    for (var metric : MetricDefinition.requiredPlanMetrics()) {
       assertThat(snapshot.metrics()).containsKey(metric.key());
-    for (var type : MagicIncident.Type.values())
+    }
+    for (var type : MagicIncident.Type.values()) {
       assertThat(config.incidentRuleProvider(env).severityFor(type))
           .isEqualTo(MagicIncident.Severity.HIGH);
+    }
     env.setProperty("seasonplan.execution-rules.version", "custom-v2");
     assertThat(deployment.snapshot().version()).isEqualTo("custom-v2");
   }

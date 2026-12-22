@@ -1,6 +1,8 @@
 package com.seasonplan.work.application;
 
-import com.seasonplan.work.api.*;
+import com.seasonplan.work.api.AssignmentFacts;
+import com.seasonplan.work.api.TaskDraft;
+import com.seasonplan.work.api.TaskFacts;
 import com.seasonplan.work.domain.FairyAssignment;
 import com.seasonplan.work.domain.MagicTask;
 

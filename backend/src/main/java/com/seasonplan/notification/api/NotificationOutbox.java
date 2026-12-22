@@ -9,11 +9,13 @@ import java.util.UUID;
  * A transactional append-only outbox. Repeated deduplication keys must not create another event.
  */
 public interface NotificationOutbox {
+  /** Allowed channel values for notification outbox. */
   enum Channel {
     IN_APP,
     EMAIL
   }
 
+  /** Event for notification outbox. */
   record Event(
       String deduplicationKey,
       UUID seasonPlanId,
@@ -33,5 +35,6 @@ public interface NotificationOutbox {
     }
   }
 
+  /** Queues the notification outbox. */
   void enqueue(Event event);
 }

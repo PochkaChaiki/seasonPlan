@@ -17,6 +17,7 @@ public class SmtpNotificationEmailGateway
   private final NotificationRecipientResolver recipients;
   private final String from;
 
+  /** Initializes the SMTP notification email gateway and validates its inputs. */
   public SmtpNotificationEmailGateway(
       Supplier<JavaMailSender> sender, NotificationRecipientResolver recipients, String from) {
     this.sender = sender;
@@ -27,15 +28,19 @@ public class SmtpNotificationEmailGateway
   @Override
   public void send(NotificationOutbox.Event event, String recipientId) {
     JavaMailSender transport = sender.get();
-    if (transport == null) throw new IllegalStateException("SMTP delivery is not configured");
+    if (transport == null) {
+      throw new IllegalStateException("SMTP delivery is not configured");
+    }
     String address = recipients.emailAddress(recipientId);
     try {
-      if (from == null || from.isBlank() || from.contains("\r") || from.contains("\n"))
+      if (from == null || from.isBlank() || from.contains("\r") || from.contains("\n")) {
         throw new MessagingException();
+      }
       InternetAddress fromAddress = new InternetAddress(from, true);
       fromAddress.validate();
-      if (fromAddress.getPersonal() != null || !from.equals(fromAddress.getAddress()))
+      if (fromAddress.getPersonal() != null || !from.equals(fromAddress.getAddress())) {
         throw new MessagingException();
+      }
       var message = transport.createMimeMessage();
       var helper = new MimeMessageHelper(message, "UTF-8");
       helper.setFrom(fromAddress);

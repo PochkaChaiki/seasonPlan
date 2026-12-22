@@ -8,10 +8,12 @@ import com.seasonplan.response.domain.MagicIncident;
 import java.util.List;
 import java.util.UUID;
 
+/** Coordinates response query operations. */
 public final class ResponseQueryService implements ResponseQueries {
   private final MagicIncidentRepository incidents;
   private final CorrectionActionRepository actions;
 
+  /** Creates a response query service from the supplied incidents and actions. */
   public ResponseQueryService(
       MagicIncidentRepository incidents, CorrectionActionRepository actions) {
     this.incidents = incidents;

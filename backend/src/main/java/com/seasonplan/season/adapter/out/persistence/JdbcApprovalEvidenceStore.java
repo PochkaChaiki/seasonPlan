@@ -13,15 +13,17 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/** PostgreSQL implementation of the approval evidence store contract. */
 @Repository
 public class JdbcApprovalEvidenceStore implements ApprovalEvidenceStore {
   private static final String SANCTIONS =
       """
-            select s.id, s.approval_id, s.actor_id, s.recorded_at, a.season_plan_id, a.material_revision
-              from season_launch_sanctions s join season_planning_acceptance a on a.edit_version = s.approval_id
-            """;
+      select s.id, s.approval_id, s.actor_id, s.recorded_at, a.season_plan_id, a.material_revision
+        from season_launch_sanctions s join season_planning_acceptance a on a.edit_version = s.approval_id
+      """;
   private final JdbcTemplate jdbc;
 
+  /** Creates a JDBC approval evidence store with the supplied JDBC. */
   public JdbcApprovalEvidenceStore(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
   }
@@ -46,9 +48,9 @@ public class JdbcApprovalEvidenceStore implements ApprovalEvidenceStore {
   public void append(ConditionReceipt receipt) {
     jdbc.update(
         """
-                insert into season_condition_evidence(approval_id,condition_key,evidence_reference,policy_version,actor_id,recorded_at)
-                values (?,?,?,?,?,?)
-                """,
+        insert into season_condition_evidence(approval_id,condition_key,evidence_reference,policy_version,actor_id,recorded_at)
+        values (?,?,?,?,?,?)
+        """,
         receipt.approvalId(),
         receipt.conditionKey(),
         receipt.evidenceReference(),
@@ -58,13 +60,38 @@ public class JdbcApprovalEvidenceStore implements ApprovalEvidenceStore {
   }
 
   @Override
+  public void append(CalendarRenewal renewal) {
+    jdbc.update(
+        """
+        insert into season_calendar_renewals(approval_id,previous_receipt_id,receipt_id,policy_version,actor_id,recorded_at)
+        values (?,?,?,?,?,?)
+        """,
+        renewal.approvalId(),
+        renewal.previousReceiptId(),
+        renewal.receiptId(),
+        renewal.policyVersion(),
+        renewal.actorId(),
+        Timestamp.from(renewal.recordedAt()));
+  }
+
+  @Override
+  public void append(LaunchSanction sanction) {
+    jdbc.update(
+        "insert into season_launch_sanctions(id,approval_id,actor_id,recorded_at) values (?,?,?,?)",
+        sanction.id(),
+        sanction.approvalId(),
+        sanction.actorId(),
+        Timestamp.from(sanction.recordedAt()));
+  }
+
+  @Override
   public Optional<CalendarRenewal> latestCalendar(UUID approval) {
     return jdbc
         .query(
             """
-                select c.* from season_calendar_renewals c where c.approval_id = ? and not exists
-                    (select 1 from season_calendar_renewals next where next.previous_receipt_id = c.receipt_id)
-                """,
+            select c.* from season_calendar_renewals c where c.approval_id = ? and not exists
+                (select 1 from season_calendar_renewals next where next.previous_receipt_id = c.receipt_id)
+            """,
             (rs, row) ->
                 new CalendarRenewal(
                     approval,
@@ -76,21 +103,6 @@ public class JdbcApprovalEvidenceStore implements ApprovalEvidenceStore {
             approval)
         .stream()
         .findFirst();
-  }
-
-  @Override
-  public void append(CalendarRenewal renewal) {
-    jdbc.update(
-        """
-                insert into season_calendar_renewals(approval_id,previous_receipt_id,receipt_id,policy_version,actor_id,recorded_at)
-                values (?,?,?,?,?,?)
-                """,
-        renewal.approvalId(),
-        renewal.previousReceiptId(),
-        renewal.receiptId(),
-        renewal.policyVersion(),
-        renewal.actorId(),
-        Timestamp.from(renewal.recordedAt()));
   }
 
   @Override
@@ -110,16 +122,6 @@ public class JdbcApprovalEvidenceStore implements ApprovalEvidenceStore {
             approval)
         .stream()
         .findFirst();
-  }
-
-  @Override
-  public void append(LaunchSanction sanction) {
-    jdbc.update(
-        "insert into season_launch_sanctions(id,approval_id,actor_id,recorded_at) values (?,?,?,?)",
-        sanction.id(),
-        sanction.approvalId(),
-        sanction.actorId(),
-        Timestamp.from(sanction.recordedAt()));
   }
 
   private static LaunchSanction readSanction(ResultSet rs, int row) throws SQLException {

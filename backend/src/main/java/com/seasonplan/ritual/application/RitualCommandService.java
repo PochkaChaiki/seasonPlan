@@ -1,12 +1,20 @@
 package com.seasonplan.ritual.application;
 
-import com.seasonplan.identity.api.*;
-import com.seasonplan.ritual.api.*;
-import com.seasonplan.ritual.application.port.*;
-import com.seasonplan.season.api.*;
+import com.seasonplan.identity.api.CurrentActor;
+import com.seasonplan.identity.api.LifecycleAccessPolicy;
+import com.seasonplan.identity.api.LifecyclePermission;
+import com.seasonplan.ritual.api.RitualCommands;
+import com.seasonplan.ritual.api.RitualPolicyUnavailableException;
+import com.seasonplan.ritual.application.port.RitualAuthority;
+import com.seasonplan.ritual.application.port.RitualStartRepository;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.SeasonApprovalEvidence;
+import com.seasonplan.season.api.SeasonQueries;
 import com.seasonplan.shared.domain.DomainValidationException;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
 
+/** Coordinates ritual command operations. */
 public final class RitualCommandService implements RitualCommands {
   private final RitualService engine;
   private final RitualStartRepository starts;
@@ -15,6 +23,7 @@ public final class RitualCommandService implements RitualCommands {
   private final RitualAuthority authority;
   private final SeasonApprovalEvidence approvals;
 
+  /** Creates a ritual command service with its required collaborators. */
   public RitualCommandService(
       RitualService engine,
       RitualStartRepository starts,
@@ -30,6 +39,7 @@ public final class RitualCommandService implements RitualCommands {
     this.approvals = approvals;
   }
 
+  /** Records an event in the authorized ritual attempt. */
   public com.seasonplan.ritual.domain.RitualSession event(
       ProtocolEvent request, CurrentActor actor) {
     var role = LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.RECORD_RITUAL_EVENT);
@@ -37,6 +47,7 @@ public final class RitualCommandService implements RitualCommands {
         request.sessionId(), request.type(), request.payload(), role, actor.userId().toString());
   }
 
+  /** Finishes the ritual command. */
   public com.seasonplan.ritual.domain.RitualSession finish(Finish request, CurrentActor actor) {
     var role = LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.FINISH_RITUAL);
     com.seasonplan.ritual.domain.RitualPolicy.validateFailure(
@@ -48,8 +59,12 @@ public final class RitualCommandService implements RitualCommands {
         role,
         actor.userId().toString(),
         (plan, session) -> {
-          if (request.failureCode() != null) return "DIAGNOSTIC_FAILURE_V1";
-          if (!starts.hasChiefSanction(session.id())) throw new RitualPolicyUnavailableException();
+          if (request.failureCode() != null) {
+            return "DIAGNOSTIC_FAILURE_V1";
+          }
+          if (!starts.hasChiefSanction(session.id())) {
+            throw new RitualPolicyUnavailableException();
+          }
           var launch =
               starts.forSession(session.id()).orElseThrow(RitualPolicyUnavailableException::new);
           com.seasonplan.ritual.domain.RitualLaunchRules.requireCurrent(plan, session, launch);
@@ -57,6 +72,7 @@ public final class RitualCommandService implements RitualCommands {
         });
   }
 
+  /** Starts the ritual command. */
   public Started start(Start request, CurrentActor actor) {
     var role = LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.START_RITUAL);
     authority.requireAvailable();
@@ -66,9 +82,10 @@ public final class RitualCommandService implements RitualCommands {
           var prior = starts.find(request.operationId());
           if (prior.isPresent()) {
             if (!prior.get().request().equals(request)
-                || !prior.get().actorId().equals(actor.userId().toString()))
+                || !prior.get().actorId().equals(actor.userId().toString())) {
               throw new DomainValidationException(
                   Map.of("operationId", List.of("ritual start replay conflicts")));
+            }
             return prior.get();
           }
           var plan = seasons.get(request.planId());

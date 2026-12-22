@@ -27,8 +27,17 @@ import com.seasonplan.season.api.CommandTransaction;
 import com.seasonplan.season.domain.SeasonPlan;
 import com.seasonplan.season.domain.SeasonPlanStatus;
 import java.math.BigDecimal;
-import java.time.*;
-import java.util.*;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
@@ -61,8 +70,9 @@ class ExecutionTestFixture {
   final NotificationOutbox outbox =
       event -> {
         if (events.stream()
-            .noneMatch(old -> old.deduplicationKey().equals(event.deduplicationKey())))
+            .noneMatch(old -> old.deduplicationKey().equals(event.deduplicationKey()))) {
           events.add(event);
+        }
       };
   final RitualSessionRepository ritualPort =
       new RitualSessionRepository() {
@@ -162,8 +172,9 @@ class ExecutionTestFixture {
         }
 
         public void appendApproved(SeasonReport report) {
-          if (approvedReports.stream().anyMatch(old -> old.id().equals(report.id())))
+          if (approvedReports.stream().anyMatch(old -> old.id().equals(report.id()))) {
             throw new IllegalStateException("approved report cannot be overwritten");
+          }
           approvedReports.add(report);
           approvedReport = report;
         }

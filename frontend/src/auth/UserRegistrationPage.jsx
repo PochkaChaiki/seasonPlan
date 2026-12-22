@@ -1,26 +1,19 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import AppShell from '../components/AppShell.jsx';
+import { roleNames } from '../features/seasonDirectory/seasonNavigation.js';
 import { useAuth } from './AuthContext.js';
-import { PASSWORD_HELP, validateNewPassword } from './passwordPolicy.js';
-
-const USER_ROLES = [
-  ['FAIRY_PLANNER', 'Планировщик сезона'],
-  ['CHIEF_GUARDIAN', 'Главный хранитель'],
-  ['TALENT_COORDINATOR', 'Координатор талантов'],
-  ['POLLEN_GUARDIAN', 'Хранитель пыльцы'],
-  ['CLIMATE_BALANCER', 'Балансировщик климата'],
-  ['MAGIC_ANOMALY_CONTROLLER', 'Контролер магических аномалий'],
-  ['FAIRY_PARTICIPANT', 'Участник-фея']
-];
+import AccountField from './AccountField.jsx';
+import NewPasswordFields from './NewPasswordFields.jsx';
+import { usernameError } from './accountValidation.js';
+import { validateNewPassword, validatePasswordConfirmation } from './passwordPolicy.js';
 
 const emptyForm = { username: '', displayName: '', password: '', roles: [] };
-
-function messages(errors, field) {
-  return errors[field]?.map((message) => <li key={message}>{message}</li>);
-}
 
 export default function UserRegistrationPage() {
   const { createUser } = useAuth();
   const [form, setForm] = useState(emptyForm);
+  const [confirmation, setConfirmation] = useState('');
   const [errors, setErrors] = useState({});
   const [globalError, setGlobalError] = useState('');
   const [success, setSuccess] = useState('');
@@ -28,43 +21,56 @@ export default function UserRegistrationPage() {
 
   const update = (field, value) => setForm((current) => ({ ...current, [field]: value }));
   const toggleRole = (role) => update('roles', form.roles.includes(role) ? form.roles.filter((item) => item !== role) : [...form.roles, role]);
-  const validate = () => {
-    const next = {};
-    if (!form.username.trim()) next.username = ['Введите имя пользователя.'];
-    if (!form.displayName.trim()) next.displayName = ['Введите отображаемое имя.'];
-    const passwordError = validateNewPassword(form.password);
-    if (passwordError) next.password = [passwordError];
-    if (!form.roles.length) next.roles = ['Выберите хотя бы одну роль.'];
-    return next;
-  };
   const submit = async (event) => {
     event.preventDefault();
+    if (busy) return;
     setSuccess(''); setGlobalError('');
-    const validationErrors = validate();
-    if (Object.keys(validationErrors).length) { setErrors(validationErrors); return; }
-    setBusy(true); setErrors({});
+    const displayName = form.displayName.trim();
+    const validationErrors = {
+      username: usernameError(form.username),
+      displayName: !displayName ? 'Введите отображаемое имя.' : displayName.length > 200 ? 'Сократите имя до 200 символов.' : '',
+      password: validateNewPassword(form.password),
+      confirmation: validatePasswordConfirmation(form.password, confirmation),
+      roles: form.roles.length ? '' : 'Выберите хотя бы одну роль.'
+    };
+    setErrors(validationErrors);
+    if (Object.values(validationErrors).some(Boolean)) return;
+    setBusy(true);
     try {
-      await createUser({ ...form, username: form.username.trim(), displayName: form.displayName.trim() });
+      await createUser({ ...form, username: form.username.trim(), displayName });
       setForm(emptyForm);
+      setConfirmation('');
       setSuccess('Пользователь создан. Передайте учетные данные безопасным способом.');
     } catch (reason) {
       setForm((current) => ({ ...current, password: '' }));
-      setErrors(reason.errors ?? {});
-      setGlobalError(reason.message ?? 'Не удалось создать пользователя.');
+      setConfirmation('');
+      if (reason.code === 'USERNAME_CONFLICT') setErrors({ username: 'Это имя занято. Введите другое имя пользователя.' });
+      else if (reason.errors && Object.keys(reason.errors).length) {
+        setErrors(Object.fromEntries(Object.entries(reason.errors).map(([field, messages]) => [field, messages.join(' ')])));
+      } else setGlobalError(reason.status === 403 ? 'У вас нет прав на эту операцию.' : 'Не удалось создать пользователя. Проверьте поля и повторите попытку.');
     } finally { setBusy(false); }
   };
 
-  return <main className="page-shell"><section className="card compact">
-    <h1>Регистрация пользователя</h1>
-    <p className="note">Создайте учетную запись и назначьте роли. Пароль не сохраняется в браузере.</p>
-    {success && <p role="status" className="note">{success}</p>}
-    {globalError && <p role="alert" className="field-errors">{globalError}</p>}
-    <form className="stack" onSubmit={submit} noValidate>
-      <label className="field"><span>Имя пользователя</span><input aria-label="Имя пользователя" autoComplete="username" value={form.username} onChange={(event) => update('username', event.target.value)} />{errors.username && <ul>{messages(errors, 'username')}</ul>}</label>
-      <label className="field"><span>Отображаемое имя</span><input aria-label="Отображаемое имя" autoComplete="name" value={form.displayName} onChange={(event) => update('displayName', event.target.value)} />{errors.displayName && <ul>{messages(errors, 'displayName')}</ul>}</label>
-      <label className="field"><span>Пароль</span><input aria-label="Пароль" type="password" autoComplete="new-password" value={form.password} onChange={(event) => update('password', event.target.value)} />{errors.password && <ul>{messages(errors, 'password')}</ul>}<small>{PASSWORD_HELP}</small></label>
-      <fieldset className="role-checkboxes"><legend>Роли</legend>{USER_ROLES.map(([role, label]) => <label key={role}><input type="checkbox" checked={form.roles.includes(role)} onChange={() => toggleRole(role)} />{label}</label>)}{errors.roles && <ul>{messages(errors, 'roles')}</ul>}</fieldset>
-      <button className="primary" type="submit" disabled={busy}>{busy ? 'Создание…' : 'Создать пользователя'}</button>
-    </form>
-  </section></main>;
+  return <AppShell title="Регистрация пользователя" backLink={<Link className="back-link" to="/admin/users">К учётным записям</Link>}>
+    <section className="card account-form">
+      {success && <p role="status" className="note">{success}</p>}
+      <form className="stack" onSubmit={submit} noValidate>
+        <AccountField label="Имя пользователя" autoComplete="off" required value={form.username}
+          onChange={event => update('username', event.target.value)} error={errors.username} />
+        <AccountField label="Отображаемое имя" autoComplete="off" required value={form.displayName}
+          onChange={event => update('displayName', event.target.value)} error={errors.displayName} />
+        <NewPasswordFields password={form.password} confirmation={confirmation} onPassword={value => update('password', value)}
+          onConfirmation={setConfirmation} passwordError={errors.password} confirmationError={errors.confirmation} />
+        <fieldset className="role-checkboxes" aria-describedby={errors.roles ? 'registration-roles-error' : undefined}>
+          <legend>Роли</legend>
+          {Object.entries(roleNames).map(([role, label]) => <label key={role}>
+            <input type="checkbox" checked={form.roles.includes(role)} onChange={() => toggleRole(role)} />{label}
+          </label>)}
+          {errors.roles && <p id="registration-roles-error" role="alert" className="account-field-error">{errors.roles}</p>}
+        </fieldset>
+        {globalError && <p role="alert" className="field-errors">{globalError}</p>}
+        <button className="primary" type="submit" disabled={busy}>{busy ? 'Создание…' : 'Создать пользователя'}</button>
+      </form>
+    </section>
+  </AppShell>;
 }

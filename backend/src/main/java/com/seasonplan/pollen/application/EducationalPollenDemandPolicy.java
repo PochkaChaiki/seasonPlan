@@ -1,7 +1,8 @@
 package com.seasonplan.pollen.application;
 
 import com.seasonplan.identity.api.CurrentActor;
-import com.seasonplan.pollen.api.PollenResources.*;
+import com.seasonplan.pollen.api.PollenResources.DemandInput;
+import com.seasonplan.pollen.api.PollenResources.Estimate;
 import com.seasonplan.pollen.application.port.PollenDemandPolicy;
 import com.seasonplan.shared.domain.DomainValidationException;
 import java.math.BigDecimal;
@@ -15,7 +16,7 @@ public final class EducationalPollenDemandPolicy implements PollenDemandPolicy {
   @Override
   public Estimate calculate(DemandInput input, CurrentActor actor) {
     var plan = input.plan();
-    int rate =
+    final int rate =
         switch (plan.seasonType() == null ? "" : plan.seasonType()) {
           case "SPRING" -> 10;
           case "SUMMER" -> 12;
@@ -23,12 +24,16 @@ public final class EducationalPollenDemandPolicy implements PollenDemandPolicy {
           case "WINTER" -> 15;
           default -> throw invalid("seasonType");
         };
-    if (plan.targetTerritories().isEmpty()) throw invalid("targetTerritories");
+    if (plan.targetTerritories().isEmpty()) {
+      throw invalid("targetTerritories");
+    }
     var window = plan.schedule() == null ? null : plan.schedule().launchWindow();
     if (window == null
         || window.start() == null
         || window.end() == null
-        || !window.start().isBefore(window.end())) throw invalid("schedule.launchWindow");
+        || !window.start().isBefore(window.end())) {
+      throw invalid("schedule.launchWindow");
+    }
     BigDecimal multiplier;
     try {
       String value =
@@ -39,7 +44,9 @@ public final class EducationalPollenDemandPolicy implements PollenDemandPolicy {
     } catch (NumberFormatException | NullPointerException invalid) {
       throw invalid("phenomenonMultiplier");
     }
-    if (multiplier.signum() <= 0) throw invalid("phenomenonMultiplier");
+    if (multiplier.signum() <= 0) {
+      throw invalid("phenomenonMultiplier");
+    }
     Duration duration = Duration.between(window.start(), window.end());
     BigDecimal nanos =
         BigDecimal.valueOf(duration.getSeconds())

@@ -1,10 +1,12 @@
 package com.seasonplan.lifecycle.infrastructure.jdbc;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seasonplan.audit.adapter.out.persistence.JdbcAuditLogRepository;
-import com.seasonplan.audit.api.*;
+import com.seasonplan.audit.api.AuditAction;
+import com.seasonplan.audit.api.AuditLogEntry;
 import com.seasonplan.identity.api.ActorRole;
 import com.seasonplan.lifecycle.service.SeasonPlanTestFixture;
 import com.seasonplan.season.adapter.out.persistence.JdbcSeasonPlanRepository;
@@ -12,7 +14,8 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.UUID;
 import liquibase.integration.spring.SpringLiquibase;
-import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -44,9 +47,12 @@ class RuntimeDatabasePrivilegesTest {
     var owner = new JdbcTemplate(ownerDataSource);
     // This fixture represents DBA provisioning, not permissions supplied by the test.
     owner.execute(
-        "create role seasonplan_runtime nologin nosuperuser nocreatedb nocreaterole noreplication nobypassrls");
+        "create role seasonplan_runtime nologin nosuperuser nocreatedb "
+            + "nocreaterole noreplication nobypassrls");
     owner.execute(
-        "create role privilege_test_app login nosuperuser nocreatedb nocreaterole noreplication nobypassrls password 'runtime-test-only' in role seasonplan_runtime");
+        "create role privilege_test_app login nosuperuser nocreatedb "
+            + "nocreaterole noreplication nobypassrls password "
+            + "'runtime-test-only' in role seasonplan_runtime");
     var migration = new SpringLiquibase();
     migration.setDataSource(ownerDataSource);
     migration.setResourceLoader(new org.springframework.core.io.DefaultResourceLoader());
@@ -92,13 +98,16 @@ class RuntimeDatabasePrivilegesTest {
     }
     assertThat(
             runtime.queryForObject(
-                "select has_column_privilege(current_user, 'notification_user_deliveries', 'attempts','UPDATE')",
+                "select has_column_privilege(current_user, "
+                    + "'notification_user_deliveries', 'attempts','UPDATE')",
                 Boolean.class))
         .isTrue();
     UUID id = UUID.randomUUID();
     String supplied = "sha256-v1:" + "0".repeat(64);
     runtime.update(
-        "insert into audit_log_entries(id, action, actor_id, object_id, payload_hash) values (?, 'TASK_DEADLINE_EVALUATED', 'system:job', ?, ?)",
+        "insert into audit_log_entries(id, action, actor_id, "
+            + "object_id, payload_hash) values (?, "
+            + "'TASK_DEADLINE_EVALUATED', 'system:job', ?, ?)",
         id,
         id.toString(),
         supplied);
@@ -124,11 +133,12 @@ class RuntimeDatabasePrivilegesTest {
                   Boolean.class,
                   table))
           .isTrue();
-      for (String denied : java.util.List.of("UPDATE", "DELETE", "TRUNCATE", "TRIGGER"))
+      for (String denied : java.util.List.of("UPDATE", "DELETE", "TRUNCATE", "TRIGGER")) {
         assertThat(
                 runtime.queryForObject(
                     "select has_table_privilege(current_user, ?, ?)", Boolean.class, table, denied))
             .isFalse();
+      }
     }
     for (String table :
         java.util.List.of(
@@ -151,11 +161,12 @@ class RuntimeDatabasePrivilegesTest {
                   Boolean.class,
                   table))
           .isFalse();
-      for (String denied : java.util.List.of("DELETE", "TRUNCATE", "TRIGGER"))
+      for (String denied : java.util.List.of("DELETE", "TRUNCATE", "TRIGGER")) {
         assertThat(
                 runtime.queryForObject(
                     "select has_table_privilege(current_user, ?, ?)", Boolean.class, table, denied))
             .isFalse();
+      }
     }
   }
 
@@ -174,11 +185,12 @@ class RuntimeDatabasePrivilegesTest {
                   Boolean.class,
                   table))
           .isTrue();
-      for (String denied : java.util.List.of("UPDATE", "DELETE", "TRUNCATE", "TRIGGER"))
+      for (String denied : java.util.List.of("UPDATE", "DELETE", "TRUNCATE", "TRIGGER")) {
         assertThat(
                 runtime.queryForObject(
                     "select has_table_privilege(current_user, ?, ?)", Boolean.class, table, denied))
             .isFalse();
+      }
     }
   }
 
@@ -193,11 +205,12 @@ class RuntimeDatabasePrivilegesTest {
                   Boolean.class,
                   table))
           .isTrue();
-      for (String denied : java.util.List.of("UPDATE", "DELETE", "TRUNCATE", "TRIGGER"))
+      for (String denied : java.util.List.of("UPDATE", "DELETE", "TRUNCATE", "TRIGGER")) {
         assertThat(
                 runtime.queryForObject(
                     "select has_table_privilege(current_user, ?, ?)", Boolean.class, table, denied))
             .isFalse();
+      }
     }
   }
 
@@ -216,11 +229,12 @@ class RuntimeDatabasePrivilegesTest {
                   Boolean.class,
                   table))
           .isTrue();
-      for (String denied : java.util.List.of("UPDATE", "DELETE", "TRUNCATE", "TRIGGER"))
+      for (String denied : java.util.List.of("UPDATE", "DELETE", "TRUNCATE", "TRIGGER")) {
         assertThat(
                 runtime.queryForObject(
                     "select has_table_privilege(current_user, ?, ?)", Boolean.class, table, denied))
             .isFalse();
+      }
     }
     for (String table :
         java.util.List.of(
@@ -302,8 +316,9 @@ class RuntimeDatabasePrivilegesTest {
             "update season_plan_material_revisions set snapshot = '{}'::jsonb",
             "delete from season_plan_material_revisions",
             "truncate season_plan_material_revisions",
-            "alter table season_plan_material_revisions disable trigger all"))
+            "alter table season_plan_material_revisions disable trigger all")) {
       assertPermissionDenied(runtime, sql);
+    }
   }
 
   @Test
@@ -323,7 +338,9 @@ class RuntimeDatabasePrivilegesTest {
         .isEqualTo("seasonplan_app");
     assertThat(
             provisioned.queryForObject(
-                "select rolsuper or rolcreatedb or rolcreaterole or rolreplication or rolbypassrls from pg_roles where rolname = current_user",
+                "select rolsuper or rolcreatedb or rolcreaterole or "
+                    + "rolreplication or rolbypassrls from pg_roles where rolname = "
+                    + "current_user",
                 Boolean.class))
         .isFalse();
     assertThat(
@@ -332,7 +349,8 @@ class RuntimeDatabasePrivilegesTest {
         .isFalse();
     UUID id = UUID.randomUUID();
     provisioned.update(
-        "insert into audit_log_entries(id, action, actor_id) values (?, 'SEASON_PLAN_CREATED', 'runtime')",
+        "insert into audit_log_entries(id, action, actor_id) values "
+            + "(?, 'SEASON_PLAN_CREATED', 'runtime')",
         id);
     assertThat(
             provisioned.queryForObject(
@@ -358,7 +376,9 @@ class RuntimeDatabasePrivilegesTest {
   void runtimeHasNoElevatedFlagsOwnershipOrOwnerMembership() {
     assertThat(
             runtime.queryForObject(
-                "select rolsuper or rolcreatedb or rolcreaterole or rolreplication or rolbypassrls from pg_roles where rolname = current_user",
+                "select rolsuper or rolcreatedb or rolcreaterole or "
+                    + "rolreplication or rolbypassrls from pg_roles where rolname = "
+                    + "current_user",
                 Boolean.class))
         .isFalse();
     assertThat(
@@ -367,7 +387,10 @@ class RuntimeDatabasePrivilegesTest {
         .isFalse();
     assertThat(
             runtime.queryForObject(
-                "select count(*) from pg_class c join pg_roles r on r.oid = c.relowner where r.rolname in (current_user, 'seasonplan_runtime') and c.relnamespace = 'public'::regnamespace",
+                "select count(*) from pg_class c join pg_roles r on r.oid = "
+                    + "c.relowner where r.rolname in (current_user, "
+                    + "'seasonplan_runtime') and c.relnamespace = "
+                    + "'public'::regnamespace",
                 Integer.class))
         .isZero();
   }
@@ -382,7 +405,8 @@ class RuntimeDatabasePrivilegesTest {
         "drop trigger audit_log_entries_no_truncate on audit_log_entries",
         "drop table audit_log_entries",
         "alter function prevent_audit_log_mutation() rename to bypass_audit_guard",
-        "create or replace function prevent_audit_log_mutation() returns trigger language plpgsql as 'begin return new; end'",
+        "create or replace function prevent_audit_log_mutation() "
+            + "returns trigger language plpgsql as 'begin return new; end'",
         "set session_replication_role = replica",
         "set role seasonplan_owner",
         "alter role privilege_test_app superuser",
@@ -402,7 +426,9 @@ class RuntimeDatabasePrivilegesTest {
         .satisfies(
             error -> {
               Throwable cause = error;
-              while (cause.getCause() != null) cause = cause.getCause();
+              while (cause.getCause() != null) {
+                cause = cause.getCause();
+              }
               assertThat(((SQLException) cause).getSQLState()).as(sql).isEqualTo("42501");
             });
   }

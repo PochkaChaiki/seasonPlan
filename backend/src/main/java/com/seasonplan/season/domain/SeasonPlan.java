@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+/** Aggregate that controls the plan's material data and lifecycle transitions. */
 public class SeasonPlan {
   private UUID id;
   private UUID editVersion;
@@ -35,6 +36,7 @@ public class SeasonPlan {
   private Instant createdAt;
   private Instant updatedAt;
 
+  /** Creates the draft. */
   public static SeasonPlan createDraft(
       UUID id,
       String seasonType,
@@ -63,6 +65,7 @@ public class SeasonPlan {
     return plan;
   }
 
+  /** Restores the season plan. */
   public static SeasonPlan rehydrate(
       UUID id,
       String seasonType,
@@ -96,6 +99,7 @@ public class SeasonPlan {
     return plan;
   }
 
+  /** Restores the season plan. */
   public static SeasonPlan rehydrate(
       UUID id,
       String seasonType,
@@ -132,14 +136,17 @@ public class SeasonPlan {
     return plan;
   }
 
+  /** Returns the optimistic-lock version used to reject stale edits. */
   public UUID editVersion() {
     return editVersion;
   }
 
+  /** Restores the edit version. */
   public void restoreEditVersion(UUID version) {
     editVersion = java.util.Objects.requireNonNull(version);
   }
 
+  /** Returns the schedule for season plan. */
   public com.seasonplan.shared.domain.SeasonSchedule schedule() {
     return schedule;
   }
@@ -148,14 +155,17 @@ public class SeasonPlan {
     this.schedule = schedule;
   }
 
+  /** Returns the revision of the plan's material data. */
   public long materialRevision() {
     return materialRevisionStamp.number();
   }
 
+  /** Returns the identity and revision of the plan's material data. */
   public MaterialRevisionStamp materialRevisionStamp() {
     return materialRevisionStamp;
   }
 
+  /** Returns the material snapshot. */
   public MaterialParameters materialSnapshot() {
     return new MaterialParameters(
         seasonType,
@@ -166,28 +176,35 @@ public class SeasonPlan {
         schedule);
   }
 
+  /** Returns the window candidate. */
   public SeasonWindowCandidate windowCandidate() {
     return new SeasonWindowCandidate(id, status, materialSnapshot());
   }
 
+  /** Returns the current material revision. */
   public MaterialRevision currentMaterialRevision() {
     return new MaterialRevision(id, materialRevisionStamp, materialSnapshot(), executionRules);
   }
 
+  /** Returns the execution rules. */
   public ExecutionRuleSnapshot executionRules() {
     return executionRules;
   }
 
+  /** Associates the execution rule snapshot with the plan. */
   public void pinExecutionRules(ExecutionRuleSnapshot rules) {
-    if (executionRules != null)
+    if (executionRules != null) {
       throw new IllegalStateException("execution rules are already pinned");
+    }
     executionRules = java.util.Objects.requireNonNull(rules);
   }
 
+  /** Returns the approval conditions. */
   public List<ApprovalCondition> approvalConditions() {
     return approvalConditions;
   }
 
+  /** Returns the unique identifier of the season plan. */
   public UUID id() {
     return id;
   }
@@ -196,6 +213,7 @@ public class SeasonPlan {
     this.id = id;
   }
 
+  /** Returns the season type. */
   public String seasonType() {
     return seasonType;
   }
@@ -204,6 +222,7 @@ public class SeasonPlan {
     this.seasonType = seasonType;
   }
 
+  /** Returns the target territories. */
   public List<String> targetTerritories() {
     return Collections.unmodifiableList(targetTerritories);
   }
@@ -213,6 +232,7 @@ public class SeasonPlan {
         targetTerritories == null ? new ArrayList<>() : new ArrayList<>(targetTerritories);
   }
 
+  /** Returns the time windows. */
   public List<TimeWindow> timeWindows() {
     return Collections.unmodifiableList(timeWindows);
   }
@@ -221,6 +241,7 @@ public class SeasonPlan {
     this.timeWindows = timeWindows == null ? new ArrayList<>() : new ArrayList<>(timeWindows);
   }
 
+  /** Returns the natural phenomenon parameters. */
   public Map<String, String> naturalPhenomenonParameters() {
     return Collections.unmodifiableMap(naturalPhenomenonParameters);
   }
@@ -232,6 +253,7 @@ public class SeasonPlan {
             : new HashMap<>(naturalPhenomenonParameters);
   }
 
+  /** Returns the target climate metrics. */
   public Map<String, Double> targetClimateMetrics() {
     return Collections.unmodifiableMap(targetClimateMetrics);
   }
@@ -241,10 +263,12 @@ public class SeasonPlan {
         targetClimateMetrics == null ? new HashMap<>() : new HashMap<>(targetClimateMetrics);
   }
 
+  /** Returns the status. */
   public SeasonPlanStatus status() {
     return status;
   }
 
+  /** Returns the approval comment. */
   public String approvalComment() {
     return approvalComment;
   }
@@ -253,6 +277,7 @@ public class SeasonPlan {
     this.approvalComment = approvalComment;
   }
 
+  /** Returns the readiness checklist. */
   public List<ChecklistItem> readinessChecklist() {
     return Collections.unmodifiableList(readinessChecklist);
   }
@@ -262,6 +287,7 @@ public class SeasonPlan {
         readinessChecklist == null ? new ArrayList<>() : new ArrayList<>(readinessChecklist);
   }
 
+  /** Returns the actor who created this record. */
   public String createdBy() {
     return createdBy;
   }
@@ -270,6 +296,7 @@ public class SeasonPlan {
     this.createdBy = createdBy;
   }
 
+  /** Returns the actor who last updated this record. */
   public String updatedBy() {
     return updatedBy;
   }
@@ -278,6 +305,7 @@ public class SeasonPlan {
     this.updatedBy = updatedBy;
   }
 
+  /** Returns the time at which this record was created. */
   public Instant createdAt() {
     return createdAt;
   }
@@ -286,6 +314,7 @@ public class SeasonPlan {
     this.createdAt = createdAt;
   }
 
+  /** Returns the time of the most recent update. */
   public Instant updatedAt() {
     return updatedAt;
   }
@@ -294,15 +323,17 @@ public class SeasonPlan {
     this.updatedAt = updatedAt;
   }
 
+  /** Copies editable parameters from a draft and records the editor. */
   public void updateDraftFieldsFrom(SeasonPlan draft, String actorId, Instant now) {
     requireStatus(SeasonPlanStatus.DRAFT, "only DRAFT plans can be updated");
-    if (!materialSnapshot().equals(draft.materialSnapshot()))
+    if (!materialSnapshot().equals(draft.materialSnapshot())) {
       this.materialRevisionStamp =
           new MaterialRevisionStamp(
               Math.addExact(materialRevision(), 1),
               actorId,
               now,
               MaterialRevisionStamp.Reason.EDIT);
+    }
     this.seasonType = draft.seasonType;
     this.schedule = draft.schedule;
     setTargetTerritories(draft.targetTerritories);
@@ -313,22 +344,26 @@ public class SeasonPlan {
     this.updatedAt = now;
   }
 
+  /** Moves a draft to submitted and records the actor and time. */
   public void submit(String actorId, Instant now) {
     requireStatus(SeasonPlanStatus.DRAFT, "only DRAFT plans can be submitted");
     this.status = SeasonPlanStatus.SUBMITTED;
     touch(actorId, now);
   }
 
+  /** Verifies the season plan. */
   public void verify(String actorId, Instant now) {
     requireStatus(SeasonPlanStatus.SUBMITTED, "only SUBMITTED plans can be verified");
     this.status = SeasonPlanStatus.VERIFIED;
     touch(actorId, now);
   }
 
+  /** Approves the verified plan and records the approval details. */
   public void approve(String comment, String actorId, Instant now) {
     approve(comment, List.of(), actorId, now);
   }
 
+  /** Approves the verified plan and records the approval details. */
   public void approve(
       String comment, List<ApprovalCondition> conditions, String actorId, Instant now) {
     requireStatus(SeasonPlanStatus.VERIFIED, "only VERIFIED plans can be approved");
@@ -346,6 +381,7 @@ public class SeasonPlan {
     touch(actorId, now);
   }
 
+  /** Returns the plan to draft with the reviewer's reason. */
   public void returnForRevision(String comment, String actorId, Instant now) {
     requireStatus(
         SeasonPlanStatus.SUBMITTED,
@@ -364,12 +400,14 @@ public class SeasonPlan {
     touch(actorId, now);
   }
 
+  /** Moves an approved plan to ritual readiness. */
   public void markRitualReady(String actorId, Instant now) {
     requireStatus(SeasonPlanStatus.APPROVED, "only APPROVED plans can be marked RITUAL_READY");
     this.status = SeasonPlanStatus.RITUAL_READY;
     touch(actorId, now);
   }
 
+  /** Completes the readiness checklist item. */
   public void completeReadinessChecklistItem(String key, String actorId, Instant now) {
     if (status == SeasonPlanStatus.COMPLETED || status == SeasonPlanStatus.ARCHIVED) {
       throw new DomainValidationException(
@@ -388,6 +426,7 @@ public class SeasonPlan {
     touch(actorId, now);
   }
 
+  /** Activates the plan with evidence from a successful ritual attempt. */
   public void activate(RitualEvidence session, String actorId, Instant now) {
     requireStatus(SeasonPlanStatus.RITUAL_READY, "only RITUAL_READY plans can be activated");
     if (!id.equals(session.seasonPlanId()) || !session.successful()) {
@@ -397,6 +436,7 @@ public class SeasonPlan {
     touch(actorId, now);
   }
 
+  /** Checks the operational state before allowing the operation. */
   public void requireOperationalState(SeasonPlanStatus... allowed) {
     if (allowed.length > 0
         && java.util.Arrays.stream(allowed).noneMatch(value -> value == status)) {
@@ -405,6 +445,7 @@ public class SeasonPlan {
     }
   }
 
+  /** Validates metric correction evidence without changing the season phase. */
   public boolean enterMetricCorrection(
       MetricCorrectionEvidence evidence, String actorId, Instant now) {
     if (!id.equals(evidence.seasonPlanId()) || materialRevision() != evidence.targetRevision()) {
@@ -415,6 +456,7 @@ public class SeasonPlan {
     return false;
   }
 
+  /** Completes the active season using approved report evidence. */
   public void complete(ReportEvidence report, String actorId, Instant now) {
     if (status != SeasonPlanStatus.ACTIVE) {
       throw new DomainValidationException(
@@ -425,6 +467,7 @@ public class SeasonPlan {
     touch(actorId, now);
   }
 
+  /** Archives a completed season with its report evidence. */
   public void archive(ReportEvidence report, String actorId, Instant now) {
     requireStatus(SeasonPlanStatus.COMPLETED, "only COMPLETED plans can be archived");
     requireApprovedReport(report);

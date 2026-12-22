@@ -23,6 +23,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 
+/** Model for season plan test fixture. */
 public class SeasonPlanTestFixture {
   private final com.seasonplan.season.api.SeasonPlanning seasonPlanning;
   private final com.seasonplan.work.api.WorkPreparation workPreparation;
@@ -57,6 +58,7 @@ public class SeasonPlanTestFixture {
         new com.seasonplan.pollen.application.PollenOperationsFacade(pollenService);
   }
 
+  /** Creates the season plan test fixture. */
   public static SeasonPlanTestFixture create() {
     Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
     InMemorySeasonPlanRepository plans = new InMemorySeasonPlanRepository();
@@ -132,22 +134,27 @@ public class SeasonPlanTestFixture {
     return directory;
   }
 
+  /** Returns the season repository. */
   public com.seasonplan.season.application.port.SeasonPlanRepository seasonRepository() {
     return seasonRepository;
   }
 
+  /** Returns the season planning. */
   public com.seasonplan.season.api.SeasonPlanning seasonPlanning() {
     return seasonPlanning;
   }
 
+  /** Returns the work preparation. */
   public com.seasonplan.work.api.WorkPreparation workPreparation() {
     return workPreparation;
   }
 
+  /** Returns the pollen operations. */
   public com.seasonplan.pollen.api.PollenOperations pollenOperations() {
     return pollenOperations;
   }
 
+  /** Returns the valid plan draft. */
   public static SeasonPlan validPlanDraft(String createdBy) {
     SeasonPlan plan = new SeasonPlan();
     plan.setSeasonType("SPRING");
@@ -164,10 +171,12 @@ public class SeasonPlanTestFixture {
     return plan;
   }
 
+  /** Returns the invalid plan draft. */
   public static SeasonPlan invalidPlanDraft() {
     return new SeasonPlan();
   }
 
+  /** Returns the valid task draft. */
   public static MagicTask validTaskDraft() {
     return new MagicTask(
         "Prepare weather lattice",
@@ -178,22 +187,27 @@ public class SeasonPlanTestFixture {
         MagicTaskStatus.READY);
   }
 
+  /** Returns the season plan service. */
   public SeasonPlanService seasonPlanService() {
     return seasonPlanService;
   }
 
+  /** Returns the pollen service. */
   public PollenService pollenService() {
     return pollenService;
   }
 
+  /** Returns the magic task service. */
   public MagicTaskService magicTaskService() {
     return magicTaskService;
   }
 
+  /** Returns the audit log service. */
   public AuditLogService auditLogService() {
     return auditLogService;
   }
 
+  /** Reviews the events. */
   public List<NotificationOutbox.Event> reviewEvents() {
     return List.copyOf(reviewEvents);
   }

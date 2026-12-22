@@ -13,10 +13,12 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/** PostgreSQL implementation of the audit log repository contract. */
 @Repository
 public class JdbcAuditLogRepository implements AuditLogRepository, AuditQueries {
   private final JdbcTemplate jdbc;
 
+  /** Creates a JDBC audit log repository with the supplied JDBC. */
   public JdbcAuditLogRepository(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
   }
@@ -26,10 +28,10 @@ public class JdbcAuditLogRepository implements AuditLogRepository, AuditQueries 
     int inserted =
         jdbc.update(
             """
-                insert into audit_log_entries (id, season_plan_id, action, actor_id, created_at, comment, object_id)
-                values (?, ?, ?, ?, ?, ?, ?)
-                on conflict (id) do nothing
-                """,
+            insert into audit_log_entries (id, season_plan_id, action, actor_id, created_at, comment, object_id)
+            values (?, ?, ?, ?, ?, ?, ?)
+            on conflict (id) do nothing
+            """,
             entry.id(),
             entry.seasonPlanId(),
             entry.action().name(),
@@ -53,10 +55,10 @@ public class JdbcAuditLogRepository implements AuditLogRepository, AuditQueries 
   public List<AuditLogEntry> entriesFor(UUID seasonPlanId) {
     return jdbc.query(
         """
-                        select * from audit_log_entries
-                         where season_plan_id = ?
-                         order by created_at, id
-                        """,
+        select * from audit_log_entries
+         where season_plan_id = ?
+         order by created_at, id
+        """,
         this::mapEntry,
         seasonPlanId);
   }
@@ -66,18 +68,13 @@ public class JdbcAuditLogRepository implements AuditLogRepository, AuditQueries 
     return search(filter, null, false);
   }
 
-  @Override
-  public Page searchVisible(Filter filter, com.seasonplan.identity.api.CurrentActor actor) {
-    String creator = com.seasonplan.identity.api.LifecycleAccessPolicy.planReadCreator(actor);
-    return search(filter, creator, true);
-  }
-
   private Page search(Filter filter, String creator, boolean visibleOnly) {
     var sql = new StringBuilder("select * from audit_log_entries where true");
     var args = new ArrayList<>();
     if (visibleOnly) {
       sql.append(
-          " and exists (select 1 from season_plans s where s.id = audit_log_entries.season_plan_id");
+          " and exists (select 1 from season_plans s where s.id = "
+              + "audit_log_entries.season_plan_id");
       if (creator != null) {
         sql.append(" and s.created_by = ?");
         args.add(creator);
@@ -112,6 +109,12 @@ public class JdbcAuditLogRepository implements AuditLogRepository, AuditQueries 
             args.toArray());
     return new Page(
         rows.subList(0, Math.min(rows.size(), filter.limit())), rows.size() > filter.limit());
+  }
+
+  @Override
+  public Page searchVisible(Filter filter, com.seasonplan.identity.api.CurrentActor actor) {
+    String creator = com.seasonplan.identity.api.LifecycleAccessPolicy.planReadCreator(actor);
+    return search(filter, creator, true);
   }
 
   private static void where(StringBuilder sql, List<Object> args, String clause, Object value) {

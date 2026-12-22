@@ -16,6 +16,7 @@ public class DevelopmentAdministratorBootstrap implements ApplicationRunner {
   private final String password;
   private final String displayName;
 
+  /** Initializes the development administrator bootstrap and validates its inputs. */
   public DevelopmentAdministratorBootstrap(
       LocalUserAdministration users,
       @Value("${DEV_ADMIN_USERNAME:}") String username,
@@ -31,7 +32,8 @@ public class DevelopmentAdministratorBootstrap implements ApplicationRunner {
   public void run(ApplicationArguments args) {
     if (username.isBlank() || password.isBlank()) {
       throw new IllegalStateException(
-          "DEV_ADMIN_USERNAME and DEV_ADMIN_PASSWORD must be configured when the dev profile is active");
+          "DEV_ADMIN_USERNAME and DEV_ADMIN_PASSWORD must be configured when "
+              + "the dev profile is active");
     }
     users.createInitialSystemAdministrator(
         username, displayName.isBlank() ? "Development Administrator" : displayName, password);

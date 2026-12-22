@@ -6,18 +6,26 @@ import com.seasonplan.monitoring.adapter.in.scheduling.MetricImportScheduler;
 import com.seasonplan.monitoring.adapter.out.http.RestMetricSourceClient;
 import com.seasonplan.monitoring.adapter.out.persistence.JdbcMetricImportJobs;
 import com.seasonplan.monitoring.api.MetricIngestion;
-import com.seasonplan.monitoring.application.*;
-import com.seasonplan.monitoring.application.port.*;
+import com.seasonplan.monitoring.application.MetricImportService;
+import com.seasonplan.monitoring.application.UnavailableMetricSourcePolicy;
+import com.seasonplan.monitoring.application.port.MetricImportJobs;
+import com.seasonplan.monitoring.application.port.MetricSourceClient;
+import com.seasonplan.monitoring.application.port.MetricSourcePolicy;
 import com.seasonplan.season.api.CommandTransaction;
 import com.seasonplan.shared.http.TrustedJsonClient;
 import java.net.URI;
-import java.time.*;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.UUID;
-import org.springframework.boot.autoconfigure.condition.*;
-import org.springframework.context.annotation.*;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+/** Spring wiring for metric source. */
 @Configuration
 @Profile("!dev")
 @ConditionalOnProperty(name = "seasonplan.metric-source.base-url")

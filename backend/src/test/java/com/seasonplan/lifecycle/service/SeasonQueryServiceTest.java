@@ -1,14 +1,23 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.season.adapter.out.fake.InMemorySeasonPlanRepository;
 import com.seasonplan.season.api.SeasonFacts;
 import com.seasonplan.season.application.SeasonQueryService;
-import com.seasonplan.season.domain.*;
+import com.seasonplan.season.domain.ApprovalCondition;
+import com.seasonplan.season.domain.ChecklistItem;
+import com.seasonplan.season.domain.SeasonPlan;
+import com.seasonplan.season.domain.SeasonPlanStatus;
 import com.seasonplan.shared.application.NotFoundException;
 import java.time.Instant;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class SeasonQueryServiceTest {
@@ -98,7 +107,7 @@ class SeasonQueryServiceTest {
                     "text",
                     "evidence",
                     com.seasonplan.identity.api.ActorRole.CHIEF_GUARDIAN)));
-    var facts =
+    final var facts =
         new SeasonFacts(
             UUID.randomUUID(),
             "SPRING",

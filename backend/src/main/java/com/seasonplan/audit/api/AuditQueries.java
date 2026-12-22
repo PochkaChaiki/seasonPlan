@@ -6,6 +6,7 @@ import java.util.UUID;
 
 /** Detached audit records. No mutation is exposed to readers. */
 public interface AuditQueries {
+  /** Criteria for limiting audit queries results. */
   record Filter(
       UUID seasonPlanId,
       String objectId,
@@ -37,6 +38,7 @@ public interface AuditQueries {
     }
   }
 
+  /** Item for audit queries. */
   record Item(
       UUID id,
       UUID seasonPlanId,
@@ -47,13 +49,16 @@ public interface AuditQueries {
       String comment,
       String payloadHash) {}
 
+  /** Page for audit queries. */
   record Page(List<Item> items, boolean hasMore) {
     public Page {
       items = List.copyOf(items);
     }
   }
 
+  /** Searches for the audit matching the supplied criteria. */
   Page search(Filter filter);
 
+  /** Searches the audit trail within the caller's authorized scope. */
   Page searchVisible(Filter filter, com.seasonplan.identity.api.CurrentActor actor);
 }

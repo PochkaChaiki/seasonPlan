@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { apiRequest, setCsrfToken } from '../api/lifecycleApi.js';
+import { apiRequest, clearApiSession, setCsrfToken, subscribeToSessionExpiry } from '../api/lifecycleApi.js';
 import { AuthContext } from './AuthContext.js';
 
 const base = import.meta.env.VITE_API_BASE_URL ?? '/api';
@@ -9,23 +9,38 @@ async function csrf() {
   if (!response.ok) throw new Error('Не удалось получить защитный токен сеанса.');
   const token = await response.json();
   if (!token?.token || !token.headerName) throw new Error('Сервер не вернул защитный токен сеанса.');
-  setCsrfToken(token.token, token.headerName);
   return token;
+}
+
+function clearLegacySnapshot() {
+  // Scoped pending operations must survive reauthentication.
+  try { sessionStorage.removeItem('seasonPlan.workflow'); } catch { /* Storage may be disabled. */ }
+}
+
+function signedOut(reauthenticationNotice = '') {
+  clearLegacySnapshot();
+  return { loading: false, user: null, reauthenticationNotice };
 }
 
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ loading: true, user: null, reauthenticationNotice: '' });
-  const restore = async () => {
-    try {
-      await csrf();
-      const response = await fetch(`${base}/auth/me`, { credentials: 'include' });
-      setState({ loading: false, user: response.ok ? await response.json() : null, reauthenticationNotice: '' });
-    } catch { setState({ loading: false, user: null, reauthenticationNotice: '' }); }
-  };
   useEffect(() => {
-    // Remove the previous client's account-independent snapshots. Keep scoped retry keys.
-    try { sessionStorage.removeItem('seasonPlan.workflow'); } catch { /* Storage may be disabled. */ }
-    restore();
+    let active = true;
+    clearApiSession();
+    clearLegacySnapshot();
+    const unsubscribe = subscribeToSessionExpiry(notice => setState(signedOut(notice)));
+    async function restore() {
+      try {
+        const token = await csrf();
+        const response = await fetch(`${base}/auth/me`, { credentials: 'include' });
+        const user = response.ok ? await response.json() : null;
+        if (!active) return;
+        if (user) setCsrfToken(token.token, token.headerName);
+        setState({ loading: false, user, reauthenticationNotice: '' });
+      } catch { if (active) setState(signedOut()); }
+    }
+    void restore();
+    return () => { active = false; unsubscribe(); clearApiSession(); };
   }, []);
   const value = useMemo(() => ({ ...state,
     login: async (username, password) => {
@@ -41,8 +56,9 @@ export function AuthProvider({ children }) {
         throw new Error(response.status === 401 ? 'Неверное имя пользователя или пароль.' :
           'Не удалось войти в систему. Повторите попытку.');
       }
-      setCsrfToken(null);
-      await csrf();
+      clearApiSession();
+      const refreshed = await csrf();
+      setCsrfToken(refreshed.token, refreshed.headerName);
       setState({ loading: false, user: data, reauthenticationNotice: '' });
     },
     logout: async () => {
@@ -51,14 +67,14 @@ export function AuthProvider({ children }) {
         method: 'POST', credentials: 'include', headers: { [token.headerName]: token.token }
       });
       if (response.status !== 204 && response.status !== 401) throw new Error('Сеанс не завершён.');
-      setCsrfToken(null);
-      setState({ loading: false, user: null, reauthenticationNotice: '' });
+      clearApiSession();
+      setState(signedOut());
     },
     createUser: (payload) => apiRequest('/admin/users', { method: 'POST', body: payload }),
     changeOwnCredentials: async (payload) => {
       await apiRequest('/auth/me/credentials', { method: 'PUT', body: payload });
-      setCsrfToken(null);
-      setState({ loading: false, user: null, reauthenticationNotice: 'Учетные данные изменены. Войдите снова с новыми данными.' });
+      clearApiSession();
+      setState(signedOut('Учетные данные изменены. Войдите снова с новыми данными.'));
     }
   }), [state]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

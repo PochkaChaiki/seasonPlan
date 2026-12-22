@@ -7,11 +7,13 @@ import com.seasonplan.notification.api.NotificationRecipientDirectory;
 import java.util.Set;
 import java.util.UUID;
 
+/** Resolves references to identity notification recipient. */
 public final class IdentityNotificationRecipientDirectory
     implements NotificationRecipientDirectory {
   private final RecipientDirectory roles;
   private final UserReferenceQueries users;
 
+  /** Creates an identity notification recipient directory from the supplied roles and users. */
   public IdentityNotificationRecipientDirectory(
       RecipientDirectory roles, UserReferenceQueries users) {
     this.roles = roles;
@@ -23,7 +25,7 @@ public final class IdentityNotificationRecipientDirectory
     ActorRole role;
     try {
       role = ActorRole.valueOf(intent);
-    } catch (IllegalArgumentException notARole) {
+    } catch (IllegalArgumentException invalidRole) {
       return resolveUser(intent);
     }
     return roles.activeUsersForRole(role);
@@ -33,7 +35,7 @@ public final class IdentityNotificationRecipientDirectory
     UUID userId;
     try {
       userId = UUID.fromString(intent);
-    } catch (IllegalArgumentException notAUserId) {
+    } catch (IllegalArgumentException invalidUserId) {
       return Set.of();
     }
     return userId.toString().equalsIgnoreCase(intent) && isActive(userId)

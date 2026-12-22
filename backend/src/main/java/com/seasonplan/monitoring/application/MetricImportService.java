@@ -1,8 +1,11 @@
 package com.seasonplan.monitoring.application;
 
-import com.seasonplan.audit.api.*;
+import com.seasonplan.audit.api.AuditAction;
+import com.seasonplan.audit.api.AuditTrail;
 import com.seasonplan.monitoring.api.MetricIngestion;
-import com.seasonplan.monitoring.application.port.*;
+import com.seasonplan.monitoring.application.port.MetricImportJobs;
+import com.seasonplan.monitoring.application.port.MetricSourceClient;
+import com.seasonplan.monitoring.application.port.MetricSourcePolicy;
 import com.seasonplan.season.api.CommandTransaction;
 import java.time.Clock;
 
@@ -18,6 +21,7 @@ public final class MetricImportService {
   private final MetricSourcePolicy policy;
   private final Clock clock;
 
+  /** Creates a metric import service with its required collaborators. */
   public MetricImportService(
       MetricImportJobs jobs,
       MetricSourceClient source,
@@ -35,23 +39,28 @@ public final class MetricImportService {
     this.clock = clock;
   }
 
+  /** Processes one eligible metric import item, if available. */
   public boolean runOne() {
     var claimed = jobs.claim(clock.instant());
-    if (claimed.isEmpty()) return false;
+    if (claimed.isEmpty()) {
+      return false;
+    }
     var job = claimed.get();
     try {
       String version = policy.version();
-      if (version == null || version.isBlank())
+      if (version == null || version.isBlank()) {
         throw new IllegalStateException("source policy unavailable");
+      }
       var actor = policy.authorize(job.planId(), job.source());
       var page = source.fetch(job.planId(), job.source(), job.cursor(), job.batchLimit());
       tx.execute(
           job.planId(),
           () -> {
             jobs.requireClaim(job, clock.instant());
-            if (!page.observations().isEmpty())
+            if (!page.observations().isEmpty()) {
               ingestion.importMetrics(
                   job.planId(), new MetricIngestion.Batch(page.observations()), actor);
+            }
             audit.appendForObject(
                 job.planId(),
                 job.id().toString(),

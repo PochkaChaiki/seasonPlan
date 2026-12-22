@@ -24,19 +24,25 @@ import com.seasonplan.season.api.SeasonQueries;
 import com.seasonplan.shared.application.NotFoundException;
 import java.time.Clock;
 import java.time.ZoneOffset;
-import java.util.*;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
  * Report snapshots, approval with atomic plan completion, approved-snapshot export and archival.
  */
 public class SeasonReportService {
+  /** Supported values for format. */
   public enum Format {
     HTML,
     PDF
   }
 
+  /** Export for season report service. */
   public record Export(String filename, String contentType, byte[] content) {
+    /** Initializes the export and validates its inputs. */
     public Export {
       content = content.clone();
     }
@@ -61,6 +67,7 @@ public class SeasonReportService {
   private final AuditTrail audit;
   private final Clock clock;
 
+  /** Creates a season report service with its required collaborators. */
   public SeasonReportService(
       SeasonQueries seasons,
       SeasonLifecycle lifecycle,
@@ -90,6 +97,7 @@ public class SeasonReportService {
     this.clock = clock;
   }
 
+  /** Generates the season report. */
   public SeasonReport generate(UUID planId, String title, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.GENERATE_REPORT);
     return generate(
@@ -152,11 +160,13 @@ public class SeasonReportService {
         });
   }
 
+  /** Approves the report and completes the season when required, in one transaction. */
   public SeasonReport approveAndComplete(
       UUID planId, UUID reportId, ActorRole role, String actorId) {
     return approveAndComplete(planId, reportId, role, actorId, "educational-legacy-sequence-v1");
   }
 
+  /** Approves the report and completes the season when required, in one transaction. */
   public SeasonReport approveAndComplete(
       UUID planId, UUID reportId, ActorRole role, String actorId, String policyVersion) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.APPROVE_REPORT);
@@ -188,6 +198,7 @@ public class SeasonReportService {
         });
   }
 
+  /** Archives the completed season using its latest approved report as evidence. */
   public SeasonFacts archive(UUID planId, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.ARCHIVE_PLAN);
     return transactions.execute(
@@ -203,6 +214,7 @@ public class SeasonReportService {
         });
   }
 
+  /** Returns the current draft or approved report for a plan. */
   public Optional<SeasonReport> view(UUID planId) {
     seasons.get(planId);
     Optional<SeasonReport> approved = reports.latestApproved(planId);
@@ -210,6 +222,7 @@ public class SeasonReportService {
     return ReportPolicy.selectCurrent(draft, approved);
   }
 
+  /** Exports the season report in the requested format. */
   public Export export(UUID planId, Format format) {
     seasons.get(planId);
     SeasonReport report = approved(planId);
@@ -220,6 +233,7 @@ public class SeasonReportService {
         exporter.render(report, extension));
   }
 
+  /** Returns the historical comparison. */
   public List<SeasonReport> historicalComparison(UUID planId) {
     SeasonFacts plan = seasons.get(planId);
     int year = clock.instant().atZone(ZoneOffset.UTC).getYear();

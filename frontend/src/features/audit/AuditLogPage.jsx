@@ -1,9 +1,21 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
+import { DateTimePeriod } from '../../components/dateTime/DateTimeField.jsx';
+import { formatDateTime } from '../../components/dateTime/dateTime.js';
 import { auditActions, auditApi, auditErrorMessage } from './auditApi.js';
+import './auditLog.css';
 
-const emptyFilters = { seasonPlanId: '', objectId: '', actorId: '', action: '', from: '', to: '', limit: '50' };
+const emptyFilters = { seasonPlanId: '', objectId: '', actorId: '', action: '', period: { start: '', end: '' }, limit: '50' };
+const planIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const filterErrors = {
+  seasonPlanId: 'Проверьте код плана сезона.', objectId: 'Сократите код объекта до 200 символов.',
+  actorId: 'Сократите имя или код пользователя до 120 символов.', action: 'Выберите действие из списка.',
+  from: 'Проверьте начало периода.', to: 'Проверьте конец периода.', limit: 'Выберите число записей из списка.'
+};
 const actionLabels = Object.fromEntries(auditActions);
+const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+const launchSanctionComment = new RegExp(`^approval=${uuid} revision=(\\d+)$`, 'i');
+const calendarRenewalComment = new RegExp(`^approval=${uuid} previous=${uuid} policy=.+$`, 'i');
 
 export default function AuditLogPage({ currentActor = null, id: providedId }) {
   const { id: routeId } = useParams();
@@ -14,21 +26,20 @@ export default function AuditLogPage({ currentActor = null, id: providedId }) {
   if (!roles.some((role) => ['CHIEF_GUARDIAN', 'FAIRY_PLANNER'].includes(role))) {
     return <main className="page-shell"><p role="alert">Недостаточно прав для просмотра журнала аудита.</p></main>;
   }
-  return <AuditLogContent key={`${id ?? 'global'}:${actorKey}`} id={id} />;
+  return <AuditLogContent key={`${id ?? 'global'}:${actorKey}`} id={id} currentActor={currentActor} />;
 }
 
-function AuditLogContent({ id }) {
+function AuditLogContent({ id, currentActor }) {
   const [filters, setFilters] = useState(emptyFilters);
   const [query, setQuery] = useState({ ...(id ? { seasonPlanId: id } : {}), limit: 50, offset: 0 });
   const [page, setPage] = useState(null);
   const [error, setError] = useState(null);
-  const [validationError, setValidationError] = useState('');
+  const [validationError, setValidationError] = useState({});
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
-    setLoading(true); setError(null); setPage(null);
     auditApi.search(query)
       .then((value) => { if (active) setPage(value); })
       .catch((reason) => { if (active) setError(reason); })
@@ -36,74 +47,123 @@ function AuditLogContent({ id }) {
     return () => { active = false; };
   }, [query, retry]);
 
-  function update(key, value) { setFilters((current) => ({ ...current, [key]: value })); }
+  function resetResult() {
+    setLoading(true); setError(null); setPage(null);
+  }
+
+  function changePage(offset) {
+    resetResult();
+    setQuery((value) => ({ ...value, offset }));
+  }
+
+  function update(key, value) {
+    setFilters((current) => ({ ...current, [key]: value }));
+    setValidationError({});
+  }
 
   function applyFilters(event) {
     event.preventDefault();
-    const from = filters.from ? new Date(filters.from) : null;
-    const to = filters.to ? new Date(filters.to) : null;
-    if ((from && !Number.isFinite(from.getTime())) || (to && !Number.isFinite(to.getTime()))) {
-      setValidationError('Введите корректную дату и время.'); return;
+    const seasonPlanId = id ?? filters.seasonPlanId.trim();
+    if (!id && seasonPlanId && !planIdPattern.test(seasonPlanId)) {
+      setValidationError({ seasonPlanId: 'Проверьте код плана сезона.' });
+      return;
     }
+    const from = filters.period.start ? new Date(filters.period.start) : null;
+    const to = filters.period.end ? new Date(filters.period.end) : null;
     if (from && to && from >= to) {
-      setValidationError('Начало периода должно быть раньше конца.'); return;
+      setValidationError({ period: 'Конец периода по местному времени должен быть позже начала.' });
+      return;
     }
-    setValidationError('');
+    setValidationError({});
+    resetResult();
     setQuery({
-      seasonPlanId: id ?? filters.seasonPlanId.trim(),
-      objectId: filters.objectId.trim(), actorId: filters.actorId.trim(), action: filters.action,
+      seasonPlanId, objectId: filters.objectId.trim(), actorId: filters.actorId.trim(), action: filters.action,
       from: from?.toISOString(), to: to?.toISOString(), limit: Number(filters.limit), offset: 0
     });
   }
 
-  return <main className="page-shell">
+  return <main className="page-shell audit-log">
     <header className="site-header"><div><h1>Журнал аудита</h1>
-      <p>{id ? `План сезона: ${id}` : 'Все доступные записи'}</p></div></header>
-    <p>Только чтение. Видимость записей, порядок и фильтры проверяет сервер. Указанное время фильтров — местное; сервер получает UTC.</p>
-    <section className="card"><h2>Фильтры</h2>
-      <form className="stack" onSubmit={applyFilters}>
-        <fieldset disabled={loading}>
-          {!id && <label className="field">План сезона<input value={filters.seasonPlanId} onChange={(event) => update('seasonPlanId', event.target.value)}
-            pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" title="UUID плана сезона" /></label>}
-          <label className="field">Объект<input maxLength={200} value={filters.objectId} onChange={(event) => update('objectId', event.target.value)} /></label>
-          <label className="field">Пользователь<input maxLength={120} value={filters.actorId} onChange={(event) => update('actorId', event.target.value)} /></label>
+      <p>{id ? 'Записи по сезону' : 'Все доступные записи'}</p></div></header>
+    <details className="audit-filters">
+      <summary>Фильтры</summary>
+      <form onSubmit={applyFilters}>
+        <fieldset className="audit-filter-set" aria-label="Фильтры журнала" disabled={loading}>
           <label className="field">Действие<select value={filters.action} onChange={(event) => update('action', event.target.value)}>
             <option value="">Все действия</option>
-            {auditActions.map(([value, label]) => <option key={value} value={value}>{label} ({value})</option>)}
+            {auditActions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></label>
-          <label className="field">С даты<input type="datetime-local" min="0001-01-01T00:00" max="9999-12-31T23:59" value={filters.from} onChange={(event) => update('from', event.target.value)} /></label>
-          <label className="field">До даты<input type="datetime-local" min="0001-01-01T00:00" max="9999-12-31T23:59" value={filters.to} onChange={(event) => update('to', event.target.value)} /></label>
-          <label className="field">Записей на странице<select value={filters.limit} onChange={(event) => update('limit', event.target.value)}>
-            {[25, 50, 100].map((limit) => <option key={limit} value={limit}>{limit}</option>)}
-          </select></label>
-          <button type="submit">Применить фильтры</button>
+          <DateTimePeriod label="Период (местное время)" value={filters.period} onChange={(value) => update('period', value)}
+            invalid={Boolean(validationError.period)} />
+          {validationError.period && <p className="audit-validation" role="alert">{validationError.period}</p>}
+          <div className="audit-filter-fields">
+            {!id && <div className="field"><label htmlFor="audit-plan">План сезона</label>
+              <input id="audit-plan" value={filters.seasonPlanId} maxLength={36}
+              aria-invalid={Boolean(validationError.seasonPlanId) || undefined}
+              aria-describedby={validationError.seasonPlanId ? 'audit-plan-error' : 'audit-plan-hint'}
+              onChange={(event) => update('seasonPlanId', event.target.value)} />
+              <small id="audit-plan-hint">Код плана</small>
+              {validationError.seasonPlanId && <small id="audit-plan-error" className="audit-validation" role="alert">{validationError.seasonPlanId}</small>}
+            </div>}
+            <label className="field">Объект<input maxLength={200} value={filters.objectId} onChange={(event) => update('objectId', event.target.value)} /></label>
+            <label className="field">Пользователь<input maxLength={120} value={filters.actorId} onChange={(event) => update('actorId', event.target.value)} /></label>
+            <label className="field">Записей на странице<select value={filters.limit} onChange={(event) => update('limit', event.target.value)}>
+              {[25, 50, 100].map((limit) => <option key={limit} value={limit}>{limit}</option>)}
+            </select></label>
+          </div>
+          <button type="submit" className="primary">Применить фильтры</button>
         </fieldset>
       </form>
-    </section>
-    {validationError && <p role="alert" className="field-errors">{validationError}</p>}
+    </details>
     {error && <div role="alert" className="field-errors"><p>{auditErrorMessage(error)}</p>
-      {Object.entries(error.errors ?? {}).map(([field, messages]) => <p key={field}>{field}: {(Array.isArray(messages) ? messages : [messages]).map(String).join('; ')}</p>)}
+      {Object.keys(error.errors ?? {}).filter((field) => Object.hasOwn(filterErrors, field))
+        .map((field) => <p key={field}>{filterErrors[field]}</p>)}
     </div>}
-    {error && <button type="button" disabled={loading} onClick={() => setRetry((value) => value + 1)}>Повторить загрузку</button>}
+    {error && <button type="button" disabled={loading} onClick={() => { resetResult(); setRetry((value) => value + 1); }}>Повторить загрузку</button>}
     {loading && <p role="status">Загрузка журнала…</p>}
-    {page && <section className="card"><h2>Записи аудита</h2>
-      {page.items.length ? <div style={{ overflowX: 'auto' }}><table>
-        <thead><tr>{['Дата и время (UTC)', 'Пользователь', 'Действие', 'План', 'Объект', 'Детали', 'Хеш данных'].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
-        <tbody>{page.items.map((item) => <tr key={item.id}>
-          <td><time dateTime={item.createdAt}>{item.createdAt}</time></td><td>{item.actorId}</td>
-          <td>{actionLabels[item.action] ?? item.action}<br /><small>{item.action}</small></td>
-          <td>{item.seasonPlanId ?? '—'}</td><td>{item.objectId ?? '—'}</td>
-          <td>{item.comment ?? '—'}</td><td>{item.payloadHash ?? '—'}</td>
-        </tr>)}</tbody>
-      </table></div> : <p>Записей нет.</p>}
-      <p>Смещение: {query.offset}. Получено записей: {page.items.length}.</p>
+    {page && <section aria-label="Записи аудита" className="audit-records">
+      {page.items.length ? <ol>
+        {page.items.map((item) => {
+          const comment = auditComment(item);
+          return <li key={item.id}>
+            <div className="audit-record-meta">
+              <time dateTime={item.createdAt}>{formatDateTime(item.createdAt, { seconds: true })}</time>
+              <span>{actorLabel(item.actorId, currentActor)}</span>
+            </div>
+            <div className="audit-record-body">
+              <strong>{Object.hasOwn(actionLabels, item.action) ? actionLabels[item.action] : 'Другое действие'}</strong>
+              {comment && <p>{comment}</p>}
+            </div>
+          </li>;
+        })}
+      </ol> : <p>Записей нет.</p>}
     </section>}
-    <nav className="button-row" aria-label="Страницы журнала">
+    <nav className="button-row audit-pagination" aria-label="Страницы журнала">
       <button type="button" disabled={loading || query.offset === 0}
-        onClick={() => setQuery((value) => ({ ...value, offset: Math.max(0, value.offset - value.limit) }))}>Предыдущая страница</button>
+        onClick={() => changePage(Math.max(0, query.offset - query.limit))}>Предыдущая страница</button>
       <button type="button" disabled={loading || !page?.hasMore || query.offset + query.limit > 100000}
-        onClick={() => setQuery((value) => ({ ...value, offset: value.offset + value.limit }))}>Следующая страница</button>
+        onClick={() => changePage(query.offset + query.limit)}>Следующая страница</button>
     </nav>
-    {page?.hasMore && query.offset + query.limit > 100000 && <p>Достигнут предел пагинации. Уточните фильтры.</p>}
+    {page?.hasMore && query.offset + query.limit > 100000 && <p>Уточните фильтры, чтобы увидеть более ранние записи.</p>}
   </main>;
+}
+
+function actorLabel(actorId, currentActor) {
+  if (!actorId) return 'Пользователь не указан';
+  if (actorId === 'system') return 'Система';
+  if ([currentActor.id, currentActor.userId, currentActor.username].includes(actorId)) {
+    return currentActor.displayName || currentActor.username || 'Вы';
+  }
+  return planIdPattern.test(actorId) ? 'Другой пользователь' : actorId;
+}
+
+function auditComment({ action, comment }) {
+  if (action === 'RITUAL_LAUNCH_SANCTIONED') {
+    const revision = launchSanctionComment.exec(comment)?.[1];
+    if (revision) return `Санкция выдана для версии плана ${revision}.`;
+  }
+  if (action === 'SEASON_CALENDAR_RENEWED' && calendarRenewalComment.test(comment)) {
+    return 'Календарное подтверждение заменено.';
+  }
+  return comment;
 }

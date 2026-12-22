@@ -1,6 +1,7 @@
 package com.seasonplan.response.application;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.response.domain.CorrectionAction;
 import com.seasonplan.response.domain.CorrectionEscalationRules;

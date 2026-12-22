@@ -1,6 +1,40 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api';
 let csrfToken = null;
 let csrfHeaderName = 'X-XSRF-TOKEN';
+let sessionRevision = 0;
+const expiryListeners = new Set();
+const expiryMessage = 'Сеанс завершён. Войдите снова.';
+
+export function clearApiSession() {
+  sessionRevision += 1;
+  setCsrfToken(null);
+}
+
+export function subscribeToSessionExpiry(listener) {
+  expiryListeners.add(listener);
+  return () => { expiryListeners.delete(listener); };
+}
+
+function requireCurrentSession(revision) {
+  if (revision !== sessionRevision) throw { status: 401, message: expiryMessage, errors: {} };
+}
+
+// Use only for protected endpoints. Return the raw response so attachment callers can check it.
+export async function protectedFetch(path, options) {
+  const revision = sessionRevision;
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, { ...options, credentials: 'include' });
+  } catch {
+    throw { message: 'Нет связи с сервером. Проверьте подключение и повторите попытку.', errors: {} };
+  }
+  requireCurrentSession(revision);
+  if (response.status === 401) {
+    clearApiSession();
+    expiryListeners.forEach(listener => listener(expiryMessage));
+  }
+  return response;
+}
 
 export function setCsrfToken(token, headerName = 'X-XSRF-TOKEN') {
   csrfToken = token;
@@ -12,16 +46,13 @@ export async function apiRequest(path, { method = 'GET', body, editToken, planSn
   if (editToken) headers['If-Match'] = editToken;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET' && method !== 'HEAD' && csrfToken) headers[csrfHeaderName] = csrfToken;
-  let response;
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      method, headers, credentials: 'include', body: body === undefined ? undefined : JSON.stringify(body)
-    });
-  } catch {
-    throw { message: 'Нет связи с сервером. Проверьте подключение и повторите попытку.', errors: {} };
-  }
+  const revision = sessionRevision;
+  const response = await protectedFetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (response.status === 401) throw { status: 401, code: 'UNAUTHENTICATED', message: expiryMessage, errors: {} };
+  requireCurrentSession(revision);
   if (response.status === 204 || (response.ok && method === 'HEAD')) return {};
   const data = await response.json().catch(() => null);
+  requireCurrentSession(revision);
   if (!response.ok) throw {
     status: response.status,
     code: data?.code,

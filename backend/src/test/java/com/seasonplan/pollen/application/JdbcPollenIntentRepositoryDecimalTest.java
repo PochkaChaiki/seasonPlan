@@ -40,17 +40,17 @@ class JdbcPollenIntentRepositoryDecimalTest {
     when(rs.getString("payload"))
         .thenReturn(
             """
-        {"kind":"REQUEST","planId":"%s","materialRevision":1,"clientKey":"%s",
-         "providerKey":"%s","amount":%s,"actorId":"guardian"}
-        """
+            {"kind":"REQUEST","planId":"%s","materialRevision":1,"clientKey":"%s",
+             "providerKey":"%s","amount":%s,"actorId":"guardian"}
+            """
                 .formatted(plan, key, key, grams));
     when(rs.getString("state")).thenReturn("APPLIED");
     when(rs.getString("receipt"))
         .thenReturn(
             """
-        {"id":"%s","seasonPlanId":"%s","requestedAmount":%s,"confirmedAmount":%s,
-         "status":"CONFIRMED","comment":"ok","confirmedBy":"guardian"}
-        """
+            {"id":"%s","seasonPlanId":"%s","requestedAmount":%s,"confirmedAmount":%s,
+             "status":"CONFIRMED","comment":"ok","confirmedBy":"guardian"}
+            """
                 .formatted(reservation, plan, grams, grams));
     when(rs.getTimestamp("created_at")).thenReturn(Timestamp.from(Instant.EPOCH));
     when(jdbc.query(

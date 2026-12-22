@@ -9,6 +9,7 @@ import java.util.UUID;
 
 /** Lightweight read facts; details and edit snapshots remain in SeasonPlanning. */
 public interface SeasonBrowseQueries {
+  /** Summary for season browse queries. */
   record Summary(
       UUID id,
       String seasonType,
@@ -19,6 +20,7 @@ public interface SeasonBrowseQueries {
       Instant updatedAt,
       long materialRevision) {}
 
+  /** Criteria for limiting season browse queries results. */
   record Filter(SeasonPlanStatus status, String territory, String user, String q) {
     public Filter {
       QueryPage.checkText("territory", territory, 160);
@@ -30,9 +32,12 @@ public interface SeasonBrowseQueries {
     }
   }
 
+  /** Returns the summary. */
   Summary getSummary(UUID id);
 
+  /** Searches for the summary matching the supplied criteria. */
   QueryPage<Summary> search(Filter filter, CurrentActor actor, QueryPage.Request page);
 
+  /** Returns the material history. */
   QueryPage<MaterialRevision> materialHistory(UUID id, CurrentActor actor, QueryPage.Request page);
 }

@@ -1,38 +1,62 @@
 package com.seasonplan.lifecycle.infrastructure.jdbc;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seasonplan.audit.adapter.out.persistence.JdbcAuditLogRepository;
-import com.seasonplan.audit.api.*;
+import com.seasonplan.audit.api.AuditTrail;
 import com.seasonplan.audit.application.AuditLogService;
 import com.seasonplan.identity.api.ActorRole;
 import com.seasonplan.lifecycle.service.SeasonPlanTestFixture;
 import com.seasonplan.notification.adapter.out.persistence.JdbcNotificationOutbox;
 import com.seasonplan.notification.api.NotificationOutbox;
 import com.seasonplan.pollen.adapter.out.fake.FakePollenTreeClient;
-import com.seasonplan.pollen.adapter.out.persistence.*;
-import com.seasonplan.pollen.api.*;
-import com.seasonplan.pollen.application.*;
-import com.seasonplan.pollen.application.port.*;
-import com.seasonplan.pollen.domain.*;
-import com.seasonplan.season.adapter.out.persistence.*;
+import com.seasonplan.pollen.adapter.out.persistence.JdbcPollenIntentRepository;
+import com.seasonplan.pollen.adapter.out.persistence.SpringRemoteCommandBoundary;
+import com.seasonplan.pollen.api.PollenCommandPendingException;
+import com.seasonplan.pollen.api.PollenOperations;
+import com.seasonplan.pollen.application.PollenOperationsFacade;
+import com.seasonplan.pollen.application.PollenService;
+import com.seasonplan.pollen.application.port.PollenTreeClient;
+import com.seasonplan.pollen.domain.ConsumptionIntent;
+import com.seasonplan.pollen.domain.PollenUsage;
+import com.seasonplan.season.adapter.out.persistence.JdbcCommandTransaction;
+import com.seasonplan.season.adapter.out.persistence.JdbcSeasonPlanRepository;
 import com.seasonplan.season.application.SeasonQueryService;
 import com.seasonplan.season.domain.SeasonPlan;
 import java.math.BigDecimal;
-import java.time.*;
-import java.util.*;
-import java.util.concurrent.*;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.*;
-import org.springframework.transaction.support.*;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.*;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Testcontainers
 class PollenConsumptionPersistenceTest {
@@ -217,7 +241,9 @@ class PollenConsumptionPersistenceTest {
     doAnswer(
             call -> {
               var result = call.callRealMethod();
-              if (lost.getAndSet(false)) throw new IllegalStateException("lost response");
+              if (lost.getAndSet(false)) {
+                throw new IllegalStateException("lost response");
+              }
               return result;
             })
         .when(provider)
@@ -309,14 +335,16 @@ class PollenConsumptionPersistenceTest {
         .thenAnswer(
             call -> {
               entered.countDown();
-              if (!finish.await(10, TimeUnit.SECONDS)) throw new AssertionError("timeout");
+              if (!finish.await(10, TimeUnit.SECONDS)) {
+                throw new AssertionError("timeout");
+              }
               return provider.recordConsumption(
                   call.getArgument(0), call.getArgument(1), call.getArgument(2));
             });
     var key = UUID.randomUUID();
     var executor = Executors.newSingleThreadExecutor();
     try {
-      var first = executor.submit(() -> spend(owner(port, audit, outbox), key, "80"));
+      final var first = executor.submit(() -> spend(owner(port, audit, outbox), key, "80"));
       assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
       assertThatThrownBy(() -> spend(owner(port, audit, outbox), key, "80"))
           .isInstanceOf(PollenCommandPendingException.class);
@@ -351,7 +379,8 @@ class PollenConsumptionPersistenceTest {
     assertThatThrownBy(
             () ->
                 jdbc.update(
-                    "insert into pollen_consumption_operations values (?,?,?,'{}'::jsonb,'UNKNOWN',null)",
+                    "insert into pollen_consumption_operations values "
+                        + "(?,?,?,'{}'::jsonb,'UNKNOWN',null)",
                     UUID.randomUUID(),
                     plan.id(),
                     plan.materialRevision()))

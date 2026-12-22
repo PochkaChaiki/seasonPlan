@@ -1,8 +1,10 @@
 package com.seasonplan.pollen.application;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.seasonplan.pollen.api.PollenResources.*;
+import com.seasonplan.pollen.api.PollenResources.Amend;
+import com.seasonplan.pollen.api.PollenResources.Estimate;
 import com.seasonplan.shared.domain.DomainValidationException;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;

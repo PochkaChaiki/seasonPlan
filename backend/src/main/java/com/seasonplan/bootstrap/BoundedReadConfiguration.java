@@ -21,6 +21,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/** Spring wiring for bounded read. */
 @Configuration(proxyBeanMethods = false)
 public class BoundedReadConfiguration {
   @Bean

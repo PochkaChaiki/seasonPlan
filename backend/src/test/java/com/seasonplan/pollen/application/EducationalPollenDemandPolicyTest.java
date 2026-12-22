@@ -1,20 +1,34 @@
 package com.seasonplan.pollen.application;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seasonplan.audit.api.AuditTrail;
-import com.seasonplan.identity.api.*;
-import com.seasonplan.pollen.api.PollenResources.*;
-import com.seasonplan.pollen.application.port.*;
-import com.seasonplan.season.api.*;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActor;
+import com.seasonplan.pollen.api.PollenResources.Calculate;
+import com.seasonplan.pollen.api.PollenResources.DemandInput;
+import com.seasonplan.pollen.api.PollenResources.Estimate;
+import com.seasonplan.pollen.application.port.PollenDemandReceipts;
+import com.seasonplan.season.api.CommandTransaction;
 import com.seasonplan.season.api.SeasonFacts;
+import com.seasonplan.season.api.SeasonQueries;
 import com.seasonplan.season.domain.SeasonPlanStatus;
-import com.seasonplan.shared.domain.*;
+import com.seasonplan.shared.domain.DomainValidationException;
+import com.seasonplan.shared.domain.SeasonSchedule;
+import com.seasonplan.shared.domain.TimeWindow;
 import java.math.BigDecimal;
-import java.time.*;
-import java.util.*;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
@@ -64,9 +78,10 @@ class EducationalPollenDemandPolicyTest {
   @Test
   void defaultsMissingMultiplierToOneAndRejectsInvalidValues() {
     assertThat(calculate("SPRING", null).grams()).isEqualByComparingTo("30.001");
-    for (String value : List.of("0", "-1", "NaN", ""))
+    for (String value : List.of("0", "-1", "NaN", "")) {
       assertThatThrownBy(() -> calculate("SPRING", value))
           .isInstanceOf(DomainValidationException.class);
+    }
     assertThatThrownBy(() -> calculate("UNKNOWN", "1"))
         .isInstanceOf(DomainValidationException.class);
   }
@@ -107,12 +122,13 @@ class EducationalPollenDemandPolicyTest {
               SeasonPlanStatus.APPROVED,
               SeasonPlanStatus.RITUAL_READY,
               SeasonPlanStatus.ACTIVE)
-          .contains(status))
+          .contains(status)) {
         assertThat(service.calculate(command, actor).estimate().grams())
             .isEqualByComparingTo("30.001");
-      else
+      } else {
         assertThatThrownBy(() -> service.calculate(command, actor))
             .isInstanceOf(DomainValidationException.class);
+      }
     }
   }
 

@@ -5,6 +5,7 @@ export const formEditToken = '"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"';
 export const formIncidentId = '44444444-4444-4444-8444-444444444444';
 export const formCorrectionId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 export const participantId = 'synthetic-growth-participant';
+export const eligibleAccount = { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', displayName: 'Новая синтетическая фея' };
 const pageOf = items => ({ items, hasMore: false });
 const fields = (value, names) => Object.fromEntries(names.map(name => [name, value[name] ?? null]));
 const planResponse = plan => fields(plan, ['id', 'seasonType', 'targetTerritories', 'timeWindows',
@@ -34,8 +35,11 @@ export async function installFormApi(page, role, options = {}) {
       role: 'RITUAL_LEAD', talent: 'GROWTH', status: 'CONFIRMED', confirmedAt: timestamp }] : []),
     ...base.fixtures.supportingAssignments.map(item => ({ ...item, confirmedAt: timestamp }))
   ];
+  let accountAvailable = true;
+  const localTask = ({ start, end }) => ({ start: start.replace(/Z$/, ''), end: end.replace(/Z$/, '') });
+  tasks = tasks.map(task => ({ ...task, timeWindow: localTask(task.timeWindow) }));
   let participants = [{ id: participantId, displayName: 'Синтетический участник', talents: ['GROWTH'],
-    availability: [{ start: timestamp, end: '2027-03-02T12:00:00Z' }] },
+    availability: [tasks[0].timeWindow] },
     ...base.fixtures.supportingAssignments.map(item => ({ id: item.fairyId, displayName: `Синтетический помощник ${item.role}`,
       talents: [item.talent], availability: [structuredClone(base.fixtures.pollenTask.timeWindow)] }))];
   let incidents = [{ id: formIncidentId, seasonPlanId: planId, type: 'CLIMATE', severity: 'LOW',
@@ -59,7 +63,7 @@ export async function installFormApi(page, role, options = {}) {
   let authoritativeConfirmed = reservation.status === 'CONFIRMED' ? structuredClone(reservation) : null;
   let amendmentCount = 0;
   let usage = null;
-  const users = [{ id: actorId, username: 'synthetic-user', displayName: 'Синтетическая фея', roles: [role], administrator: true }];
+  const users = [{ id: actorId, username: 'synthetic-user', displayName: 'Синтетическая фея', roles: [role], administrator: true, enabled: true }];
   const passwords = new Map([['synthetic-user', 'synthetic-password-12']]);
   let authenticated = !options.loggedOut;
   let currentUser = users[0];
@@ -81,8 +85,22 @@ export async function installFormApi(page, role, options = {}) {
     const path = url.pathname.slice(4);
     const method = request.method();
     const reply = (json, status = 200, headers) => route.fulfill({ json, status, headers });
+    const deactivation = /^\/admin\/users\/([^/]+)\/deactivate$/.exec(path);
+    const signedIn = authenticated && currentUser.enabled;
     if (method === 'GET') {
-      if (path === '/auth/me') return reply(userResponse(currentUser), authenticated ? 200 : 401);
+      if (path === '/auth/me') return signedIn ? reply(userResponse(currentUser)) : reply({ code: 'UNAUTHENTICATED' }, 401);
+      if (path === '/admin/users') {
+        if (!signedIn) return reply({ code: 'UNAUTHENTICATED' }, 401);
+        if (!currentUser.administrator) return reply({ code: 'ACCESS_DENIED' }, 403);
+        const limit = Number(url.searchParams.get('limit') ?? 50);
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0 || offset > 100000) {
+          return reply({ code: 'VALIDATION_FAILED' }, 400);
+        }
+        const sorted = [...users].sort((a, b) => a.username.localeCompare(b.username) || a.id.localeCompare(b.id));
+        return reply({ items: sorted.slice(offset, offset + limit).map(user => ({ ...userResponse(user), enabled: user.enabled })),
+          hasMore: sorted.length > offset + limit });
+      }
       if (path === planPath) return reply(planResponse(plan), 200, { ETag: formEditToken });
       if (path === `${planPath}/review-history`) return reply(reviewHistory);
       if (path === `${planPath}/readiness`) {
@@ -102,7 +120,12 @@ export async function installFormApi(page, role, options = {}) {
       if (path === `${planPath}/tasks/page`) return reply(pageOf(tasks));
       const assignmentTask = tasks.find(task => path === `/tasks/${task.id}/assignments`);
       if (assignmentTask) return reply(assignments.filter(item => item.magicTaskId === assignmentTask.id).map(assignmentResponse));
+      if (path === '/work-participants/registration/eligible-accounts') return reply(pageOf(accountAvailable ? [eligibleAccount] : []));
       if (path === '/work-participants') return reply(participants);
+      if (path.startsWith('/work-participants/')) {
+        const person = participants.find(participant => path === `/work-participants/${encodeURIComponent(participant.id)}`);
+        return person ? reply(person) : reply({}, 404);
+      }
       if (path === `${planPath}/incidents/page`) return reply(pageOf(incidents.filter(incident =>
         (!url.searchParams.get('severity') || incident.severity === url.searchParams.get('severity'))
         && (!url.searchParams.get('status') || incident.status === url.searchParams.get('status')))));
@@ -120,7 +143,7 @@ export async function installFormApi(page, role, options = {}) {
       `${planPath}/pollen-reservations`, `/pollen-reservations/${reservation.id}/confirm`,
       `/pollen-reservations/${reservation.id}/reject`, `${planPath}/pollen-reservations/${reservation.id}/amend`,
       `${planPath}/pollen-consumption`, ...(options.execution ? [`/tasks/${taskId}/execution`] : []),
-      ...(options.conditionEvidence ? [`${planPath}/approval-conditions/synthetic-contour/evidence`] : [])].includes(path);
+      ...(options.conditionEvidence ? [`${planPath}/approval-conditions/synthetic-contour/evidence`] : [])].includes(path) || deactivation !== null;
     const expectedMethod = path === planPath || path === `/tasks/${taskId}` ? 'PATCH'
       : path === '/auth/me/credentials' ? 'PUT' : 'POST';
     if (!supported || method !== expectedMethod) return route.fallback();
@@ -128,6 +151,22 @@ export async function installFormApi(page, role, options = {}) {
       : path === '/auth/logout' ? null : structuredClone(request.postDataJSON());
     const attempt = { path, method, body, csrf: request.headers()['x-xsrf-token'], editToken: request.headers()['if-match'] };
     attempts.push(attempt);
+    if (deactivation || path === '/admin/users' || path === '/auth/me/credentials') {
+      if (attempt.csrf !== 'synthetic-csrf') return reply({ code: 'CSRF_INVALID' }, 403);
+      if (!signedIn) return reply({ code: 'UNAUTHENTICATED' }, 401);
+      if ((deactivation || path === '/admin/users') && !currentUser.administrator) return reply({ code: 'ACCESS_DENIED' }, 403);
+    }
+    if (deactivation) {
+      if (body?.confirmed !== true) return reply({ code: 'VALIDATION_FAILED' }, 400);
+      const target = users.find(user => user.id === deactivation[1]);
+      if (!target) return reply({ code: 'ACCOUNT_NOT_FOUND' }, 404);
+      if (target === currentUser || target.administrator) return reply({ code: 'ACCOUNT_PROTECTED' }, 409);
+      if (target.enabled) {
+        target.enabled = false;
+        persisted.push(structuredClone(attempt));
+      }
+      return route.fulfill({ status: 204 });
+    }
     if (rejection?.path === path) {
       const { field, message } = rejection;
       rejection = null;
@@ -200,6 +239,8 @@ export async function installFormApi(page, role, options = {}) {
       assignments.push(assignment);
       result = assignmentResponse(assignment);
     } else if (path === '/work-participants') {
+      if (!accountAvailable || body.accountId !== eligibleAccount.id) return reply({ code: 'VALIDATION_FAILED' }, 400);
+      accountAvailable = false;
       result = body.participant;
       participants.push(result);
     } else if (path === `${planPath}/measurements`) result = metricFact(body);
@@ -230,7 +271,7 @@ export async function installFormApi(page, role, options = {}) {
       passwords.set(body.username, body.password);
     } else if (path === '/auth/login') {
       const user = users.find(user => user.username === body.username);
-      if (!user || passwords.get(body.username) !== body.password) return reply({ message: 'Неверные учётные данные.' }, 401);
+      if (!user?.enabled || passwords.get(body.username) !== body.password) return reply({ message: 'Неверные учётные данные.' }, 401);
       currentUser = user; authenticated = true; result = userResponse(user);
     } else if (path === '/auth/me/credentials') {
       if (passwords.get(currentUser.username) !== body.currentPassword) return reply({ message: 'Неверный текущий пароль.' }, 400);
@@ -245,6 +286,9 @@ export async function installFormApi(page, role, options = {}) {
     return reply(result, path === '/admin/users' ? 201 : 200,
       path === '/season-plans' || path === planPath ? { ETag: formEditToken } : undefined);
   });
-  return { ...base, attempts, persisted,
+  const { task, pollenTask } = base.fixtures;
+  const fixtures = { ...base.fixtures, task: { ...task, timeWindow: localTask(task.timeWindow) },
+    pollenTask: { ...pollenTask, timeWindow: localTask(pollenTask.timeWindow) } };
+  return { ...base, fixtures, attempts, persisted, expireSession: () => { authenticated = false; },
     rejectNext: (path, field, message) => { rejection = { path, field, message }; } };
 }

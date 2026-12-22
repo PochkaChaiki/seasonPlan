@@ -1,10 +1,21 @@
 package com.seasonplan.workflows.adapter.in.web;
 
-import static com.seasonplan.season.domain.SeasonPlanStatus.*;
-import static com.seasonplan.workflows.adapter.in.web.PlanReadPolicy.Capability.*;
-import static org.assertj.core.api.Assertions.*;
+import static com.seasonplan.season.domain.SeasonPlanStatus.ACTIVE;
+import static com.seasonplan.season.domain.SeasonPlanStatus.APPROVED;
+import static com.seasonplan.season.domain.SeasonPlanStatus.DRAFT;
+import static com.seasonplan.season.domain.SeasonPlanStatus.RITUAL_READY;
+import static com.seasonplan.season.domain.SeasonPlanStatus.SUBMITTED;
+import static com.seasonplan.season.domain.SeasonPlanStatus.VERIFIED;
+import static com.seasonplan.workflows.adapter.in.web.PlanReadPolicy.Capability.MEASUREMENTS;
+import static com.seasonplan.workflows.adapter.in.web.PlanReadPolicy.Capability.PLAN;
+import static com.seasonplan.workflows.adapter.in.web.PlanReadPolicy.Capability.POLLEN;
+import static com.seasonplan.workflows.adapter.in.web.PlanReadPolicy.Capability.RESPONSE;
+import static com.seasonplan.workflows.adapter.in.web.PlanReadPolicy.Capability.TASKS;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.seasonplan.identity.api.*;
+import com.seasonplan.identity.api.AccessDeniedForRoleException;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActor;
 import com.seasonplan.season.domain.SeasonPlanStatus;
 import java.util.Set;
 import java.util.UUID;
@@ -66,8 +77,11 @@ class PlanReadPolicyTest {
     expected.forEach(
         (role, statuses) -> {
           for (var status : SeasonPlanStatus.values()) {
-            if (statuses.contains(status)) allowed(role, status, PLAN);
-            else denied(role, status, PLAN);
+            if (statuses.contains(status)) {
+              allowed(role, status, PLAN);
+            } else {
+              denied(role, status, PLAN);
+            }
           }
         });
   }

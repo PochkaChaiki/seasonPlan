@@ -1,7 +1,13 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.seasonplan.pollen.domain.PollenReservation;
 import com.seasonplan.response.application.port.MagicIncidentRepository;
@@ -20,17 +26,20 @@ import com.seasonplan.work.domain.MagicTask;
 import com.seasonplan.work.domain.MagicTaskStatus;
 import com.seasonplan.workflows.application.ComputedRitualReadinessChecker;
 import java.time.Instant;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class ComputedRitualReadinessCheckerTest {
   @Test
   void requiresReadyTasksCompatibleConfirmedRolesPollenAndNoCriticalIncident() {
     var plans = new InMemorySeasonPlanRepository();
-    var tasks = new InMemoryMagicTaskRepository();
-    var assignments = new InMemoryFairyAssignmentRepository();
-    var pollen = mock(com.seasonplan.pollen.api.PollenOperations.class);
-    var incidents = mock(MagicIncidentRepository.class);
+    final var tasks = new InMemoryMagicTaskRepository();
+    final var assignments = new InMemoryFairyAssignmentRepository();
+    final var pollen = mock(com.seasonplan.pollen.api.PollenOperations.class);
+    final var incidents = mock(MagicIncidentRepository.class);
     UUID id = UUID.randomUUID();
     Instant now = Instant.parse("2026-01-01T00:00:00Z");
     SeasonPlan plan =
@@ -229,9 +238,9 @@ class ComputedRitualReadinessCheckerTest {
     var f = new ExecutionTestFixture(SeasonPlanStatus.RITUAL_READY);
     UUID id = f.plan.id();
     var seasons = mock(com.seasonplan.season.api.SeasonQueries.class);
-    var work = mock(com.seasonplan.work.api.WorkQueries.class);
+    final var work = mock(com.seasonplan.work.api.WorkQueries.class);
     var pollen = mock(com.seasonplan.pollen.api.PollenOperations.class);
-    var response = mock(com.seasonplan.response.api.ResponseQueries.class);
+    final var response = mock(com.seasonplan.response.api.ResponseQueries.class);
     when(seasons.get(id))
         .thenReturn(new com.seasonplan.season.application.SeasonQueryService(f.plans).get(id));
     var reservation = new PollenReservation(UUID.randomUUID(), id, 100);
@@ -240,7 +249,8 @@ class ComputedRitualReadinessCheckerTest {
         .thenReturn(Optional.of(reservationFacts(reservation, f.plan.materialRevision())));
     when(pollen.findAuthoritativeConfirmedBySeasonPlanId(id))
         .thenReturn(Optional.of(reservationFacts(reservation, f.plan.materialRevision())));
-    UUID first = UUID.randomUUID(), second = UUID.randomUUID();
+    UUID first = UUID.randomUUID();
+    UUID second = UUID.randomUUID();
     when(work.tasksForPlan(id))
         .thenReturn(
             List.of(

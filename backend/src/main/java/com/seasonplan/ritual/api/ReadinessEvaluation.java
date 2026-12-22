@@ -13,16 +13,20 @@ import java.util.UUID;
  * calls.
  */
 public interface ReadinessEvaluation {
+  /** Read-only facts about task. */
   record TaskFacts(com.seasonplan.work.api.TaskFacts task, List<AssignmentFacts> assignments) {
     public TaskFacts {
       assignments = List.copyOf(assignments);
     }
   }
 
+  /** Rejects a missing or invalid catalog. */
   void requireCatalog(SeasonFacts plan);
 
+  /** Reports whether resource authority is required. */
   boolean requiresResourceAuthority(UUID planId, Optional<ReservationFacts> latest);
 
+  /** Evaluates the supplied facts for readiness evaluation. */
   default RitualReadinessChecker.Readiness evaluate(
       SeasonFacts plan,
       Optional<ReservationFacts> latest,
@@ -32,6 +36,7 @@ public interface ReadinessEvaluation {
     return evaluate(plan, latest, authoritative, tasks, incidents, java.util.Set.of());
   }
 
+  /** Evaluates the supplied facts for readiness evaluation. */
   RitualReadinessChecker.Readiness evaluate(
       SeasonFacts plan,
       Optional<ReservationFacts> latest,
@@ -40,5 +45,6 @@ public interface ReadinessEvaluation {
       List<MagicIncident> incidents,
       java.util.Set<String> satisfiedConditions);
 
+  /** Rejects readiness evaluation when the plan lacks required historical facts. */
   void legacyRecordsUnavailable();
 }

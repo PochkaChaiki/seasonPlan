@@ -8,6 +8,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
+/** Immutable data describing local user details. */
 public record LocalUserDetails(
     UUID userId,
     String username,
@@ -17,10 +18,12 @@ public record LocalUserDetails(
     boolean systemAdministrator,
     Set<ActorRole> roles)
     implements UserDetails {
+  /** Initializes the local user details and validates its inputs. */
   public LocalUserDetails {
     roles = Set.copyOf(roles);
   }
 
+  /** Initializes the local user details and validates its inputs. */
   public LocalUserDetails(
       UUID userId,
       String username,
@@ -36,7 +39,9 @@ public record LocalUserDetails(
     java.util.List<GrantedAuthority> authorities =
         new java.util.ArrayList<>(
             roles.stream().map(role -> new SimpleGrantedAuthority("ROLE_" + role.name())).toList());
-    if (systemAdministrator) authorities.add(new SimpleGrantedAuthority("ROLE_SYSTEM_ADMIN"));
+    if (systemAdministrator) {
+      authorities.add(new SimpleGrantedAuthority("ROLE_SYSTEM_ADMIN"));
+    }
     return authorities;
   }
 

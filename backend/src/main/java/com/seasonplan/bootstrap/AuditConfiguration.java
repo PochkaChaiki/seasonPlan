@@ -7,6 +7,7 @@ import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+/** Spring wiring for audit. */
 @Configuration
 public class AuditConfiguration {
   @Bean

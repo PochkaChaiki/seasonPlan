@@ -14,23 +14,25 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/** PostgreSQL implementation of the magic incident repository contract. */
 @Repository
 public class JdbcMagicIncidentRepository implements MagicIncidentRepository, IncidentQueries {
   private static final String ACTIVE = " and i.status in ('OPEN','IN_PROGRESS')";
   private static final String SCOPE = " where i.canonical and i.season_plan_id = ?";
   private static final String CURRENT =
       """
-            select i.*, coalesce(a.payload #>> '{command,cause}', i.cause) as current_cause,
-                        coalesce(a.payload #>> '{command,consequences}', i.consequences) as current_consequences
-              from magic_incidents i
-              left join lateral (
-                  select h.payload from response_command_history h
-                   where h.season_plan_id = i.season_plan_id and h.incident_id = i.id and h.kind = 'UPDATE_DETAILS'
-                   order by h.recorded_at desc, h.operation_id desc limit 1
-              ) a on true
-            """;
+      select i.*, coalesce(a.payload #>> '{command,cause}', i.cause) as current_cause,
+                  coalesce(a.payload #>> '{command,consequences}', i.consequences) as current_consequences
+        from magic_incidents i
+        left join lateral (
+            select h.payload from response_command_history h
+             where h.season_plan_id = i.season_plan_id and h.incident_id = i.id and h.kind = 'UPDATE_DETAILS'
+             order by h.recorded_at desc, h.operation_id desc limit 1
+        ) a on true
+      """;
   private final JdbcTemplate jdbc;
 
+  /** Creates a JDBC magic incident repository with the supplied JDBC. */
   public JdbcMagicIncidentRepository(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
   }
@@ -93,14 +95,14 @@ public class JdbcMagicIncidentRepository implements MagicIncidentRepository, Inc
     int count =
         jdbc.update(
             """
-                insert into magic_incidents(id, season_plan_id, incident_type, severity, status, cause, consequences, opened_by, opened_at, canonical)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, true)
-                on conflict (id) do update set severity = excluded.severity, status = excluded.status
-                where magic_incidents.canonical and magic_incidents.season_plan_id = excluded.season_plan_id
-                  and magic_incidents.incident_type = excluded.incident_type and magic_incidents.cause = excluded.cause
-                  and magic_incidents.consequences = excluded.consequences and magic_incidents.opened_by = excluded.opened_by
-                  and magic_incidents.opened_at = excluded.opened_at
-                """,
+            insert into magic_incidents(id, season_plan_id, incident_type, severity, status, cause, consequences, opened_by, opened_at, canonical)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, true)
+            on conflict (id) do update set severity = excluded.severity, status = excluded.status
+            where magic_incidents.canonical and magic_incidents.season_plan_id = excluded.season_plan_id
+              and magic_incidents.incident_type = excluded.incident_type and magic_incidents.cause = excluded.cause
+              and magic_incidents.consequences = excluded.consequences and magic_incidents.opened_by = excluded.opened_by
+              and magic_incidents.opened_at = excluded.opened_at
+            """,
             incident.id(),
             incident.seasonPlanId(),
             incident.type().name(),
@@ -110,8 +112,9 @@ public class JdbcMagicIncidentRepository implements MagicIncidentRepository, Inc
             incident.consequences(),
             incident.openedBy(),
             ExecutionJdbcSupport.timestamp(incident.openedAt()));
-    if (count == 0)
+    if (count == 0) {
       throw new IllegalStateException("incident identity or original details conflict");
+    }
   }
 
   private MagicIncident current(ResultSet rs, int row) throws SQLException {
@@ -119,9 +122,10 @@ public class JdbcMagicIncidentRepository implements MagicIncidentRepository, Inc
   }
 
   private MagicIncident map(ResultSet rs, String cause, String consequences) throws SQLException {
-    if (!rs.getBoolean("canonical"))
+    if (!rs.getBoolean("canonical")) {
       throw new com.seasonplan.shared.application.LegacyExecutionMetadataException(
           "magic_incidents");
+    }
     return new MagicIncident(
         rs.getObject("id", UUID.class),
         rs.getObject("season_plan_id", UUID.class),

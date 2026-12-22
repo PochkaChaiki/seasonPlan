@@ -1,6 +1,7 @@
 package com.seasonplan.bootstrap;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.reference.adapter.out.configuration.ConfiguredExecutionRules;
 import com.seasonplan.reference.api.MetricDefinition;
@@ -15,8 +16,9 @@ class DeploymentExecutionRulesTest {
             .withProperty("seasonplan.execution-rules.version", "v1")
             .withProperty("seasonplan.execution-rules.required-events", "LAUNCH_VALIDATED")
             .withProperty("seasonplan.incident-rules.version", "v1");
-    for (var type : MagicIncident.Type.values())
+    for (var type : MagicIncident.Type.values()) {
       env.setProperty("seasonplan.incident-rules.severity." + type.name(), "HIGH");
+    }
     for (var metric : MetricDefinition.values()) {
       String prefix = "seasonplan.execution-rules.metrics." + metric.key() + ".";
       env.setProperty(prefix + "tolerance", "2");
@@ -35,7 +37,9 @@ class DeploymentExecutionRulesTest {
       MockEnvironment env,
       com.seasonplan.reference.application.port.SeasonalCatalogPolicy catalog) {
     var beans = new org.springframework.beans.factory.support.DefaultListableBeanFactory();
-    if (catalog != null) beans.registerSingleton("approvedCatalog", catalog);
+    if (catalog != null) {
+      beans.registerSingleton("approvedCatalog", catalog);
+    }
     return new LifecycleConfiguration()
         .deploymentExecutionRules(
             new LifecycleConfiguration()

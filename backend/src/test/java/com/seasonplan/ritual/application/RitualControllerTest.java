@@ -1,13 +1,22 @@
 package com.seasonplan.ritual.application;
 
-import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.seasonplan.identity.api.*;
-import com.seasonplan.ritual.api.*;
-import com.seasonplan.workflows.adapter.in.web.*;
-import java.util.*;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActor;
+import com.seasonplan.identity.api.CurrentActorProvider;
+import com.seasonplan.ritual.api.RitualCommands;
+import com.seasonplan.ritual.api.RitualPolicyUnavailableException;
+import com.seasonplan.ritual.api.RitualQueries;
+import com.seasonplan.workflows.adapter.in.web.LifecycleExceptionHandler;
+import com.seasonplan.workflows.adapter.in.web.RitualController;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -46,7 +55,8 @@ class RitualControllerTest {
     var actor =
         new CurrentActor(UUID.randomUUID(), "coordinator", Set.of(ActorRole.TALENT_COORDINATOR));
     when(actors.currentActor()).thenReturn(actor);
-    UUID plan = UUID.randomUUID(), operation = UUID.randomUUID();
+    UUID plan = UUID.randomUUID();
+    UUID operation = UUID.randomUUID();
     var request = new RitualCommands.Start(operation, plan);
     when(commands.start(request, actor)).thenThrow(new RitualPolicyUnavailableException());
     var mvc =

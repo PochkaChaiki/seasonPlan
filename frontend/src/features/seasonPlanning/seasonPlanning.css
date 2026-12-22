@@ -1,0 +1,68 @@
+.planning-work {
+  display: grid;
+  gap: 1rem;
+  max-width: 62rem;
+}
+
+.planning-work :is(h2, h3, p, ul) { margin: 0; }
+.planning-work .card h2 { margin: 0; font-size: 1.15rem; }
+.planning-work h3 { font-size: 1rem; }
+.planning-work .card { padding: clamp(0.85rem, 2vw, 1.4rem); }
+
+.planning-form,
+.planning-toolbar,
+.planning-fields,
+.planning-section,
+.planning-window,
+.planning-history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.planning-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.planning-section {
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line);
+}
+
+.planning-work :is(.planning-section, .planning-window, .planning-form, .planning-pair, .planning-metric) > button {
+  justify-self: start;
+}
+
+.planning-work button:not(.primary, .sp-date-control button) {
+  min-height: 2.25rem;
+  font-size: 0.875rem;
+}
+
+.planning-work .button-row { align-items: center; gap: 0.5rem; }
+.planning-work .planning-help { color: var(--muted); font-size: 0.875rem; }
+.planning-work .planning-error { color: #8d291f; font-size: 0.875rem; }
+.planning-field :is(input, textarea, select)[aria-invalid='true'] { border-color: #9e3f36; }
+.planning-field textarea { min-height: 3.75rem; }
+
+.planning-season-fields,
+.planning-metrics,
+.planning-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.55rem 0.75rem;
+}
+
+.planning-season-fields { max-width: 30rem; }
+.planning-metric { display: grid; align-content: start; gap: 0.4rem; }
+.planning-pair { align-items: start; }
+.planning-pair > button { align-self: end; }
+.planning-window + .planning-window, .planning-template + .planning-template { border-top: 1px solid var(--line); padding-top: 0.65rem; }
+.planning-history details { border-top: 1px solid var(--line); padding-top: 0.65rem; }
+.planning-history summary { cursor: pointer; }
+.planning-history details p { margin-block: 0.5rem; }
+.planning-template { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+.planning-work .note { padding: 0.6rem 0.8rem; border-radius: 0.5rem; }
+.planning-form .sp-date-endpoints { max-inline-size: 33rem; }

@@ -1,0 +1,54 @@
+.account-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.account-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 16rem);
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.account-row h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.account-row p {
+  margin: 0;
+}
+
+.account-row-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.account-row-state p, .account-paging span {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.account-paging {
+  align-items: center;
+}
+
+.account-confirmation {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+@media (max-width: 600px) {
+  .account-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

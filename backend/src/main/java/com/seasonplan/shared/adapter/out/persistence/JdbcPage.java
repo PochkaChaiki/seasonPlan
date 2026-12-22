@@ -11,11 +11,13 @@ public final class JdbcPage {
   private final StringBuilder statement;
   private final List<Object> parameters;
 
+  /** Creates a JDBC page from the supplied SQL and arguments. */
   public JdbcPage(String sql, Object... arguments) {
     statement = new StringBuilder(sql);
     parameters = new ArrayList<>(List.of(arguments));
   }
 
+  /** Adds a parameterized filter when its input is present. */
   public void filter(String clause, Object value, Object... otherValues) {
     if (value != null) {
       statement.append(" and ").append(clause);
@@ -24,6 +26,7 @@ public final class JdbcPage {
     }
   }
 
+  /** Reads the page matching the supplied criteria. */
   public <T> QueryPage<T> read(
       JdbcTemplate jdbc, RowMapper<T> mapper, String orderBy, QueryPage.Request page) {
     List<T> rows = rows(jdbc, mapper, orderBy, page.limit() + 1, page.offset());
@@ -31,6 +34,7 @@ public final class JdbcPage {
         rows.subList(0, Math.min(rows.size(), page.limit())), rows.size() > page.limit());
   }
 
+  /** Returns the rows. */
   public <T> List<T> rows(
       JdbcTemplate jdbc, RowMapper<T> mapper, String orderBy, int limit, int offset) {
     var args = new ArrayList<>(parameters);

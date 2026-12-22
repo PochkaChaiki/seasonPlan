@@ -1,27 +1,56 @@
 package com.seasonplan.work.application;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
-import com.seasonplan.audit.api.*;
-import com.seasonplan.identity.api.*;
+import com.seasonplan.audit.api.AuditAction;
+import com.seasonplan.audit.api.AuditTrail;
+import com.seasonplan.identity.api.AccessDeniedForRoleException;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActor;
 import com.seasonplan.reference.domain.ExecutionRuleSnapshot;
-import com.seasonplan.season.api.*;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.SeasonFacts;
+import com.seasonplan.season.api.SeasonQueries;
 import com.seasonplan.season.domain.SeasonPlanStatus;
-import com.seasonplan.shared.domain.*;
-import com.seasonplan.work.api.*;
-import com.seasonplan.work.application.port.*;
-import com.seasonplan.work.domain.*;
-import java.time.*;
-import java.util.*;
+import com.seasonplan.shared.domain.DomainValidationException;
+import com.seasonplan.shared.domain.TimeWindow;
+import com.seasonplan.work.api.ExecutionKind;
+import com.seasonplan.work.api.ExecutionRequest;
+import com.seasonplan.work.application.port.FairyAssignmentRepository;
+import com.seasonplan.work.application.port.MagicTaskRepository;
+import com.seasonplan.work.application.port.ParticipantAccountLink;
+import com.seasonplan.work.application.port.WorkExecutionRepository;
+import com.seasonplan.work.domain.AssignmentStatus;
+import com.seasonplan.work.domain.FairyAssignment;
+import com.seasonplan.work.domain.MagicTask;
+import com.seasonplan.work.domain.MagicTaskStatus;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Supplier;
-import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 class WorkExecutionServiceFunctionalTest {
-  private final UUID planId = UUID.randomUUID(),
-      taskId = UUID.randomUUID(),
-      user = UUID.randomUUID();
+  private final UUID planId = UUID.randomUUID();
+  private final UUID taskId = UUID.randomUUID();
+  private final UUID user = UUID.randomUUID();
   private final Instant now = Instant.parse("2026-03-01T10:00:00Z");
   private final MagicTaskRepository tasks = mock(MagicTaskRepository.class);
   private final FairyAssignmentRepository assignments = mock(FairyAssignmentRepository.class);

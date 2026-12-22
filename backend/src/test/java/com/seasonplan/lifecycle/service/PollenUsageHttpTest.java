@@ -1,15 +1,25 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.seasonplan.identity.api.*;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActorProvider;
 import com.seasonplan.pollen.api.PollenTreeUnavailableException;
 import com.seasonplan.pollen.application.port.PollenTreeClient;
 import com.seasonplan.season.application.SeasonQueryService;
-import com.seasonplan.workflows.adapter.in.web.*;
-import java.util.*;
+import com.seasonplan.workflows.adapter.in.web.LifecycleExceptionHandler;
+import com.seasonplan.workflows.adapter.in.web.PlanReadAccess;
+import com.seasonplan.workflows.adapter.in.web.PollenExecutionController;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 

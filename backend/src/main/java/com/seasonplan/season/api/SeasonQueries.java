@@ -8,9 +8,12 @@ import java.util.UUID;
  * state.
  */
 public interface SeasonQueries {
+  /** Returns the season facts by ID. */
   SeasonFacts get(UUID id);
 
+  /** Lists the plans. */
   List<SeasonFacts> listPlans();
 
+  /** Returns the material history. */
   List<com.seasonplan.season.domain.MaterialRevision> materialHistory(UUID id);
 }

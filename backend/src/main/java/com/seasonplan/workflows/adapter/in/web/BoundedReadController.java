@@ -28,8 +28,15 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
+/** HTTP endpoints for bounded read. */
 @RestController
 @PreAuthorize("isAuthenticated()")
 @RequestMapping("/season-plans")
@@ -44,6 +51,7 @@ public class BoundedReadController {
   private final ReportHistoryQueries reports;
   private final SeasonDashboard dashboard;
 
+  /** Creates a bounded read controller with its required collaborators. */
   public BoundedReadController(
       CurrentActorProvider actors,
       UserReferenceQueries users,
@@ -65,6 +73,7 @@ public class BoundedReadController {
     this.dashboard = dashboard;
   }
 
+  /** Searches for the season browse queries matching the supplied criteria. */
   @GetMapping("/search")
   public QueryPage<SeasonBrowseQueries.Summary> search(
       @RequestParam(required = false) SeasonPlanStatus status,
@@ -79,6 +88,7 @@ public class BoundedReadController {
         new QueryPage.Request(limit, offset));
   }
 
+  /** Returns the material. */
   @GetMapping("/{id}/material-history/page")
   public QueryPage<MaterialRevision> material(
       @PathVariable UUID id,
@@ -87,6 +97,7 @@ public class BoundedReadController {
     return seasons.materialHistory(id, activeActor(), new QueryPage.Request(limit, offset));
   }
 
+  /** Returns the tasks. */
   @GetMapping("/{id}/tasks/page")
   public QueryPage<TaskFacts> tasks(
       @PathVariable UUID id,
@@ -104,6 +115,7 @@ public class BoundedReadController {
     return tasks.page(id, status, talent, assignee, page);
   }
 
+  /** Returns the incidents. */
   @GetMapping("/{id}/incidents/page")
   public QueryPage<MagicIncident> incidents(
       @PathVariable UUID id,
@@ -115,6 +127,7 @@ public class BoundedReadController {
     return incidents.search(id, severity, status, new QueryPage.Request(limit, offset));
   }
 
+  /** Returns the responses. */
   @GetMapping("/{id}/response-history/page")
   public QueryPage<ResponseCommands.Change> responses(
       @PathVariable UUID id,
@@ -125,6 +138,7 @@ public class BoundedReadController {
     return responseHistory.history(id, incidentId, new QueryPage.Request(limit, offset));
   }
 
+  /** Returns the measurements. */
   @GetMapping("/{id}/measurements/page")
   public QueryPage<MetricHistoryQueries.Item> measurements(
       @PathVariable UUID id,
@@ -143,6 +157,7 @@ public class BoundedReadController {
         new QueryPage.Request(limit, offset));
   }
 
+  /** Returns the reports. */
   @GetMapping("/{id}/reports/page")
   public QueryPage<ReportHistoryQueries.Entry> reports(
       @PathVariable UUID id,
@@ -151,6 +166,7 @@ public class BoundedReadController {
     return reports.historyPage(id, activeActor(), new QueryPage.Request(limit, offset));
   }
 
+  /** Returns the dashboard. */
   @GetMapping("/{id}/dashboard")
   public SeasonDashboard.Snapshot dashboard(
       @PathVariable UUID id,
@@ -162,6 +178,7 @@ public class BoundedReadController {
         id, new QueryPage.Request(limit, incidentOffset), new QueryPage.Request(limit, taskOffset));
   }
 
+  /** Returns the legacy metadata. */
   @ExceptionHandler(LegacyExecutionMetadataException.class)
   @ResponseStatus(HttpStatus.CONFLICT)
   public Map<String, String> legacyMetadata() {
@@ -182,13 +199,16 @@ public class BoundedReadController {
 
   private CurrentActor activeActor() {
     var actor = actors.currentActor();
-    if (users.findActiveUser(actor.userId()).isEmpty())
+    if (users.findActiveUser(actor.userId()).isEmpty()) {
       throw new AccessDeniedException("active account is required");
+    }
     return actor;
   }
 
   private MetricDefinition metricDefinition(String key) {
-    if (key == null) return null;
+    if (key == null) {
+      return null;
+    }
     try {
       return MetricDefinition.forKey(key);
     } catch (IllegalArgumentException unknown) {

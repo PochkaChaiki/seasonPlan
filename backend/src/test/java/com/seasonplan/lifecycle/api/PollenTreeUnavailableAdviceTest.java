@@ -1,7 +1,8 @@
 package com.seasonplan.lifecycle.api;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.seasonplan.pollen.api.PollenTreeUnavailableException;
 import com.seasonplan.workflows.adapter.in.web.LifecycleExceptionHandler;

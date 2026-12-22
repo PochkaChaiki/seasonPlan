@@ -9,9 +9,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 
+/** Shared helpers for service. */
 public final class ServiceSupport {
   private ServiceSupport() {}
 
+  /** Returns the plan. */
   public static SeasonPlan plan(SeasonPlanRepository plans, UUID id, SeasonPlanStatus... allowed) {
     SeasonPlan plan =
         plans.findById(id).orElseThrow(() -> new NotFoundException("season plan not found: " + id));
@@ -19,6 +21,7 @@ public final class ServiceSupport {
     return plan;
   }
 
+  /** Rejects the service support. */
   public static void reject(String field, String message) {
     LinkedHashMap<String, List<String>> errors = new LinkedHashMap<>();
     errors.put(field, List.of(message));
@@ -55,9 +58,13 @@ public final class ServiceSupport {
             plan.updatedAt(),
             plan.approvalConditions(),
             plan.materialRevisionStamp());
-    if (plan.executionRules() != null) copy.pinExecutionRules(plan.executionRules());
+    if (plan.executionRules() != null) {
+      copy.pinExecutionRules(plan.executionRules());
+    }
     copy.setSchedule(plan.schedule());
-    if (plan.editVersion() != null) copy.restoreEditVersion(plan.editVersion());
+    if (plan.editVersion() != null) {
+      copy.restoreEditVersion(plan.editVersion());
+    }
     return copy;
   }
 }

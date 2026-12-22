@@ -19,6 +19,7 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.InvalidCsrfTokenException;
 import org.springframework.security.web.csrf.MissingCsrfTokenException;
 
+/** Spring wiring for security. */
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfiguration {

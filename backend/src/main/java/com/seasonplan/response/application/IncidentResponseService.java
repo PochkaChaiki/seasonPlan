@@ -35,6 +35,7 @@ public class IncidentResponseService {
   private final AuditTrail audit;
   private final Clock clock;
 
+  /** Creates an incident response service with its required collaborators. */
   public IncidentResponseService(
       SeasonQueries seasons,
       SeasonLifecycle lifecycle,
@@ -56,10 +57,12 @@ public class IncidentResponseService {
     this.clock = clock;
   }
 
+  /** Reports whether the incident response has a critical condition. */
   public boolean hasCriticalCondition(UUID planId) {
     return IncidentResponsePolicy.hasCritical(incidents.forPlan(planId));
   }
 
+  /** Registers the incident. */
   public MagicIncident registerIncident(
       UUID planId,
       MagicIncident.Type type,
@@ -71,6 +74,7 @@ public class IncidentResponseService {
         planId, type, rules.severityFor(type), cause, consequences, role, actorId);
   }
 
+  /** Registers an incident with a previously determined classification. */
   public MagicIncident registerClassified(
       UUID planId,
       MagicIncident.Type type,
@@ -134,6 +138,7 @@ public class IncidentResponseService {
         });
   }
 
+  /** Overrides the severity. */
   public MagicIncident overrideSeverity(
       UUID id, MagicIncident.Severity severity, String reason, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.OVERRIDE_SEVERITY);
@@ -158,6 +163,7 @@ public class IncidentResponseService {
         });
   }
 
+  /** Creates the action. */
   public CorrectionAction createAction(
       UUID planId,
       UUID incidentId,
@@ -171,8 +177,9 @@ public class IncidentResponseService {
         planId,
         () -> {
           mutablePlan(planId);
-          if (incidentId != null)
+          if (incidentId != null) {
             IncidentResponsePolicy.requireIncidentPlan(planId, incident(incidentId));
+          }
           UUID id = UUID.randomUUID();
           CorrectionAction action =
               CorrectionAction.open(
@@ -193,6 +200,7 @@ public class IncidentResponseService {
         });
   }
 
+  /** Changes the action. */
   public CorrectionAction changeAction(
       UUID id, CorrectionAction.Status status, String reason, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.CHANGE_CORRECTION);
@@ -214,6 +222,7 @@ public class IncidentResponseService {
         });
   }
 
+  /** Resolves the incident. */
   public MagicIncident resolveIncident(UUID id, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.RESOLVE_INCIDENT);
     return transactions.execute(
@@ -236,6 +245,7 @@ public class IncidentResponseService {
         });
   }
 
+  /** Reopens the incident. */
   public MagicIncident reopenIncident(UUID id, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.REOPEN_INCIDENT);
     return transactions.execute(
@@ -258,6 +268,7 @@ public class IncidentResponseService {
         });
   }
 
+  /** Queues escalation notices for overdue correction actions. */
   public void escalateOverdue() {
     for (CorrectionAction candidate : actions.allOpen()) {
       transactions.execute(
@@ -283,12 +294,13 @@ public class IncidentResponseService {
 
   private void auditCriticalChange(UUID planId, boolean before, String actorId) {
     boolean after = hasCriticalCondition(planId);
-    if (before != after)
+    if (before != after) {
       audit.append(
           planId,
           AuditAction.SEASON_OPERATIONAL_DECISION,
           actorId,
           after ? "CRITICAL condition opened" : "CRITICAL condition cleared");
+    }
   }
 
   private void notifyIncident(MagicIncident incident, String event) {

@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -116,11 +116,24 @@ describe('persisted season plan access', () => {
     const user = userEvent.setup();
     renderApp();
     expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
+    expect(screen.getByText('01.01.2026, 00:00 (UTC)')).toHaveAttribute('datetime', '2026-01-01T00:00:00Z');
     expect(document.querySelector('img')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: `Открыть план ${persistedPlan.id}` })).toHaveAttribute('href', `/season-plans/${persistedPlan.id}`);
+    expect(screen.getByRole('link', { name: 'Открыть план' })).toHaveAttribute('href', `/season-plans/${persistedPlan.id}`);
     await user.click(screen.getByRole('button', { name: 'Обновить уведомления' }));
     expect(await screen.findByText('revised')).toBeInTheDocument();
     expect(fetch.mock.calls.filter(([url]) => String(url).endsWith('/notifications'))).toHaveLength(2);
+  });
+
+  it('shows the participant a Russian prompt for a server assignment notice', async () => {
+    const actor = { id: 'participant', displayName: 'Участник', roles: ['FAIRY_PARTICIPANT'] };
+    mockAuthenticatedSession(actor, path => path.endsWith('/notifications') ? Response.json([{
+      eventId: 'confirmation-request', eventType: 'ASSIGNMENT_CONFIRMATION_REQUESTED',
+      seasonPlanId: persistedPlan.id, message: 'A task assignment was proposed for your confirmation'
+    }]) : new Response(null, { status: 403 }));
+    renderApp();
+    expect(await screen.findByText('Подтвердите назначение в задачах сезона.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Открыть задачи сезона' }))
+      .toHaveAttribute('href', `/season-plans/${persistedPlan.id}/tasks`);
   });
 
   it('reports notification fetch failures and allows refresh', async () => {
@@ -155,7 +168,7 @@ describe('persisted season plan access', () => {
     const user = userEvent.setup();
 
     renderApp();
-    const openReview = await screen.findByRole('link', { name: `Согласование плана ${plan.id}` });
+    const openReview = await screen.findByRole('link', { name: 'Согласование' });
     expect(openReview).toHaveAttribute('href', `/season-plans/${plan.id}/review`);
     await user.click(openReview);
 
@@ -180,7 +193,7 @@ describe('persisted season plan access', () => {
     });
 
     renderApp();
-    const openPreparation = await screen.findByRole('link', { name: `Подготовка плана ${plan.id}` });
+    const openPreparation = await screen.findByRole('link', { name: 'Подготовка' });
     expect(openPreparation).toHaveAttribute('href', `/season-plans/${plan.id}/preparation`);
   });
 
@@ -194,7 +207,7 @@ describe('persisted season plan access', () => {
     });
     const user = userEvent.setup();
     renderApp();
-    await screen.findByRole('link', { name: `Открыть план ${plan.id}` });
+    await screen.findByRole('link', { name: 'Весна — Northern Forest' });
     await user.type(screen.getByLabelText('Поиск'), 'Север');
     await user.selectOptions(screen.getByLabelText('Статус'), 'ACTIVE');
     await user.type(screen.getByLabelText('Территория'), 'Лес');
@@ -221,12 +234,12 @@ describe('persisted season plan access', () => {
       return new Response(null, { status: 404 });
     });
     renderApp(`/season-plans/${plan.id}`);
-    expect(await screen.findByText('Активен (ACTIVE)')).toBeInTheDocument();
-    expect(await screen.findByText('Критическое операционное условие')).toBeInTheDocument();
+    expect(await screen.findByText('Активен')).toBeInTheDocument();
+    expect(await screen.findByText('Критический инцидент')).toBeInTheDocument();
     expect(screen.getByText('Резкий мороз', { exact: false })).toBeInTheDocument();
     expect(screen.getByText('Проверить поля')).toBeInTheDocument();
     expect(screen.getByText(/18/)).toBeInTheDocument();
-    expect(screen.queryByText('Черновик (DRAFT)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Черновик')).not.toBeInTheDocument();
   });
 
   it('lets a pollen guardian find the ritual evidence screen for an approved plan', async () => {
@@ -262,13 +275,16 @@ describe('persisted season plan access', () => {
     expect(screen.queryByRole('heading', { name: 'Страница не найдена' })).not.toBeInTheDocument();
   });
 
-  it('lets a participant open tasks by a known season identifier without broad plan discovery', async () => {
+  it('opens a known participant tasks link directly without asking for a plan ID', async () => {
     const actor = { id: 'participant', displayName: 'Участник', roles: ['FAIRY_PARTICIPANT'] };
-    mockAuthenticatedSession(actor, () => Response.json([]));
-    const user = userEvent.setup();
-    renderApp();
-    await user.type(await screen.findByLabelText('Идентификатор плана'), persistedPlan.id);
-    expect(screen.getByRole('link', { name: 'Открыть задачи сезона' })).toHaveAttribute('href', `/season-plans/${persistedPlan.id}/tasks`);
+    const fetch = mockAuthenticatedSession(actor, path => path.includes('/tasks/page?')
+      ? Response.json({ items: [], hasMore: false }) : new Response(null, { status: 403 }));
+    renderApp(`/season-plans/${persistedPlan.id}/tasks`);
+    expect(await screen.findByText('Задачи не найдены.')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /идентификатор/i })).not.toBeInTheDocument();
+    const paths = fetch.mock.calls.map(([url]) => String(url));
+    expect(paths.some(path => path.includes(`/season-plans/${persistedPlan.id}/tasks/page?`))).toBe(true);
+    expect(paths.some(path => path.endsWith(`/season-plans/${persistedPlan.id}`))).toBe(false);
   });
 
   it('does not request plan discovery for a participant-only account and links inbox items to tasks', async () => {
@@ -277,9 +293,10 @@ describe('persisted season plan access', () => {
       ? Response.json([{ eventId: 'assignment-event', eventType: 'ASSIGNMENT_PROPOSED', message: 'Ваше назначение', seasonPlanId: persistedPlan.id }])
       : new Response(null, { status: 403 }));
     renderApp();
-    expect(await screen.findByRole('link', { name: `Открыть план ${persistedPlan.id}` }))
+    expect(await screen.findByRole('link', { name: 'Открыть задачи сезона' }))
       .toHaveAttribute('href', `/season-plans/${persistedPlan.id}/tasks`);
     expect(fetch.mock.calls.some(([url]) => String(url).includes('/season-plans'))).toBe(false);
+    expect(screen.queryByRole('textbox', { name: /идентификатор/i })).not.toBeInTheDocument();
   });
 });
 
@@ -302,15 +319,19 @@ describe('authentication administration', () => {
   beforeEach(() => { sessionStorage.clear(); vi.restoreAllMocks(); });
 
   it('shows the administration link only to an administrator and sends user registration with CSRF', async () => {
-    const fetch = mockAuthenticatedSession(admin, (path) => path.endsWith('/admin/users')
-      ? new Response(JSON.stringify({ id: 'new-user', username: 'fairy' }), { status: 201, headers: { 'Content-Type': 'application/json' } })
-      : new Response('', { status: 404 }));
+    const fetch = mockAuthenticatedSession(admin, (path) => {
+      if (path.endsWith('/admin/users')) return Response.json({ id: 'new-user', username: 'fairy' }, { status: 201 });
+      if (path.includes('/admin/users?')) return Response.json({ items: [], hasMore: false });
+      return new Response(null, { status: 404 });
+    });
     const user = userEvent.setup();
     renderApp();
     await user.click(await screen.findByRole('link', { name: 'Управление пользователями' }));
+    await user.click(await screen.findByRole('link', { name: 'Создать пользователя' }));
     await user.type(screen.getByLabelText('Имя пользователя'), 'fairy');
     await user.type(screen.getByLabelText('Отображаемое имя'), 'Новая фея');
-    await user.type(screen.getByLabelText('Пароль'), 'Secret-password-123');
+    await user.type(screen.getByLabelText('Новый пароль'), 'Secret-password-123');
+    await user.type(screen.getByLabelText('Введите новый пароль ещё раз'), 'Secret-password-123');
     await user.click(screen.getByLabelText('Планировщик сезона'));
     await user.click(screen.getByRole('button', { name: 'Создать пользователя' }));
 
@@ -321,7 +342,7 @@ describe('authentication administration', () => {
   });
 
   it('hides administrator navigation and denies the registration route to an ordinary user', async () => {
-    mockAuthenticatedSession({ ...admin, administrator: false });
+    mockAuthenticatedSession({ ...admin, username: 'dev_admin', administrator: false });
     renderApp('/admin/users');
     expect(await screen.findByRole('heading', { name: 'Доступ запрещен' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Управление пользователями' })).not.toBeInTheDocument();
@@ -332,17 +353,19 @@ describe('authentication administration', () => {
       ? new Response(JSON.stringify({ message: 'Проверьте введенные данные', errors: { username: ['Имя уже занято'] } }), { status: 400, headers: { 'Content-Type': 'application/json' } })
       : new Response('', { status: 404 }));
     const user = userEvent.setup();
-    renderApp('/admin/users');
+    renderApp('/admin/users/new');
     await screen.findByRole('heading', { name: 'Регистрация пользователя' });
     await user.click(screen.getByRole('button', { name: 'Создать пользователя' }));
     expect(await screen.findByText('Выберите хотя бы одну роль.')).toBeInTheDocument();
     await user.type(screen.getByLabelText('Имя пользователя'), 'fairy');
     await user.type(screen.getByLabelText('Отображаемое имя'), 'Новая фея');
-    await user.type(screen.getByLabelText('Пароль'), 'Secret-password-123');
+    await user.type(screen.getByLabelText('Новый пароль'), 'Secret-password-123');
+    await user.type(screen.getByLabelText('Введите новый пароль ещё раз'), 'Secret-password-123');
     await user.click(screen.getByLabelText('Планировщик сезона'));
     await user.click(screen.getByRole('button', { name: 'Создать пользователя' }));
     expect(await screen.findByText('Имя уже занято')).toBeInTheDocument();
-    expect(screen.getByLabelText('Пароль')).toHaveValue('');
+    expect(screen.getByLabelText('Новый пароль')).toHaveValue('');
+    expect(screen.getByLabelText('Введите новый пароль ещё раз')).toHaveValue('');
   });
 
   it('changes own credentials with CSRF and returns to login after session invalidation', async () => {
@@ -355,6 +378,7 @@ describe('authentication administration', () => {
     await user.clear(screen.getByLabelText('Имя пользователя'));
     await user.type(screen.getByLabelText('Имя пользователя'), 'new-admin');
     await user.type(screen.getByLabelText('Новый пароль'), 'New-secret-123');
+    await user.type(screen.getByLabelText('Введите новый пароль ещё раз'), 'New-secret-123');
     await user.click(screen.getByRole('button', { name: 'Сохранить учетные данные' }));
 
     expect(await screen.findByRole('heading', { name: 'Вход в систему' })).toBeInTheDocument();
@@ -369,14 +393,14 @@ describe('authentication administration', () => {
   it('rejects a password shorter than 12 characters in both forms without sending a command', async () => {
     const registrationFetch = mockAuthenticatedSession(admin);
     const user = userEvent.setup();
-    renderApp('/admin/users');
+    renderApp('/admin/users/new');
     await screen.findByRole('heading', { name: 'Регистрация пользователя' });
     await user.type(screen.getByLabelText('Имя пользователя'), 'fairy');
     await user.type(screen.getByLabelText('Отображаемое имя'), 'Новая фея');
-    await user.type(screen.getByLabelText('Пароль'), 'короткий');
+    await user.type(screen.getByLabelText('Новый пароль'), 'короткий');
     await user.click(screen.getByLabelText('Планировщик сезона'));
     await user.click(screen.getByRole('button', { name: 'Создать пользователя' }));
-    expect(await screen.findByText('Пароль должен содержать не менее 12 символов и не более 72 байт UTF-8.')).toBeInTheDocument();
+    expect(await screen.findByText('Введите не менее 12 символов.')).toBeInTheDocument();
     expect(registrationFetch.mock.calls.some(([url, options]) => String(url).endsWith('/admin/users') && options.method === 'POST')).toBe(false);
 
     cleanup();
@@ -387,7 +411,7 @@ describe('authentication administration', () => {
     await user.type(screen.getByLabelText('Текущий пароль'), 'Old-secret');
     await user.type(screen.getByLabelText('Новый пароль'), 'короткий');
     await user.click(screen.getByRole('button', { name: 'Сохранить учетные данные' }));
-    expect(await screen.findByText('Пароль должен содержать не менее 12 символов и не более 72 байт UTF-8.')).toBeInTheDocument();
+    expect(await screen.findByText('Введите не менее 12 символов.')).toBeInTheDocument();
     expect(credentialFetch.mock.calls.some(([url, options]) => String(url).endsWith('/auth/me/credentials') && options.method === 'PUT')).toBe(false);
   });
 
@@ -399,7 +423,193 @@ describe('authentication administration', () => {
     await user.type(screen.getByLabelText('Текущий пароль'), 'Old-secret');
     await user.type(screen.getByLabelText('Новый пароль'), 'я'.repeat(37));
     await user.click(screen.getByRole('button', { name: 'Сохранить учетные данные' }));
-    expect(await screen.findByText('Пароль должен содержать не менее 12 символов и не более 72 байт UTF-8.')).toBeInTheDocument();
+    expect(await screen.findByText('Пароль слишком длинный. Сократите его.')).toBeInTheDocument();
     expect(fetch.mock.calls.some(([url, options]) => String(url).endsWith('/auth/me/credentials') && options.method === 'PUT')).toBe(false);
+  });
+});
+
+describe('account directory and safe deactivation', () => {
+  const account = { id: '22222222-2222-4222-8222-222222222222', username: 'fairy', displayName: 'Новая фея',
+    roles: ['FAIRY_PLANNER', 'POLLEN_GUARDIAN'], enabled: true, administrator: false };
+  const command = `/api/admin/users/${account.id}/deactivate`;
+  beforeEach(() => { sessionStorage.clear(); vi.restoreAllMocks(); });
+  afterEach(cleanup);
+
+  it.each([404, 405, 503])('keeps account creation available when account listing returns %s', async status => {
+    const fetch = mockAuthenticatedSession(admin, () => new Response(null, { status }));
+    const user = userEvent.setup();
+    renderApp('/admin/users');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Список учётных записей недоступен.*Создать пользователя/);
+    expect(screen.queryByText('Учётные записи не найдены.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Отключить учётную запись/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Создать пользователя' }));
+    expect(await screen.findByRole('heading', { name: 'Регистрация пользователя' })).toBeVisible();
+    expect(fetch.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(0);
+  });
+
+  it.each([404, 405, 503])('does not claim deactivation after an unavailable response (%s)', async status => {
+    const fetch = mockAuthenticatedSession(admin, path => path === command ? new Response(null, { status })
+      : Response.json({ items: [account], hasMore: false }));
+    const user = userEvent.setup();
+    renderApp('/admin/users');
+    await user.click(await screen.findByRole('button', { name: /Отключить учётную запись/ }));
+    await user.click(screen.getByRole('button', { name: 'Подтвердить отключение' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Отключение недоступно.*Обратитесь к администратору/);
+    expect(screen.getByText('Активна')).toBeVisible();
+    expect(screen.queryByText(/История сохранена/)).not.toBeInTheDocument();
+    expect(fetch.mock.calls.filter(([url, options]) => url === command && options.method === 'POST')).toHaveLength(1);
+  });
+
+  it('pages accounts, protects self and other administrators, and deactivates only after confirmation', async () => {
+    let enabled = true;
+    const fetch = mockAuthenticatedSession(admin, (path, options) => {
+      if (path === command && options.method === 'POST') { enabled = false; return new Response(null, { status: 204 }); }
+      if (path.endsWith('?limit=50&offset=0')) return Response.json({ items: [
+        { ...admin, enabled: true }, { ...admin, id: 'other-admin', displayName: 'Другой администратор', enabled: true },
+        { ...account, enabled }
+      ], hasMore: true });
+      if (path.endsWith('?limit=50&offset=50')) return Response.json({ items: [], hasMore: false });
+      return new Response(null, { status: 404 });
+    });
+    const user = userEvent.setup();
+    renderApp('/admin/users');
+    await screen.findByText('Новая фея');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByText('Свою учётную запись нельзя отключить.')).toBeVisible();
+    expect(screen.getByText('Системного администратора нельзя отключить.')).toBeVisible();
+    expect(screen.getByText(/Планировщик сезона, Хранитель пыльцы/)).toBeVisible();
+    expect(document.body).not.toHaveTextContent(account.id);
+    await user.click(screen.getByRole('button', { name: 'Следующая страница' }));
+    expect(await screen.findByText('Учётные записи не найдены.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Следующая страница' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Предыдущая страница' }));
+    const open = await screen.findByRole('button', { name: /Отключить учётную запись/ });
+    await user.click(open);
+    const cancel = screen.getByRole('button', { name: 'Отмена' });
+    expect(cancel).toHaveFocus();
+    expect(fetch.mock.calls.filter(([url]) => url === command)).toHaveLength(0);
+    await user.click(cancel);
+    expect(open).toHaveFocus();
+    await user.click(open);
+    await user.click(screen.getByRole('button', { name: 'Подтвердить отключение' }));
+    expect(await screen.findByText('Отключена')).toBeVisible();
+    expect(screen.getByText('Новая фея')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Отключить учётную запись/ })).not.toBeInTheDocument();
+    const calls = fetch.mock.calls.filter(([url]) => url === command);
+    expect(calls).toHaveLength(1);
+    expect(calls[0][1]).toMatchObject({ method: 'POST', headers: { 'X-XSRF-TOKEN': 'csrf' }, body: '{"confirmed":true}' });
+  });
+
+  it.each([
+    ['ACCOUNT_HAS_UNRESOLVED_ASSIGNMENTS', /Переназначьте незавершённые задачи/],
+    ['ACCOUNT_HAS_UNRESOLVED_CORRECTIONS', /Завершите или отмените открытые коррекции/],
+    ['ACCOUNT_HAS_UNRESOLVED_PLANS', /Завершите согласование планов, созданных этим пользователем/],
+    ['ACCOUNT_PROTECTED', /Нельзя отключить свою учётную запись или запись системного администратора/],
+    ['FUTURE_WORK_CONFLICT', /Проверьте незавершённую работу пользователя/]
+  ])('shows the specific next step for %s and keeps the account active', async (code, message) => {
+    mockAuthenticatedSession(admin, path => path === command ? Response.json({ code, message: 'Conflict' }, { status: 409 })
+      : Response.json({ items: [account], hasMore: false }));
+    const user = userEvent.setup();
+    renderApp('/admin/users');
+    await user.click(await screen.findByRole('button', { name: /Отключить учётную запись/ }));
+    await user.click(screen.getByRole('button', { name: 'Подтвердить отключение' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByText('Активна')).toBeVisible();
+  });
+
+  it.each([
+    ['/admin/users/new', 'Регистрация пользователя', 'Создать пользователя'],
+    ['/profile/security', 'Профиль и безопасность', 'Сохранить учетные данные']
+  ])('requires exact confirmation before sending a command from %s', async (route, heading, submit) => {
+    const fetch = mockAuthenticatedSession(admin);
+    const user = userEvent.setup();
+    renderApp(route);
+    await screen.findByRole('heading', { name: heading });
+    if (route.startsWith('/admin')) {
+      await user.type(screen.getByLabelText('Имя пользователя'), 'fairy');
+      await user.type(screen.getByLabelText('Отображаемое имя'), 'Новая фея');
+      await user.click(screen.getByLabelText('Планировщик сезона'));
+    } else await user.type(screen.getByLabelText('Текущий пароль'), 'Old-secret');
+    const password = screen.getByLabelText('Новый пароль');
+    await user.type(password, 'Длинный Secret ');
+    const repeat = screen.getByLabelText('Введите новый пароль ещё раз');
+    expect(repeat).toBeRequired();
+    await user.click(screen.getByRole('button', { name: submit }));
+    expect(repeat).toHaveAccessibleDescription('Введите новый пароль ещё раз.');
+    await user.type(repeat, 'Длинный Secret');
+    await user.click(screen.getByRole('button', { name: submit }));
+    expect(repeat).toHaveAccessibleDescription('Пароли не совпадают. Введите одинаковые пароли.');
+    expect(fetch.mock.calls.filter(([, options]) => ['POST', 'PUT'].includes(options.method))).toHaveLength(0);
+    expect(password).toHaveAccessibleDescription(/72.*латинских.*36.*русских.*зависит/i);
+  });
+});
+
+describe('protected session expiry', () => {
+  beforeEach(() => { sessionStorage.clear(); vi.restoreAllMocks(); });
+  afterEach(cleanup);
+
+  it('distinguishes login failure from protected 401 and never replays a protected mutation', async () => {
+    const actor = { ...admin, displayName: 'Егор', roles: ['TALENT_COORDINATOR', 'POLLEN_GUARDIAN', 'FAIRY_PLANNER', 'CHIEF_GUARDIAN'], administrator: false };
+    let attempts = 0;
+    const fetch = mockAuthenticatedSession(actor, path => {
+      if (path.endsWith('/auth/login')) return ++attempts === 1 ? new Response(null, { status: 401 }) : Response.json(actor);
+      if (path.endsWith('/auth/me/credentials')) return new Response(null, { status: 401 });
+      return new Response(null, { status: 403 });
+    });
+    const user = userEvent.setup();
+    renderApp('/profile/security');
+    await screen.findByRole('heading', { name: 'Профиль и безопасность' });
+    const nav = screen.getByRole('navigation', { name: 'Учетная запись' });
+    expect(within(nav).getByRole('link', { name: 'Журнал аудита' })).toBeVisible();
+    expect(within(nav).queryByRole('link', { name: 'Управление пользователями' })).not.toBeInTheDocument();
+    sessionStorage.setItem('seasonPlan.workflow', 'stale sensitive snapshot');
+    sessionStorage.setItem('seasonPlan.pollenRequestIntents', 'scoped pending command');
+    await user.type(screen.getByLabelText('Текущий пароль'), 'Old-secret');
+    await user.type(screen.getByLabelText('Новый пароль'), 'New-secret-123');
+    await user.type(screen.getByLabelText('Введите новый пароль ещё раз'), 'New-secret-123');
+    await user.click(screen.getByRole('button', { name: 'Сохранить учетные данные' }));
+    expect(await screen.findByRole('heading', { name: 'Вход в систему' })).toBeVisible();
+    expect(screen.getByText('Сеанс завершён. Войдите снова.')).toBeVisible();
+    expect(screen.queryByText(/Егор/)).not.toBeInTheDocument();
+    expect(sessionStorage.getItem('seasonPlan.workflow')).toBeNull();
+    expect(sessionStorage.getItem('seasonPlan.pollenRequestIntents')).toBe('scoped pending command');
+    await user.type(screen.getByLabelText('Имя пользователя'), 'egor');
+    await user.type(screen.getByLabelText('Пароль'), 'wrong');
+    await user.click(screen.getByRole('button', { name: 'Войти' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Неверное имя пользователя или пароль.');
+    await user.clear(screen.getByLabelText('Пароль'));
+    await user.type(screen.getByLabelText('Пароль'), 'correct');
+    await user.click(screen.getByRole('button', { name: 'Войти' }));
+    await screen.findByRole('heading', { name: 'Профиль и безопасность' });
+    expect(screen.getByLabelText('Текущий пароль')).toHaveValue('');
+    expect(screen.getByLabelText('Новый пароль')).toHaveValue('');
+    expect(fetch.mock.calls.filter(([url]) => url.endsWith('/auth/me/credentials'))).toHaveLength(1);
+  });
+
+  it('recovers the session on a protected report download without creating an attachment', async () => {
+    const plan = { id: 'report-plan', status: 'ACTIVE', seasonType: 'SPRING', targetTerritories: [] };
+    const report = { id: 'report', version: 1, title: 'Итог', status: 'APPROVED', snapshot: {}, blockers: [] };
+    const fetch = mockAuthenticatedSession({ ...admin, roles: ['CHIEF_GUARDIAN'] }, path => {
+      if (path.endsWith('/report-plan')) return Response.json(plan);
+      if (path.includes('/reports/page')) return Response.json({ items: [report], hasMore: false });
+      if (path.endsWith('/versions/1')) return Response.json(report);
+      if (path.endsWith('/kpis')) return Response.json({ roleKpis: [] });
+      if (path.includes('/export?')) return new Response(null, { status: 401 });
+      return new Response(null, { status: 404 });
+    });
+    const user = userEvent.setup();
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click');
+    renderApp('/season-plans/report-plan/reports');
+    await user.click(await screen.findByRole('button', { name: /Скачать PDF/ }));
+    expect(await screen.findByRole('heading', { name: 'Вход в систему' })).toBeVisible();
+    expect(fetch.mock.calls.filter(([url]) => url.includes('/export?'))).toHaveLength(1);
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it('keeps the session and shows an ordinary 403', async () => {
+    mockAuthenticatedSession(admin, () => Response.json({ code: 'ACCESS_DENIED' }, { status: 403 }));
+    renderApp('/admin/users');
+    expect(await screen.findByRole('alert')).toHaveTextContent('У вас нет прав на эту операцию.');
+    expect(screen.queryByRole('heading', { name: 'Вход в систему' })).not.toBeInTheDocument();
   });
 });

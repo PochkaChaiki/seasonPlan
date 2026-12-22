@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.Instant;
 import java.util.UUID;
 
+/** Immutable record of an auditable action and its actor, subject, and time. */
 public record AuditLogEntry(
     UUID id,
     UUID seasonPlanId,
@@ -12,6 +13,7 @@ public record AuditLogEntry(
     Instant createdAt,
     String comment,
     @JsonIgnore String objectId) {
+  /** Initializes the audit log entry and validates its inputs. */
   public AuditLogEntry(
       UUID id,
       UUID seasonPlanId,

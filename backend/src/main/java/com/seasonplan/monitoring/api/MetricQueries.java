@@ -6,5 +6,6 @@ import java.util.UUID;
 
 /** Frozen lists of supported immutable ClimateMetric records, including nested immutable values. */
 public interface MetricQueries {
+  /** Resolves the climate metric for the supplied plan. */
   List<ClimateMetric> forPlan(UUID planId);
 }

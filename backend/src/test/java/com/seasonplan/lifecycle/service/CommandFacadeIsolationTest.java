@@ -1,24 +1,30 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.identity.api.ActorRole;
 import com.seasonplan.season.api.SeasonDraft;
 import com.seasonplan.shared.domain.DomainValidationException;
 import com.seasonplan.work.api.TaskDraft;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class CommandFacadeIsolationTest {
   @Test
   void seasonInputAndCommandResultAreDetachedAndInvalidValuesReachDomainValidation() {
-    var f = SeasonPlanTestFixture.create();
+    final var f = SeasonPlanTestFixture.create();
     var draft = SeasonPlanTestFixture.validPlanDraft("planner");
     var territories = new ArrayList<>(draft.targetTerritories());
     var targets = new HashMap<>(draft.targetClimateMetrics());
     var windows = new ArrayList<>(draft.timeWindows());
     var parameters = new HashMap<>(draft.naturalPhenomenonParameters());
-    var input = new SeasonDraft(draft.seasonType(), territories, windows, parameters, targets);
+    final var input =
+        new SeasonDraft(draft.seasonType(), territories, windows, parameters, targets);
     territories.clear();
     targets.clear();
     windows.clear();

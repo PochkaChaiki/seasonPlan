@@ -12,6 +12,7 @@ import java.util.UUID;
  * provider owns stock, reservations and consumption. SeasonPlan never persists reservation state.
  */
 public interface PollenTreeClient {
+  /** Summary for Pollen Tree client. */
   record Summary(
       UUID reservationId, BigDecimal confirmedGrams, BigDecimal actualGrams, String version) {
     public Summary {
@@ -25,6 +26,7 @@ public interface PollenTreeClient {
     }
   }
 
+  /** Cancellation clearance for Pollen Tree client. */
   record CancellationClearance(
       UUID planId, String providerVersion, String receiptId, boolean clear) {
     public CancellationClearance {
@@ -32,8 +34,9 @@ public interface PollenTreeClient {
       if (providerVersion == null
           || providerVersion.isBlank()
           || receiptId == null
-          || receiptId.isBlank())
+          || receiptId.isBlank()) {
         throw new IllegalArgumentException("Authoritative cancellation evidence required");
+      }
     }
   }
 
@@ -45,14 +48,18 @@ public interface PollenTreeClient {
     return Optional.empty();
   }
 
+  /** Returns the amendment client. */
   default Optional<PollenAmendmentClient> amendmentClient() {
     return Optional.empty();
   }
 
+  /** Returns the capacity for Pollen Tree. */
   PollenCapacity capacity();
 
+  /** Finds a pollen reservation by ID. */
   Optional<PollenReservation> findById(UUID reservationId);
 
+  /** Finds the latest pollen reservation by season plan ID. */
   Optional<PollenReservation> findLatestBySeasonPlanId(UUID seasonPlanId);
 
   /** Latest non-superseded confirmed record; rejected replacements do not supersede it. */
@@ -75,11 +82,21 @@ public interface PollenTreeClient {
         seasonPlanId, requestId, legacyGrams(amount, "requestedAmount"), actorId);
   }
 
+  /** Same requestId/payload reuses the external reservation; changed payloads are rejected. */
+  PollenReservation requestReservation(
+      UUID seasonPlanId, UUID requestId, int requestedAmount, String actorId);
+
   /** Legacy implementations fail closed rather than round fractional confirmation evidence. */
   default PollenReservation confirmReservation(
       UUID id, BigDecimal amount, String comment, String actorId) {
     return confirmReservation(id, legacyGrams(amount, "confirmedAmount"), comment, actorId);
   }
+
+  /**
+   * Identical terminal decisions replay without another allocation; changed payloads are rejected.
+   */
+  PollenReservation confirmReservation(
+      UUID reservationId, int confirmedAmount, String comment, String actorId);
 
   private static int legacyGrams(BigDecimal amount, String field) {
     try {
@@ -90,29 +107,23 @@ public interface PollenTreeClient {
     }
   }
 
-  /** Same requestId/payload reuses the external reservation; changed payloads are rejected. */
-  PollenReservation requestReservation(
-      UUID seasonPlanId, UUID requestId, int requestedAmount, String actorId);
-
-  /**
-   * Identical terminal decisions replay without another allocation; changed payloads are rejected.
-   */
-  PollenReservation confirmReservation(
-      UUID reservationId, int confirmedAmount, String comment, String actorId);
-
+  /** Rejects the reservation. */
   PollenReservation rejectReservation(UUID reservationId, String comment, String actorId);
 
+  /** Supported values for event lookup status. */
   enum EventLookupStatus {
     ACCEPTED,
     ABSENT,
     UNKNOWN
   }
 
+  /** Event lookup for Pollen Tree client. */
   record EventLookup(
       EventLookupStatus status, com.seasonplan.pollen.domain.ConsumptionIntent.Receipt receipt) {
     public EventLookup {
-      if ((status == EventLookupStatus.ACCEPTED) != (receipt != null))
+      if ((status == EventLookupStatus.ACCEPTED) != (receipt != null)) {
         throw new IllegalArgumentException("lookup evidence mismatch");
+      }
     }
   }
 
@@ -121,6 +132,7 @@ public interface PollenTreeClient {
     return new EventLookup(EventLookupStatus.UNKNOWN, null);
   }
 
+  /** Returns the summary. */
   Optional<Summary> summary(UUID planId);
 
   /**

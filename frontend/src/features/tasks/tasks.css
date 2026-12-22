@@ -1,0 +1,50 @@
+.work-actions {
+  align-items: center;
+}
+
+.tasks-workspace .card {
+  gap: 12px;
+}
+
+.tasks-workspace .card h2,
+.tasks-workspace p {
+  margin-block: 0;
+}
+
+.tasks-workspace .field {
+  min-width: 0;
+  align-content: start;
+}
+
+.tasks-workspace .work-account {
+  gap: 6px;
+}
+
+.work-field-error {
+  color: #8b2d26;
+}
+
+.tasks-workspace input:not([type="checkbox"]),
+.tasks-workspace select,
+.tasks-workspace textarea {
+  width: 100%;
+}
+
+.tasks-workspace .work-editor {
+  scroll-margin-block-start: 12px;
+}
+
+.tasks-workspace table {
+  min-width: 640px;
+  overflow-wrap: anywhere;
+}
+
+.tasks-workspace caption {
+  padding-block: 6px;
+  text-align: left;
+  font-weight: 600;
+}
+
+.tasks-workspace td button {
+  margin: 3px 4px 3px 0;
+}

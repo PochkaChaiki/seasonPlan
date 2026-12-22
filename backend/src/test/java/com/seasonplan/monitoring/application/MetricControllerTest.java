@@ -1,13 +1,24 @@
 package com.seasonplan.monitoring.application;
 
-import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.seasonplan.identity.api.*;
-import com.seasonplan.monitoring.api.*;
-import com.seasonplan.workflows.adapter.in.web.*;
-import java.util.*;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActor;
+import com.seasonplan.identity.api.CurrentActorProvider;
+import com.seasonplan.monitoring.api.MetricIngestion;
+import com.seasonplan.monitoring.api.MetricPolicyUnavailableException;
+import com.seasonplan.workflows.adapter.in.web.LifecycleExceptionHandler;
+import com.seasonplan.workflows.adapter.in.web.MetricController;
+import com.seasonplan.workflows.adapter.in.web.OperationalRequestExceptionHandler;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -29,7 +40,10 @@ class MetricControllerTest {
             post("/season-plans/{id}/measurements", UUID.randomUUID())
                 .contentType("application/json")
                 .content(
-                    "{\"territory\":\"north\",\"source\":\"manual\",\"eventId\":\"one\",\"sourceVersion\":\"v1\",\"metric\":\"temperature\",\"unit\":\"CELSIUS\",\"value\":1,\"observedAt\":\"2026-01-01T00:00:00Z\"}"))
+                    "{\"territory\":\"north\",\"source\":\"manual\","
+                        + "\"eventId\":\"one\",\"sourceVersion\":\"v1\","
+                        + "\"metric\":\"temperature\",\"unit\":\"CELSIUS\",\"value\":1,"
+                        + "\"observedAt\":\"2026-01-01T00:00:00Z\"}"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("code").value("INVALID_OPERATIONAL_REQUEST"));
   }
@@ -50,7 +64,10 @@ class MetricControllerTest {
             post("/season-plans/{id}/measurements", UUID.randomUUID())
                 .contentType("application/json")
                 .content(
-                    "{\"territory\":\"north\",\"source\":\"manual\",\"eventId\":\"one\",\"sourceVersion\":\"v1\",\"metric\":\"temperature\",\"unit\":\"CELSIUS\",\"value\":1,\"observedAt\":\"2026-01-01T00:00:00Z\"}"))
+                    "{\"territory\":\"north\",\"source\":\"manual\","
+                        + "\"eventId\":\"one\",\"sourceVersion\":\"v1\","
+                        + "\"metric\":\"temperature\",\"unit\":\"CELSIUS\",\"value\":1,"
+                        + "\"observedAt\":\"2026-01-01T00:00:00Z\"}"))
         .andExpect(status().isServiceUnavailable())
         .andExpect(jsonPath("code").value("METRIC_POLICY_UNAVAILABLE"));
     verify(ingestion).record(any(), any(), eq(actor));

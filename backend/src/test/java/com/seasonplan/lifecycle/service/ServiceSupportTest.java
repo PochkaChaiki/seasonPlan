@@ -23,8 +23,9 @@ class ServiceSupportTest {
             .withProperty("seasonplan.execution-rules.version", "test")
             .withProperty("seasonplan.execution-rules.required-events", "launch");
     env.setProperty("seasonplan.incident-rules.version", "test-v1");
-    for (var type : MagicIncident.Type.values())
+    for (var type : MagicIncident.Type.values()) {
       env.setProperty("seasonplan.incident-rules.severity." + type.name(), "HIGH");
+    }
     for (MetricDefinition metric : MetricDefinition.values()) {
       String key = "seasonplan.execution-rules.metrics." + metric.key() + ".";
       env.setProperty(key + "tolerance", "2");

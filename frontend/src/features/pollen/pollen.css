@@ -1,0 +1,48 @@
+.pollen-page,
+.pollen-page .stack {
+  gap: 10px;
+}
+
+.pollen-page .card,
+.pollen-page .field {
+  min-width: 0;
+}
+
+.pollen-page .card {
+  padding: clamp(12px, 2vw, 18px);
+}
+
+.pollen-page :is(h2, p) {
+  margin: 0;
+}
+
+.pollen-page .button-row {
+  align-items: center;
+}
+
+.pollen-page .field,
+.pollen-page .pill {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.pollen-page .field input {
+  width: min(100%, 23rem);
+}
+
+.pollen-work {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  align-items: start;
+  gap: 10px;
+}
+
+.pollen-page .pollen-over,
+.pollen-page [aria-invalid="true"] {
+  border-color: #9c393b;
+}
+
+.pollen-page .pollen-over {
+  background: var(--rose);
+  font-weight: 700;
+}

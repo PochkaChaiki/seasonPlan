@@ -8,6 +8,7 @@ import com.seasonplan.season.api.SeasonFacts;
 /** Must classify the actual operation, not an HTTP supplied safety boolean. */
 @FunctionalInterface
 public interface EmergencyRestrictionPolicy {
+  /** Returns the decide. */
   Decision decide(
       SeasonFacts season, Attempt attempt, java.util.Set<ActorRole> roles, String actorId);
 }

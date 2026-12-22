@@ -1,14 +1,17 @@
 package com.seasonplan.season.application;
 
-import com.seasonplan.audit.api.*;
-import com.seasonplan.identity.api.*;
-import com.seasonplan.season.api.*;
+import com.seasonplan.audit.api.AuditTrail;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.season.api.EmergencyRestrictions;
+import com.seasonplan.season.api.SeasonFacts;
 import com.seasonplan.season.application.port.EmergencyRestrictionPolicy;
 
+/** Coordinates emergency restriction operations. */
 public final class EmergencyRestrictionService implements EmergencyRestrictions {
   private final EmergencyRestrictionPolicy policy;
   private final AuditTrail audit;
 
+  /** Creates an emergency restriction service from the supplied policy and audit. */
   public EmergencyRestrictionService(EmergencyRestrictionPolicy policy, AuditTrail audit) {
     this.policy = policy;
     this.audit = audit;

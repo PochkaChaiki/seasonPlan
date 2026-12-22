@@ -39,6 +39,28 @@ test('synthetic identity uses captured credentials, rejects wrong passwords and 
   assert.equal((await request('/auth/login', 'POST', { username: 'synthetic-renamed', password: 'new-synthetic-password' })).status, 200);
 });
 
+test('account listing and deactivation retain the account but reject further authentication', async () => {
+  const { api, request } = await fixture();
+  const credentials = { username: 'egor', displayName: 'Егор', password: 'synthetic-password-egor',
+    roles: ['TALENT_COORDINATOR', 'POLLEN_GUARDIAN', 'FAIRY_PLANNER', 'CHIEF_GUARDIAN'] };
+  const created = (await request('/admin/users', 'POST', credentials)).json;
+  const summary = { id: created.id, username: credentials.username, displayName: 'Егор', roles: credentials.roles,
+    administrator: false, enabled: true };
+  assert.deepEqual((await request('/admin/users?limit=1&offset=0')).json, { items: [summary], hasMore: true });
+  const command = `/admin/users/${created.id}/deactivate`;
+  assert.equal((await request(command, 'POST', { confirmed: false })).status, 400);
+  assert.equal(api.persisted.length, 1);
+  assert.equal((await request(command, 'POST', { confirmed: true })).status, 204);
+  assert.equal((await request(command, 'POST', { confirmed: true })).status, 204);
+  assert.equal(api.persisted.length, 2);
+  assert.deepEqual((await request('/admin/users?limit=1&offset=0')).json.items, [{ ...summary, enabled: false }]);
+  assert.equal((await request('/auth/login', 'POST', { username: credentials.username, password: credentials.password })).status, 401);
+  api.expireSession();
+  assert.equal((await request('/admin/users')).status, 401);
+  assert.equal((await request('/auth/me/credentials', 'PUT', {})).status, 401);
+  assert.equal(api.persisted.length, 2);
+});
+
 test('form fixture separates rejected requests from persisted writes and retains prior task', async () => {
   const { api, request } = await fixture();
   const before = structuredClone((await request(`${planPath}/tasks/page`)).json);

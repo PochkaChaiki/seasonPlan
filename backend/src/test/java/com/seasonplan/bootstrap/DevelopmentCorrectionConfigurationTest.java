@@ -1,6 +1,7 @@
 package com.seasonplan.bootstrap;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.seasonplan.identity.api.ActorRole;
 import com.seasonplan.identity.api.LifecycleAccessPolicy;
@@ -48,7 +49,8 @@ class DevelopmentCorrectionConfigurationTest {
             Path.of("src/main/java/com/seasonplan/bootstrap/DeadlineJobsConfiguration.java"));
     assertThat(config)
         .contains(
-            "${seasonplan.deadline-jobs.correction-enabled:${seasonplan.deadline-jobs.enabled:false}}")
+            "${seasonplan.deadline-jobs.correction-enabled:${seasonplan.deadli"
+                + "ne-jobs.enabled:false}}")
         .contains(
             "${seasonplan.deadline-jobs.task-enabled:${seasonplan.deadline-jobs.enabled:false}}");
   }

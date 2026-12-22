@@ -18,6 +18,7 @@ public final class SeasonCalendarEvidence implements SeasonCalendarStatus {
   private final boolean approvedCatalogRequired;
   private final com.seasonplan.season.application.port.ApprovalEvidenceStore approvalEvidence;
 
+  /** Initializes the season calendar evidence and validates its inputs. */
   public SeasonCalendarEvidence(
       SeasonPlanRepository plans,
       Supplier<ReferenceData> reference,
@@ -26,6 +27,7 @@ public final class SeasonCalendarEvidence implements SeasonCalendarStatus {
     this(plans, reference, required, approvedCatalogRequired, null);
   }
 
+  /** Initializes the season calendar evidence and validates its inputs. */
   public SeasonCalendarEvidence(
       SeasonPlanRepository plans,
       Supplier<ReferenceData> reference,
@@ -43,8 +45,9 @@ public final class SeasonCalendarEvidence implements SeasonCalendarStatus {
   public Assessment inspect(UUID planId) {
     var plan = ServiceSupport.plan(plans, planId);
     if (approvedCatalogRequired
-        && (plan.executionRules() == null || !plan.executionRules().hasApprovedSeasonalCatalog()))
+        && (plan.executionRules() == null || !plan.executionRules().hasApprovedSeasonalCatalog())) {
       return new Assessment(null, List.of("seasonal-catalog"));
+    }
     var id =
         plans
             .approvedAcceptance(planId, plan.materialRevision())
@@ -59,8 +62,9 @@ public final class SeasonCalendarEvidence implements SeasonCalendarStatus {
                                     ::receiptId)
                             .orElse(value.calendarReceiptId()))
             .orElse(null);
-    if (id == null)
+    if (id == null) {
       return new Assessment(null, required ? List.of("calendar-evidence") : List.of());
+    }
     try {
       reference.get().requireCurrent(id, scope(plan));
       return new Assessment(id, List.of());

@@ -1,32 +1,26 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import StatusPill from '../../components/StatusPill.jsx';
-import SeasonOverview from './SeasonOverview.jsx';
-import { canViewOverview, planPath, seasonLinks, seasonNames } from './seasonNavigation.js';
+import { seasonTitle } from '../../components/seasonDisplay.js';
+import OverviewDisclosure from './OverviewDisclosure.jsx';
+import PlanNavigation from './PlanNavigation.jsx';
+import { canViewOverview, planPath } from './seasonNavigation.js';
 import { useRead } from './useRead.js';
 
 export default function SeasonDetail({ id, currentActor }) {
   const [refresh, setRefresh] = useState(0);
   const { data: plan, error, loading } = useRead(planPath(id), refresh);
-  return <main className="page-shell">
-    <header className="site-header"><div><h1>{plan ? `${seasonNames[plan.seasonType] ?? plan.seasonType} — план сезона` : 'План сезона'}</h1>
-      <p>{id}</p></div><Link className="back-link" to="/">К списку сезонов</Link></header>
+  return <main className="page-shell season-detail">
+    <header className="site-header"><h1>{seasonTitle(plan)}</h1></header>
+    <PlanNavigation id={id} plan={plan} actor={currentActor} />
     {loading && <p role="status">Загрузка плана…</p>}
-    {error && <section className="card stack">
+    {error && <section className="stack">
       <p className="note rose" role="alert">{error.message ?? 'Не удалось загрузить план.'}</p>
-      {currentActor.roles.includes('FAIRY_PARTICIPANT') && <Link to={`${planPath(id)}/tasks`}>Мои задачи сезона</Link>}
-      <button type="button" onClick={() => setRefresh(refresh + 1)}>Повторить загрузку</button>
+      <div className="button-row">
+        {currentActor.roles.includes('FAIRY_PARTICIPANT') && <Link className="primary" to={`${planPath(id)}/tasks`}>Мои задачи сезона</Link>}
+        <button type="button" onClick={() => setRefresh(refresh + 1)}>Повторить загрузку</button>
+      </div>
     </section>}
-    {plan && !error && <>
-      <section className="card stack"><div className="pill-row"><StatusPill status={plan.status} /></div>
-        <p>Территории: {plan.targetTerritories?.join(', ') || 'не указаны'}</p>
-        {plan.approvalComment && <p>Комментарий к решению: {plan.approvalComment}</p>}
-        <nav className="button-row wrap" aria-label="Разделы сезона">
-          {seasonLinks(plan, currentActor).map(([segment, label]) => <Link className="back-link"
-            key={segment} to={`${planPath(id)}/${segment}`}>{label}</Link>)}
-        </nav>
-      </section>
-      {canViewOverview(plan, currentActor) && <SeasonOverview id={id} />}
-    </>}
+    {plan?.approvalComment && <p className="note">Комментарий к решению: {plan.approvalComment}</p>}
+    {plan && canViewOverview(plan, currentActor) && <OverviewDisclosure plan={plan} actor={currentActor} initiallyOpen />}
   </main>;
 }

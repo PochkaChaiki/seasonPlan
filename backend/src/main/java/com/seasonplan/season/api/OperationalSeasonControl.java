@@ -4,10 +4,14 @@ import com.seasonplan.identity.api.CurrentActor;
 import com.seasonplan.shared.domain.DomainValidationException;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.*;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /** Explicit season decisions. Operational evidence is read from owners, never supplied by HTTP. */
 public interface OperationalSeasonControl {
+  /** Allowed kind values for operational season control. */
   enum Kind {
     ENTER_CORRECTION,
     STABILIZE,
@@ -17,6 +21,7 @@ public interface OperationalSeasonControl {
     CANCEL
   }
 
+  /** Command for operational season control. */
   record Command(
       UUID operationId,
       UUID planId,
@@ -25,22 +30,32 @@ public interface OperationalSeasonControl {
       String reason,
       UUID stabilizationId) {
     public Command {
-      if (operationId == null) reject("operationId", "operation identity is required");
-      if (planId == null) reject("planId", "season identity is required");
-      if (editVersion == null) reject("editVersion", "season snapshot identity is required");
-      if (kind == null) reject("kind", "explicit decision is required");
+      if (operationId == null) {
+        reject("operationId", "operation identity is required");
+      }
+      if (planId == null) {
+        reject("planId", "season identity is required");
+      }
+      if (editVersion == null) {
+        reject("editVersion", "season snapshot identity is required");
+      }
+      if (kind == null) {
+        reject("kind", "explicit decision is required");
+      }
       text(reason, "reason");
       boolean requiresCheck =
           kind == Kind.RESUME
               || kind == Kind.RECOVER_TO_ACTIVE
               || kind == Kind.RECOVER_TO_CORRECTION;
-      if (requiresCheck != (stabilizationId != null))
+      if (requiresCheck != (stabilizationId != null)) {
         reject(
             "stabilizationId",
             "this command requires exactly the applicable stabilization reference");
+      }
     }
   }
 
+  /** Reading for operational season control. */
   record Reading(
       UUID id,
       String territory,
@@ -59,6 +74,7 @@ public interface OperationalSeasonControl {
     }
   }
 
+  /** Incident for operational season control. */
   record Incident(
       UUID id,
       String type,
@@ -68,6 +84,7 @@ public interface OperationalSeasonControl {
       String cause,
       String consequences) {}
 
+  /** Correction for operational season control. */
   record Correction(
       UUID id,
       UUID incidentId,
@@ -76,8 +93,10 @@ public interface OperationalSeasonControl {
       String owner,
       Instant deadline) {}
 
+  /** Ritual for operational season control. */
   record Ritual(UUID id, String outcome, Instant endedAt) {}
 
+  /** Resource clearance for operational season control. */
   record ResourceClearance(String providerVersion, String receiptId, boolean clear) {
     public ResourceClearance {
       text(providerVersion, "providerVersion");
@@ -85,6 +104,7 @@ public interface OperationalSeasonControl {
     }
   }
 
+  /** Evidence used to verify operational season control. */
   record Evidence(
       List<Reading> readings,
       List<Incident> incidents,
@@ -99,6 +119,7 @@ public interface OperationalSeasonControl {
     }
   }
 
+  /** Outcome and supporting details of the operational season control check. */
   record Decision(boolean allowed, String policyVersion, String rationale) {
     public Decision {
       text(policyVersion, "policyVersion");
@@ -121,6 +142,7 @@ public interface OperationalSeasonControl {
     CANCELLED
   }
 
+  /** Recorded outcome of operational season control. */
   record Receipt(
       Command command,
       UUID actorId,
@@ -132,11 +154,13 @@ public interface OperationalSeasonControl {
       Evidence evidence,
       Decision decision) {}
 
+  /** Executes the supplied operational season control operation. */
   Receipt execute(Command command, CurrentActor actor);
 
   private static void text(String value, String field) {
-    if (value == null || value.isBlank() || value.length() > 4000)
+    if (value == null || value.isBlank() || value.length() > 4000) {
       reject(field, "nonblank value of at most 4000 characters required");
+    }
   }
 
   private static void reject(String field, String message) {

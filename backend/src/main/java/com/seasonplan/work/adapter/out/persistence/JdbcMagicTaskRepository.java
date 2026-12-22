@@ -18,10 +18,12 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/** PostgreSQL implementation of the magic task repository contract. */
 @Repository
 public class JdbcMagicTaskRepository implements MagicTaskRepository, TaskPageRepository {
   private final JdbcTemplate jdbc;
 
+  /** Creates a JDBC magic task repository with the supplied JDBC. */
   public JdbcMagicTaskRepository(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
   }
@@ -31,18 +33,18 @@ public class JdbcMagicTaskRepository implements MagicTaskRepository, TaskPageRep
     int updated =
         jdbc.update(
             """
-                update magic_tasks
-                   set title = ?,
-                       description = ?,
-                       required_talent = ?,
-                       starts_at = ?,
-                       ends_at = ?,
-                       status = ?,
-                       category = ?,
-                       updated_by = ?,
-                       updated_at = now()
-                 where id = ? and status not in ('COMPLETED', 'CANCELLED')
-                """,
+            update magic_tasks
+               set title = ?,
+                   description = ?,
+                   required_talent = ?,
+                   starts_at = ?,
+                   ends_at = ?,
+                   status = ?,
+                   category = ?,
+                   updated_by = ?,
+                   updated_at = now()
+             where id = ? and status not in ('COMPLETED', 'CANCELLED')
+            """,
             task.title(),
             task.description(),
             task.requiredTalent(),
@@ -55,11 +57,11 @@ public class JdbcMagicTaskRepository implements MagicTaskRepository, TaskPageRep
     if (updated == 0) {
       jdbc.update(
           """
-                    insert into magic_tasks (
-                        id, season_plan_id, title, description, required_talent, starts_at, ends_at,
-                        status, category, created_by, updated_by
-                    ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
+          insert into magic_tasks (
+              id, season_plan_id, title, description, required_talent, starts_at, ends_at,
+              status, category, created_by, updated_by
+          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          """,
           task.id(),
           task.seasonPlanId(),
           task.title(),
@@ -100,7 +102,9 @@ public class JdbcMagicTaskRepository implements MagicTaskRepository, TaskPageRep
       UUID planId, MagicTaskStatus status, String talent, String assignee, int limit, int offset) {
     // UUID.compareTo compares two signed longs; keep the existing array route's order.
     String javaUuidOrder =
-        "set_byte(set_byte(uuid_send(t.id), 0, get_byte(uuid_send(t.id), 0) # 128), 8, get_byte(uuid_send(t.id), 8) # 128)";
+        "set_byte(set_byte(uuid_send(t.id), 0, "
+            + "get_byte(uuid_send(t.id), 0) # 128), 8, "
+            + "get_byte(uuid_send(t.id), 8) # 128)";
     return List.copyOf(
         filtered(planId, status, talent, assignee)
             .rows(jdbc, this::taskFacts, javaUuidOrder, limit, offset));
@@ -110,9 +114,9 @@ public class JdbcMagicTaskRepository implements MagicTaskRepository, TaskPageRep
   public QueryPage<TaskFacts> overdue(UUID planId, Instant asOf, QueryPage.Request page) {
     return new JdbcPage(
             """
-                select t.* from magic_tasks t where t.season_plan_id = ?
-                 and t.status not in ('COMPLETED','CANCELLED') and t.ends_at < ?
-                """,
+            select t.* from magic_tasks t where t.season_plan_id = ?
+             and t.status not in ('COMPLETED','CANCELLED') and t.ends_at < ?
+            """,
             planId,
             Timestamp.from(asOf))
         .read(jdbc, this::taskFacts, "t.ends_at, t.id", page);
@@ -124,9 +128,9 @@ public class JdbcMagicTaskRepository implements MagicTaskRepository, TaskPageRep
     query.filter("t.required_talent = ?", talent);
     query.filter(
         """
-                exists (select 1 from fairy_assignments a where a.magic_task_id = t.id
-                         and a.status <> 'SUPERSEDED' and a.fairy_id = ?)
-                """,
+        exists (select 1 from fairy_assignments a where a.magic_task_id = t.id
+                 and a.status <> 'SUPERSEDED' and a.fairy_id = ?)
+        """,
         assignee);
     return query;
   }

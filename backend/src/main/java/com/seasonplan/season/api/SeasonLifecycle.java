@@ -22,6 +22,7 @@ public interface SeasonLifecycle {
     }
   }
 
+  /** Evidence used to verify metric correction. */
   record MetricCorrectionEvidence(
       UUID seasonPlanId,
       UUID metricId,
@@ -45,10 +46,13 @@ public interface SeasonLifecycle {
     }
   }
 
+  /** Activates the season lifecycle. */
   void activate(UUID planId, RitualEvidence evidence, String actorId);
 
+  /** Completes the season lifecycle. */
   void complete(UUID planId, ReportEvidence evidence, String actorId);
 
+  /** Archives the season lifecycle. */
   void archive(UUID planId, ReportEvidence evidence, String actorId);
 
   /** Called only after the response domain has established a critical incident. */

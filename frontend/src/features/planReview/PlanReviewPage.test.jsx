@@ -52,8 +52,78 @@ describe('PlanReviewPage', () => {
     renderPage();
 
     expect(await screen.findByText('Northern Forest')).toBeInTheDocument();
-    expect(screen.getByText('confirmed pollen reservation is required')).toBeInTheDocument();
+    expect(screen.getByText('Подтвердите резерв пыльцы.')).toBeInTheDocument();
     expect(screen.getByText(/История пуста/i)).toBeInTheDocument();
+  });
+
+  it('explains blocked decisions and validates individual condition fields before adding', async () => {
+    const user = userEvent.setup();
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ ...plan, status: 'VERIFIED' }))
+      .mockResolvedValueOnce(Response.json({ ready: false, errors: {} }))
+      .mockResolvedValueOnce(Response.json([]));
+    renderPage();
+    const returnButton = await screen.findByRole('button', { name: 'Вернуть на доработку' });
+    expect(returnButton).toBeDisabled();
+    expect(returnButton).toHaveAccessibleDescription('Укажите, что нужно исправить.');
+    await user.click(screen.getByRole('button', { name: 'Добавить условие' }));
+    expect(screen.getByLabelText('Название условия')).toHaveAccessibleDescription('Введите название условия.');
+    expect(screen.getByLabelText('Требуемое подтверждение')).toHaveAccessibleDescription('Укажите, чем подтвердить условие.');
+    await user.type(screen.getByLabelText('Ключ условия'), 'weather');
+    await user.type(screen.getByLabelText('Название условия'), 'Погода');
+    await user.type(screen.getByLabelText('Требуемое подтверждение'), 'Запись');
+    await user.click(screen.getByRole('button', { name: 'Добавить условие' }));
+    await user.type(screen.getByLabelText('Ключ условия'), ' weather ');
+    const approve = screen.getByRole('button', { name: 'Утвердить план' });
+    expect(approve).toBeDisabled();
+    expect(approve).toHaveAccessibleDescription('Добавьте условие или очистите его поля.');
+    await user.click(screen.getByRole('button', { name: 'Добавить условие' }));
+    expect(screen.getByLabelText('Ключ условия')).toHaveAccessibleDescription('Это обозначение уже используется.');
+    expect(fetch.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true);
+    expect(screen.getByText('01.03.2027, 09:00 — 05.03.2027, 18:00')).toBeInTheDocument();
+  });
+
+  it('puts the available primary decision before blocked actions', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ ...plan, status: 'VERIFIED' }))
+      .mockResolvedValueOnce(Response.json({ ready: false, errors: {} }))
+      .mockResolvedValueOnce(Response.json([]));
+    renderPage();
+    const approve = await screen.findByRole('button', { name: 'Утвердить план' });
+    const verify = screen.getByRole('button', { name: 'Проверить план' });
+    expect(approve).toBeEnabled();
+    expect(verify).toBeDisabled();
+    expect(verify).toHaveAccessibleDescription('План уже проверен.');
+    expect(approve.compareDocumentPosition(verify) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps the return reason and audit time without reservation and operation identifiers', async () => {
+    const reservation = '11111111-1111-4111-8111-111111111111';
+    const operation = '22222222-2222-4222-8222-222222222222';
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ ...plan, status: 'DRAFT' }))
+      .mockResolvedValueOnce(Response.json({ ready: false, errors: {} }))
+      .mockResolvedValueOnce(Response.json([{
+        action: 'SEASON_PLAN_RETURNED', actorId: 'chief', createdAt: '2027-03-01T10:01:02Z',
+        comment: `Запаса пыльцы недостаточно. [reservation=${reservation}; operation=${operation}]`
+      }]));
+    renderPage();
+    expect(await screen.findByText('Запаса пыльцы недостаточно.')).toBeInTheDocument();
+    expect(screen.getByText('01.03.2027, 10:01:02 (UTC)')).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(`${reservation}|${operation}`))).not.toBeInTheDocument();
+  });
+
+  it('does not expose operational audit diagnostics in decision history', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(plan))
+      .mockResolvedValueOnce(Response.json({ ready: false, errors: {} }))
+      .mockResolvedValueOnce(Response.json([
+        { action: 'SEASON_PLAN_SUBMITTED', createdAt: '2027-03-01T10:01:02Z' },
+        { action: 'SEASON_CALENDAR_RENEWED', createdAt: '2027-03-01T10:01:03Z', comment: 'approval=technical previous=receipt policy=debug' }
+      ]));
+    renderPage();
+    expect(await screen.findByText('План отправлен на согласование')).toBeInTheDocument();
+    expect(screen.queryByText(/approval=technical|policy=debug/)).not.toBeInTheDocument();
   });
 
   it('requires verification before approval and verifies a submitted plan', async () => {
@@ -67,7 +137,7 @@ describe('PlanReviewPage', () => {
     renderPage();
     expect(await screen.findByRole('button', { name: 'Утвердить план' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Проверить план' }));
-    expect(await screen.findByText(/VERIFIED/)).toBeInTheDocument();
+    expect(await screen.findByText('Проверен', { selector: '.pill', exact: true })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Утвердить план' })).toBeEnabled();
     expect(fetchMock.mock.calls[3][0]).toContain('/season-plans/plan-1/verify');
   });
@@ -81,7 +151,7 @@ describe('PlanReviewPage', () => {
       .mockResolvedValueOnce(Response.json({ ...plan, status: 'APPROVED' }))
       .mockResolvedValueOnce(Response.json([]));
     renderPage();
-    expect(await screen.findByText('SEASON_PLAN_VERIFIED')).toBeInTheDocument();
+    expect(await screen.findByText('План проверен')).toBeInTheDocument();
     await user.type(screen.getByLabelText('Ключ условия'), 'weather-evidence');
     expect(screen.getByRole('button', { name: 'Утвердить план' })).toBeDisabled();
     await user.type(screen.getByLabelText('Название условия'), 'Weather evidence');
@@ -89,7 +159,7 @@ describe('PlanReviewPage', () => {
     await user.selectOptions(screen.getByLabelText('Роль владельца'), 'TALENT_COORDINATOR');
     await user.click(screen.getByRole('button', { name: 'Добавить условие' }));
     await user.click(screen.getByRole('button', { name: 'Утвердить план' }));
-    await screen.findByText(/План plan-1 утвержден/i);
+    await screen.findByText(/План утверждён/i);
     const payload = JSON.parse(fetchMock.mock.calls[3][1].body);
     expect(payload.conditions).toEqual([{ key: 'weather-evidence', displayText: 'Weather evidence', evidenceRequirement: 'Calibration record', ownerRole: 'TALENT_COORDINATOR' }]);
   });
@@ -107,8 +177,8 @@ describe('PlanReviewPage', () => {
     const owner = await screen.findByLabelText('Роль владельца');
     const allowedRoles = ['TALENT_COORDINATOR', 'POLLEN_GUARDIAN', 'CHIEF_GUARDIAN', 'FAIRY_PLANNER'];
     expect(Array.from(owner.options, (option) => option.value)).toEqual(allowedRoles);
-    expect(screen.getByText(/CLIMATE_BALANCER, MAGIC_ANOMALY_CONTROLLER и FAIRY_PARTICIPANT недоступны/)).toHaveTextContent(/нет доступа к утверждённому плану/);
-    expect(screen.getByText(/FAIRY_PLANNER.*только автор плана/)).toBeInTheDocument();
+    expect(Array.from(owner.options, (option) => option.text)).toEqual(['Координатор талантов', 'Хранитель пыльцы', 'Главный хранитель', 'Автор плана']);
+    expect(screen.queryByText(/CLIMATE_BALANCER|FAIRY_PLANNER/)).not.toBeInTheDocument();
     for (const role of allowedRoles) {
       await user.type(screen.getByLabelText('Ключ условия'), role.toLowerCase());
       await user.type(screen.getByLabelText('Название условия'), `Proof ${role}`);
@@ -117,7 +187,7 @@ describe('PlanReviewPage', () => {
       await user.click(screen.getByRole('button', { name: 'Добавить условие' }));
     }
     await user.click(screen.getByRole('button', { name: 'Утвердить план' }));
-    await screen.findByText(/План plan-1 утвержден/);
+    await screen.findByText(/План утверждён/);
     expect(JSON.parse(fetchMock.mock.calls[3][1].body).conditions.map((condition) => condition.ownerRole)).toEqual(allowedRoles);
   });
 
@@ -132,11 +202,11 @@ describe('PlanReviewPage', () => {
       .mockResolvedValueOnce(Response.json({ ready: false, errors: { approvalConditions: ['Legacy condition evidence is not verified'] } }))
       .mockResolvedValueOnce(Response.json([]));
     renderPage();
-    const persisted = await screen.findByText(/legacy-climate:/);
-    for (const condition of legacyConditions) {
-      expect(persisted).toHaveTextContent(`${condition.key}: ${condition.displayText} — ${condition.evidenceRequirement} (${condition.ownerRole})`);
-    }
-    expect(screen.getByText('Legacy condition evidence is not verified')).toBeInTheDocument();
+    expect(await screen.findByText('Climate proof — Calibration (Балансировщик климата)')).toBeInTheDocument();
+    expect(screen.getByText('Anomaly proof — Inspection (Контролёр аномалий)')).toBeInTheDocument();
+    expect(screen.getByText('Participant proof — Protocol (Участник)')).toBeInTheDocument();
+    expect(screen.queryByText(/legacy-climate:|CLIMATE_BALANCER/)).not.toBeInTheDocument();
+    expect(screen.getByText('Проверьте подтверждения условий утверждения.')).toBeInTheDocument();
     expect(screen.queryByText(/Готовность: да/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Утвердить план' })).toBeDisabled();
     expect(fetchMock.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true);
@@ -158,7 +228,7 @@ describe('PlanReviewPage', () => {
     await user.type(screen.getByLabelText('Требуемое подтверждение'), 'proof');
     await user.click(screen.getByRole('button', { name: 'Добавить условие' }));
     await user.click(screen.getByRole('button', { name: 'Утвердить план' }));
-    expect(await screen.findByText('approval condition evidence is not verified')).toBeInTheDocument();
+    expect(await screen.findByText('Подтвердите условие «Weather».')).toBeInTheDocument();
     expect(screen.queryByText(/Готовность: да/i)).not.toBeInTheDocument();
   });
 
@@ -176,7 +246,7 @@ describe('PlanReviewPage', () => {
     await user.click(screen.getByRole('button', { name: 'Утвердить план' }));
     expect(await screen.findByText(/Не удалось обновить готовность/i)).toBeInTheDocument();
     expect(screen.queryByText(/Готовность: да/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/План plan-1 утвержден/i)).toBeInTheDocument();
+    expect(screen.getByText(/План утверждён/i)).toBeInTheDocument();
   });
 
   it('approves with a comment and displays APPROVED status', async () => {
@@ -192,7 +262,7 @@ describe('PlanReviewPage', () => {
     await user.type(await screen.findByLabelText(/Комментарий к решению/i), 'approved for launch');
     await user.click(screen.getByRole('button', { name: 'Утвердить план' }));
 
-    expect(await screen.findByText(/APPROVED/)).toBeInTheDocument();
+    expect(await screen.findByText('Утверждён', { selector: '.pill', exact: true })).toBeInTheDocument();
     expect(screen.getByText('approved for launch')).toBeInTheDocument();
   });
 
@@ -206,7 +276,7 @@ describe('PlanReviewPage', () => {
       .mockResolvedValueOnce(Response.json([]));
     renderPage();
     await user.click(await screen.findByRole('button', { name: 'Утвердить план' }));
-    expect(await screen.findByText(/План plan-1 возвращен на доработку/i)).toBeInTheDocument();
+    expect(await screen.findByText(/План возвращён на доработку/i)).toBeInTheDocument();
     expect(screen.getByText(/Pollen reservation rejected: stock/)).toBeInTheDocument();
   });
 
@@ -223,8 +293,8 @@ describe('PlanReviewPage', () => {
     await user.type(await screen.findByLabelText(/Комментарий к решению/i), 'revise windows');
     await user.click(screen.getByRole('button', { name: 'Вернуть на доработку' }));
 
-    expect(await screen.findByText(/План plan-1 возвращен на доработку/i)).toBeInTheDocument();
-    expect(screen.getByText(/DRAFT/)).toBeInTheDocument();
+    expect(await screen.findByText(/План возвращён на доработку/i)).toBeInTheDocument();
+    expect(screen.getByText('Черновик', { selector: '.pill', exact: true })).toBeInTheDocument();
   });
 
   it('shows backend approval blocking errors', async () => {
@@ -243,7 +313,7 @@ describe('PlanReviewPage', () => {
     renderPage();
     await user.click(await screen.findByRole('button', { name: 'Утвердить план' }));
 
-    expect(await screen.findByText('rejected pollen reservation blocks approval')).toBeInTheDocument();
+    expect(await screen.findByText('Для утверждения нужен подтверждённый резерв пыльцы по текущей версии плана.')).toBeInTheDocument();
   });
 
   it('keeps a readable draft visible but disables guardian decisions until it is submitted', async () => {
@@ -266,7 +336,7 @@ describe('PlanReviewPage', () => {
       .mockResolvedValueOnce(Response.json({ ready: false, errors: {} }))
       .mockResolvedValueOnce(Response.json([{ id: 'audit-1', action: 'SEASON_PLAN_SUBMITTED', actorId: 'planner-1', createdAt: '2026-01-01T00:00:00Z' }]));
     renderPageAs({ role: 'FAIRY_PLANNER', id: 'planner-1' });
-    expect(await screen.findByText('SEASON_PLAN_SUBMITTED')).toBeInTheDocument();
+    expect(await screen.findByText('План отправлен на согласование')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Утвердить план' })).not.toBeInTheDocument();
   });
 
@@ -277,7 +347,7 @@ describe('PlanReviewPage', () => {
       .mockResolvedValueOnce(Response.json([]));
     renderPage();
     expect(await screen.findByText('Northern Forest')).toBeInTheDocument();
-    expect(screen.getByText(/readiness offline/)).toBeInTheDocument();
+    expect(screen.getByText(/Не удалось загрузить готовность к запуску/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Проверить план' })).toBeEnabled();
   });
 
@@ -288,8 +358,22 @@ describe('PlanReviewPage', () => {
       .mockResolvedValueOnce(Response.json({ message: 'audit offline' }, { status: 503 }));
     renderPage();
     expect(await screen.findByText('Northern Forest')).toBeInTheDocument();
-    expect(screen.getByText(/audit offline/)).toBeInTheDocument();
+    expect(screen.getByText(/Не удалось загрузить историю аудита/)).toBeInTheDocument();
     expect(screen.queryByText(/История пуста/)).not.toBeInTheDocument();
+  });
+
+  it('separates missing categories, invalid categories, and tasks that must be ready before launch', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json(plan))
+      .mockResolvedValueOnce(Response.json({ ready: false, errors: {
+        'category:WEATHER': ['missing'], 'task-category:task-1': ['invalid'], 'task:task-2': ['not ready']
+      } }))
+      .mockResolvedValueOnce(Response.json([]));
+    renderPage();
+    expect(await screen.findByText('Нет задачи в категории «Погода».')).toBeVisible();
+    expect(screen.getByText('Укажите подходящую категорию у каждой задачи.')).toBeVisible();
+    expect(screen.getByText('Переведите подготовленные задачи в статус «Готово».')).toBeVisible();
+    expect(screen.queryByText('Завершите обязательные задачи.')).not.toBeInTheDocument();
   });
 
   it('does not present ready false with no blocker details as ready', async () => {
@@ -306,7 +390,7 @@ describe('PlanReviewPage', () => {
   it('shows detail load errors for a planner instead of leaving an empty screen', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ message: 'plan forbidden' }, { status: 403 }));
     renderPageAs({ id: 'planner', roles: ['FAIRY_PLANNER'] });
-    expect(await screen.findByText('plan forbidden')).toBeInTheDocument();
+    expect(await screen.findByText('У вас нет прав на это действие.')).toBeInTheDocument();
   });
 
   it('requires a current guardian actor and supports a provided server id', async () => {
@@ -327,7 +411,7 @@ describe('PlanReviewPage', () => {
     fetch.mockResolvedValueOnce(Response.json({ message: 'new account forbidden' }, { status: 403 }));
     view.rerender(<MemoryRouter><PlanReviewPage id="plan-1" currentActor={{ id: 'other', roles: ['FAIRY_PLANNER'] }} /></MemoryRouter>);
     expect(screen.queryByText('Northern Forest')).not.toBeInTheDocument();
-    expect(await screen.findByText('new account forbidden')).toBeInTheDocument();
+    expect(await screen.findByText('У вас нет прав на это действие.')).toBeInTheDocument();
   });
 
   it('hides review summary and decision blocks for non-guardian roles', async () => {

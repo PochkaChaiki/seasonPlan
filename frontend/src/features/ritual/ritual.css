@@ -1,0 +1,35 @@
+.ritual-page,
+.ritual-page .stack {
+  gap: 10px;
+}
+
+.ritual-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  align-items: start;
+  gap: 10px;
+}
+
+.ritual-page .card {
+  padding: clamp(12px, 2vw, 18px);
+}
+
+.ritual-page :is(h2, h3, p, ul, ol) {
+  margin: 0;
+}
+
+.ritual-page .button-row {
+  align-items: center;
+}
+
+.ritual-page :is(input, textarea) {
+  max-width: 34rem;
+}
+
+.ritual-page [aria-invalid="true"] {
+  border-color: #9c393b;
+}
+
+.ritual-page form > button {
+  justify-self: start;
+}

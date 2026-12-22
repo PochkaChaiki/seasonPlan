@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+/** HTTP endpoints for audit query. */
 @RestController
 @PreAuthorize("isAuthenticated()")
 public class AuditQueryController {
@@ -23,6 +24,7 @@ public class AuditQueryController {
   private final CurrentActorProvider actors;
   private final UserReferenceQueries users;
 
+  /** Creates an audit query controller with its required collaborators. */
   public AuditQueryController(
       AuditQueries audit, CurrentActorProvider actors, UserReferenceQueries users) {
     this.audit = audit;
@@ -30,6 +32,7 @@ public class AuditQueryController {
     this.users = users;
   }
 
+  /** Searches for the audit queries by season plan ID. */
   @GetMapping("/audit-log")
   public AuditQueries.Page search(
       @RequestParam(required = false) UUID seasonPlanId,

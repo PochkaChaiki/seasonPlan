@@ -7,6 +7,7 @@ import java.util.List;
 
 /** Keep absent additive evidence out of legacy HTTP responses and sealed draft JSON. */
 public final class SeasonReportJson extends SimpleModule {
+  /** Initializes the season report JSON. */
   public SeasonReportJson() {
     super("SeasonReportJson");
     setMixInAnnotation(SeasonReport.class, ReportFields.class);

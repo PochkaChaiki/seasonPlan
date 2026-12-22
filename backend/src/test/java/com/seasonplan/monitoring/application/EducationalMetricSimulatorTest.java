@@ -1,13 +1,27 @@
 package com.seasonplan.monitoring.application;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.seasonplan.monitoring.adapter.out.fake.EducationalMetricSimulator;
-import com.seasonplan.season.api.*;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.SeasonFacts;
+import com.seasonplan.season.api.SeasonQueries;
 import com.seasonplan.season.domain.SeasonPlanStatus;
-import java.time.*;
-import java.util.*;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class EducationalMetricSimulatorTest {

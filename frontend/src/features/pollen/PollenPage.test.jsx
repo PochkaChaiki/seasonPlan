@@ -47,27 +47,59 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); setCsrfToken(null); });
 
 describe('PollenPage', () => {
+  it('fills only the editable request from the server estimate for Егор, then separates the pending decision', async () => {
+    const user = userEvent.setup();
+    handlers['/season-plans/plan-1/pollen-demand'] = () => reply({ estimate: { grams: 77.125 } });
+    handlers['/season-plans/plan-1/pollen-reservations'] = () => {
+      resources.latest = { ...reservation, requestedAmount: 70.5 };
+      return reply(resources.latest);
+    };
+    page({ id: 'egor', roles: ['FAIRY_PLANNER', 'CHIEF_GUARDIAN', 'TALENT_COORDINATOR', 'POLLEN_GUARDIAN'] });
+    await user.click(await screen.findByRole('button', { name: 'Рассчитать потребность' }));
+    const amount = screen.getByLabelText('Запрос, г');
+    expect(amount).toHaveValue('77,125');
+    expect(amount).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Подтвердить резерв' })).not.toBeInTheDocument();
+    await user.clear(amount);
+    await user.type(amount, '70,5000');
+    expect(amount).toHaveAccessibleDescription('Введите число больше нуля, не более трёх знаков после запятой.');
+    await user.clear(amount);
+    await user.type(amount, '70,5');
+    await user.click(screen.getByRole('button', { name: 'Запросить резерв' }));
+    expect(await screen.findByRole('heading', { name: 'Решение по заявке' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Подтвердить резерв' })).toBeDisabled();
+    expect(JSON.parse(posts('/pollen-reservations')[0][1].body).requestedAmount).toBe(70.5);
+    expect(posts('/confirm')).toHaveLength(0);
+  });
+
+  it.each([[79.999, 'Резерв расходуется'], [80, 'Израсходовано не менее 80%'], [100, 'Резерв исчерпан'], [100.001, 'Резерв превышен']])('shows visible threshold feedback for %s grams', async (actualGrams, label) => {
+    activeFundedPlan();
+    handlers['/season-plans/plan-1/pollen-usage'] = () => reply({ actualGrams, confirmedGrams: 100 });
+    page();
+    expect(await screen.findByText(label)).toBeVisible();
+  });
+
   it('loads fresh resources without readiness or cached workflow data', async () => {
     sessionStorage.setItem('seasonPlan.workflow', JSON.stringify({ reservationsByPlan: { 'plan-1': { status: 'CONFIRMED' } } }));
     resources.latest = reservation;
     page();
-    expect(await screen.findByText('PENDING')).toBeInTheDocument();
-    expect(screen.getByText('250.125 г · tree-v3')).toBeInTheDocument();
-    expect(screen.getByText('Подтвержденное обеспечение отсутствует')).toBeInTheDocument();
+    expect(await screen.findByText('Ожидает')).toBeInTheDocument();
+    expect(screen.getByText('В Древе доступно: 250,125 г')).toBeInTheDocument();
+    expect(screen.getByText('Подтверждённого резерва нет')).toBeInTheDocument();
     expect(calls.some(([url]) => url.includes('readiness'))).toBe(false);
   });
 
   it('does not fetch resources after plan access is denied', async () => {
     handlers['/season-plans/plan-1'] = () => reply({ message: 'Access denied' }, 403);
     page();
-    expect(await screen.findByText(/Access denied/)).toBeInTheDocument();
+    expect(await screen.findByText(/У вас нет доступа/)).toBeInTheDocument();
     expect(calls).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Запросить резерв' })).not.toBeInTheDocument();
   });
 
   it('does not expose mutations to a coordinator', async () => {
     page({ id: 'coordinator', roles: ['TALENT_COORDINATOR'] });
-    await screen.findByText('250.125 г · tree-v3');
+    await screen.findByText('В Древе доступно: 250,125 г');
     expect(screen.queryByRole('button', { name: 'Запросить резерв' })).not.toBeInTheDocument();
   });
 
@@ -75,48 +107,53 @@ describe('PollenPage', () => {
     handlers['/season-plans/plan-1/pollen-demand'] = () => reply({ code: 'POLLEN_POLICY_UNAVAILABLE', policy: 'demand-v1' }, 503);
     page();
     await userEvent.click(await screen.findByRole('button', { name: 'Рассчитать потребность' }));
-    expect(await screen.findByText(/POLLEN_POLICY_UNAVAILABLE.*demand-v1/)).toBeInTheDocument();
-    expect(screen.queryByText(/Расчет: /)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Расчёт потребности недоступен/)).toBeInTheDocument();
+    expect(screen.queryByText(/Расчёт: /)).not.toBeInTheDocument();
     const [, options] = posts('/pollen-demand')[0];
     expect(JSON.parse(options.body)).toMatchObject({ materialRevision: 2 });
     expect(options.headers['X-CSRF-TEST']).toBe('session-token');
     expect(calls.some(([url]) => url.endsWith('/auth/csrf'))).toBe(false);
   });
 
-  it('displays the server demand and policy version', async () => {
+  it('displays the server demand without exposing policy metadata', async () => {
     handlers['/season-plans/plan-1/pollen-demand'] = () => reply({ estimate: { grams: 77.125, policyVersion: 'approved-v2' }, historicalEvidenceCount: 3 });
     page();
     await userEvent.click(await screen.findByRole('button', { name: 'Рассчитать потребность' }));
-    expect(await screen.findByText('Расчет: 77.125 г · approved-v2 · история: 3')).toBeInTheDocument();
+    expect(await screen.findByText('Расчёт: 77,125 г')).toBeInTheDocument();
+    expect(screen.queryByText(/approved-v2/)).not.toBeInTheDocument();
   });
 
   it('keeps request identity across a lost response and remount', async () => {
     handlers['/season-plans/plan-1/pollen-reservations'] = () => { throw new Error('offline'); };
     const view = page();
-    await userEvent.type(await screen.findByLabelText('Запрошенный объем, г'), '100');
+    await userEvent.type(await screen.findByLabelText('Запрос, г'), '100');
     await userEvent.click(screen.getByRole('button', { name: 'Запросить резерв' }));
     await screen.findByText(/Нет связи с сервером/);
     view.unmount();
     page();
-    expect(await screen.findByLabelText('Запрошенный объем, г')).toHaveValue('100');
+    const amount = await screen.findByLabelText('Запрос, г');
+    handlers['/season-plans/plan-1/pollen-demand'] = () => reply({ estimate: { grams: 77.125 } });
+    await userEvent.click(screen.getByRole('button', { name: 'Рассчитать потребность' }));
+    await screen.findByText('Расчёт: 77,125 г');
+    expect(amount).toHaveValue('100');
     handlers['/season-plans/plan-1/pollen-reservations'] = () => { resources.latest = reservation; return reply(reservation); };
     await userEvent.click(screen.getByRole('button', { name: 'Запросить резерв' }));
-    await screen.findByText('PENDING');
+    await screen.findByText('Ожидает');
     expect(posts('/pollen-reservations').map(([, o]) => JSON.parse(o.body).requestId)[0]).toBe(JSON.parse(posts('/pollen-reservations')[1][1].body).requestId);
-    expect(screen.getByText('Подтвержденное обеспечение отсутствует')).toBeInTheDocument();
+    expect(screen.getByText('Подтверждённого резерва нет')).toBeInTheDocument();
   });
 
   it('allows a lower-volume request after an authoritative validation denial', async () => {
     handlers['/season-plans/plan-1/pollen-reservations'] = () => reply({ errors: { requestedAmount: ['insufficient Pollen Tree capacity'] } }, 400);
     page();
-    await userEvent.type(await screen.findByLabelText('Запрошенный объем, г'), '300');
+    await userEvent.type(await screen.findByLabelText('Запрос, г'), '300');
     await userEvent.click(screen.getByRole('button', { name: 'Запросить резерв' }));
-    await screen.findByText(/insufficient Pollen Tree capacity/);
-    await userEvent.clear(screen.getByLabelText('Запрошенный объем, г'));
-    await userEvent.type(screen.getByLabelText('Запрошенный объем, г'), '100');
+    await screen.findByText(/В Древе не хватает пыльцы/);
+    await userEvent.clear(screen.getByLabelText('Запрос, г'));
+    await userEvent.type(screen.getByLabelText('Запрос, г'), '100');
     handlers['/season-plans/plan-1/pollen-reservations'] = () => { resources.latest = reservation; return reply(reservation); };
     await userEvent.click(screen.getByRole('button', { name: 'Запросить резерв' }));
-    await screen.findByText('PENDING');
+    await screen.findByText('Ожидает');
     expect(JSON.parse(posts('/pollen-reservations')[0][1].body).requestId).not.toBe(JSON.parse(posts('/pollen-reservations')[1][1].body).requestId);
   });
 
@@ -126,14 +163,14 @@ describe('PollenPage', () => {
     handlers[`/season-plans/plan-1/pollen-operations/${operationId}`] = () => reply({ id: operationId, kind: 'REQUEST', state: 'UNKNOWN' });
     handlers[`/pollen-operations/${operationId}/reconcile`] = () => { resources = { ...resources, latest: reservation, unresolvedOperationId: null }; return reply(reservation); };
     page();
-    await userEvent.type(await screen.findByLabelText('Запрошенный объем, г'), '100');
+    await userEvent.type(await screen.findByLabelText('Запрос, г'), '100');
     await userEvent.click(screen.getByRole('button', { name: 'Запросить резерв' }));
-    expect(await screen.findByText(`Операция ожидает сверки: ${operationId}`)).toBeInTheDocument();
+    expect(await screen.findByText('Операция ожидает сверки')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Проверить операцию' }));
-    expect(await screen.findByText('REQUEST · UNKNOWN')).toBeInTheDocument();
+    expect(await screen.findByText('Запрос резерва: результат пока неизвестен')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Сверить резерв' }));
-    await screen.findByText('PENDING');
-    expect(screen.queryByText(`Операция ожидает сверки: ${operationId}`)).not.toBeInTheDocument();
+    await screen.findByText('Ожидает');
+    expect(screen.queryByText('Операция ожидает сверки')).not.toBeInTheDocument();
     const firstRequestId = JSON.parse(posts('/pollen-reservations')[0][1].body).requestId;
     handlers['/season-plans/plan-1/pollen-reservations'] = () => reply(reservation);
     await userEvent.click(screen.getByRole('button', { name: 'Запросить резерв' }));
@@ -141,35 +178,35 @@ describe('PollenPage', () => {
     expect(JSON.parse(posts('/pollen-reservations')[1][1].body).requestId).toBe(firstRequestId);
   });
 
-  it.each(['Подтвердить резерв', 'Отклонить резерв', 'Изменить объем'])('sends %s through the current backend route', async (action) => {
+  it.each(['Подтвердить резерв', 'Отклонить резерв', 'Изменить объём'])('sends %s through the current backend route', async (action) => {
     resources.latest = reservation;
     const suffix = action === 'Подтвердить резерв' ? '/pollen-reservations/reserve-1/confirm' : action === 'Отклонить резерв' ? '/pollen-reservations/reserve-1/reject' : '/season-plans/plan-1/pollen-reservations/reserve-1/amend';
-    handlers[suffix] = () => reply(action === 'Изменить объем' ? { reservation, operation: { id: 'amend' } } : reservation);
+    handlers[suffix] = () => reply(action === 'Изменить объём' ? { reservation, operation: { id: 'amend' } } : reservation);
     page();
-    await screen.findByText('PENDING');
-    await userEvent.type(screen.getByLabelText('Запрошенный объем, г'), '110.125');
-    await userEvent.type(screen.getByLabelText('Подтвержденный объем, г'), '90.125');
-    await userEvent.type(screen.getByLabelText('Причина / комментарий'), 'Уточнение');
+    await screen.findByText('Ожидает');
+    await userEvent.type(screen.getByLabelText('Запрос, г'), '110.125');
+    if (action === 'Подтвердить резерв') await userEvent.type(screen.getByLabelText('К подтверждению, г'), '90,125');
+    await userEvent.type(screen.getByLabelText(action === 'Изменить объём' ? 'Причина изменения' : 'Комментарий к решению'), 'Уточнение');
     await userEvent.click(screen.getByRole('button', { name: action }));
     await waitFor(() => expect(posts(suffix)).toHaveLength(1));
     const body = JSON.parse(posts(suffix)[0][1].body);
     if (action === 'Подтвердить резерв') expect(body).toEqual({ confirmedAmount: 90.125, comment: 'Уточнение' });
     if (action === 'Отклонить резерв') expect(body).toEqual({ comment: 'Уточнение' });
-    if (action === 'Изменить объем') expect(body).toMatchObject({ requestedAmount: 110.125, reason: 'Уточнение', operationId: expect.any(String) });
+    if (action === 'Изменить объём') expect(body).toMatchObject({ requestedAmount: 110.125, reason: 'Уточнение', operationId: expect.any(String) });
   });
 
   it('allows a corrected amendment after authoritative validation denial', async () => {
     resources.latest = reservation;
     handlers['/season-plans/plan-1/pollen-reservations/reserve-1/amend'] = () => reply({ errors: { requestedAmount: ['insufficient Pollen Tree capacity'] } }, 400);
     page();
-    await userEvent.type(await screen.findByLabelText('Запрошенный объем, г'), '300');
-    await userEvent.type(screen.getByLabelText('Причина / комментарий'), 'Уточнение');
-    await userEvent.click(screen.getByRole('button', { name: 'Изменить объем' }));
-    await screen.findByText(/insufficient Pollen Tree capacity/);
-    await userEvent.clear(screen.getByLabelText('Запрошенный объем, г'));
-    await userEvent.type(screen.getByLabelText('Запрошенный объем, г'), '110');
+    await userEvent.type(await screen.findByLabelText('Запрос, г'), '300');
+    await userEvent.type(screen.getByLabelText('Причина изменения'), 'Уточнение');
+    await userEvent.click(screen.getByRole('button', { name: 'Изменить объём' }));
+    await screen.findByText(/В Древе не хватает пыльцы/);
+    await userEvent.clear(screen.getByLabelText('Запрос, г'));
+    await userEvent.type(screen.getByLabelText('Запрос, г'), '110');
     handlers['/season-plans/plan-1/pollen-reservations/reserve-1/amend'] = () => reply({ reservation, operation: { id: 'corrected-amend' } });
-    await userEvent.click(screen.getByRole('button', { name: 'Изменить объем' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Изменить объём' }));
     await waitFor(() => expect(posts('/amend')).toHaveLength(2));
     expect(JSON.parse(posts('/amend')[0][1].body).operationId).not.toBe(JSON.parse(posts('/amend')[1][1].body).operationId);
   });
@@ -185,12 +222,12 @@ describe('PollenPage', () => {
       return reply({ code: 'POLLEN_OPERATION_PENDING', operationId: reconciliationId }, 503);
     };
     page();
-    await userEvent.type(await screen.findByLabelText('Запрошенный объем, г'), '110');
-    await userEvent.type(screen.getByLabelText('Причина / комментарий'), 'Уточнение');
-    await userEvent.click(screen.getByRole('button', { name: 'Изменить объем' }));
+    await userEvent.type(await screen.findByLabelText('Запрос, г'), '110');
+    await userEvent.type(screen.getByLabelText('Причина изменения'), 'Уточнение');
+    await userEvent.click(screen.getByRole('button', { name: 'Изменить объём' }));
     await screen.findByText(/Операция ожидает сверки/);
     await userEvent.click(screen.getByRole('button', { name: 'Проверить операцию' }));
-    await screen.findByText('AMEND · UNKNOWN');
+    await screen.findByText('Изменение объёма: результат пока неизвестен');
     await userEvent.click(screen.getByRole('button', { name: 'Сверить резерв' }));
     await waitFor(() => expect(screen.queryByText(/Операция ожидает сверки/)).not.toBeInTheDocument());
     handlers['/season-plans/plan-1/pollen-reservations/reserve-1/amend'] = () => reply({ reservation, operation: { id: reconciliationId } });
@@ -206,9 +243,9 @@ describe('PollenPage', () => {
     const user = userEvent.setup();
     handlers[amendPath] = () => { throw new Error('offline'); };
     const view = page();
-    await user.type(await screen.findByLabelText('Запрошенный объем, г'), '110');
-    await user.type(screen.getByLabelText('Причина / комментарий'), 'Замена');
-    await user.click(screen.getByRole('button', { name: 'Изменить объем' }));
+    await user.type(await screen.findByLabelText('Запрос, г'), '110');
+    await user.type(screen.getByLabelText('Причина изменения'), 'Замена');
+    await user.click(screen.getByRole('button', { name: 'Изменить объём' }));
     await screen.findByText(/Нет связи с сервером/);
     view.unmount();
     resources.unresolvedOperationId = 'unknown-amend';
@@ -220,9 +257,9 @@ describe('PollenPage', () => {
     handlers[amendPath] = () => reply({ reservation: replacement, operation: { id: 'unknown-amend' } });
     page();
     await user.click(await screen.findByRole('button', { name: 'Проверить операцию' }));
-    await screen.findByText('AMEND · UNKNOWN');
+    await screen.findByText('Изменение объёма: результат пока неизвестен');
     await user.click(screen.getByRole('button', { name: 'Сверить резерв' }));
-    await screen.findByText(/Резерв replacement/);
+    await screen.findByText('Запрошено: 110 г');
     await user.click(screen.getByRole('button', { name: 'Повторить исходное изменение объёма' }));
     await waitFor(() => expect(posts('/amend')).toHaveLength(2));
     expect(posts('/amend')[1][0]).toBe(`/api${amendPath}`);
@@ -234,13 +271,13 @@ describe('PollenPage', () => {
     handlers['/season-plans/plan-1/pollen-demand'] = () => reply({ code: 'POLLEN_POLICY_UNAVAILABLE' }, 503);
     page();
     await userEvent.click(await screen.findByRole('button', { name: 'Рассчитать потребность' }));
-    await screen.findByText(/POLLEN_POLICY_UNAVAILABLE/);
+    await screen.findByText(/Расчёт потребности недоступен/);
     resources.materialRevision = 3;
     await userEvent.click(screen.getByRole('button', { name: 'Обновить' }));
-    await screen.findByText('Материальная ревизия: 3');
+    await screen.findByText('В Древе доступно: 250,125 г');
     handlers['/season-plans/plan-1/pollen-demand'] = () => reply({ estimate: { grams: 80, policyVersion: 'approved-v3' }, historicalEvidenceCount: 0 });
     await userEvent.click(screen.getByRole('button', { name: 'Рассчитать потребность' }));
-    await screen.findByText('Расчет: 80 г · approved-v3 · история: 0');
+    await screen.findByText('Расчёт: 80 г');
     expect(JSON.parse(posts('/pollen-demand')[1][1].body).materialRevision).toBe(3);
   });
 
@@ -269,7 +306,7 @@ describe('PollenPage', () => {
     await userEvent.type(grams, '20');
     handlers['/season-plans/plan-1/pollen-consumption'] = () => reply({ reservationId: 'reserve-1', confirmedGrams: 100, actualGrams: 20, sourceVersion: 'usage-v4' });
     await userEvent.click(screen.getByRole('button', { name: 'Записать расход' }));
-    expect(await screen.findByText('Расход: 20 / 100 г · usage-v4')).toBeInTheDocument();
+    expect(await screen.findByText('Расход: 20 / 100 г')).toBeInTheDocument();
     expect(posts('/pollen-consumption').map(([, options]) => JSON.parse(options.body).grams)).toEqual([10, 20]);
   });
 
@@ -281,7 +318,7 @@ describe('PollenPage', () => {
     await userEvent.type(await screen.findByLabelText('Расход, г'), '10');
     await userEvent.click(screen.getByRole('button', { name: 'Записать расход' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Проверить операцию' }));
-    expect(await screen.findByText('CONFIRM · UNKNOWN')).toBeInTheDocument();
+    expect(await screen.findByText('Подтверждение резерва: результат пока неизвестен')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Сверить расход' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Сверить резерв' })).toBeEnabled();
   });
@@ -299,12 +336,12 @@ describe('PollenPage', () => {
     await screen.findByText(/Нет связи с сервером/);
     await userEvent.click(screen.getByRole('button', { name: 'Записать расход' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Проверить операцию' }));
-    await screen.findByText(`Расход ожидает сверки: ${operationId}`);
+    await screen.findByText('Расход ожидает сверки');
     const bodies = posts('/pollen-consumption').map(([, o]) => JSON.parse(o.body));
     expect(bodies[0]).toEqual(bodies[1]);
     expect(bodies[0].grams).toBe(80.125);
     await userEvent.click(screen.getByRole('button', { name: 'Сверить расход' }));
-    expect(await screen.findByText('Расход: 80.125 / 100 г · usage-v4')).toBeInTheDocument();
+    expect(await screen.findByText('Расход: 80,125 / 100 г')).toBeInTheDocument();
   });
 
   it('keeps the first lost consumption key after reconciling a different operation', async () => {
@@ -327,10 +364,10 @@ describe('PollenPage', () => {
     page();
     await user.click(await screen.findByRole('button', { name: 'Проверить операцию' }));
     await user.click(await screen.findByRole('button', { name: 'Сверить расход' }));
-    await screen.findByText('Расход: 20 / 100 г · usage-other');
+    await screen.findByText('Расход: 20 / 100 г');
     handlers[consumePath] = () => reply(firstUsage);
     await user.click(screen.getByRole('button', { name: 'Записать расход' }));
-    await screen.findByText('Расход: 10 / 100 г · usage-first');
+    await screen.findByText('Расход: 10 / 100 г');
     expect(posts('/pollen-consumption')[1][1].body).toBe(posts('/pollen-consumption')[0][1].body);
   });
 
@@ -344,10 +381,21 @@ describe('PollenPage', () => {
     };
     page();
     await userEvent.click(await screen.findByRole('button', { name: 'Проверить операцию' }));
-    await screen.findByText('REJECT · UNKNOWN');
+    await screen.findByText('Отклонение резерва: результат пока неизвестен');
     await userEvent.click(screen.getByRole('button', { name: 'Сверить резерв' }));
-    expect(await screen.findByText('Резерв reserve-1 отклонён.')).toBeInTheDocument();
+    expect(await screen.findByText('Резерв отклонён.')).toBeInTheDocument();
     expect(await screen.findByText('После отказа план больше недоступен для этой роли.')).toBeInTheDocument();
+  });
+
+  it('associates the missing rejection reason with the decision input', async () => {
+    resources.latest = reservation;
+    page();
+    const reason = await screen.findByLabelText('Комментарий к решению');
+    expect(reason).toHaveAccessibleDescription('Укажите причину отказа.');
+    expect(screen.getByRole('button', { name: 'Отклонить резерв' })).toBeDisabled();
+    await userEvent.type(reason, 'Недостаточно пыльцы');
+    expect(reason).not.toHaveAccessibleDescription();
+    expect(screen.getByRole('button', { name: 'Отклонить резерв' })).toBeEnabled();
   });
 
   it('shows the rejection receipt if returning the plan to draft revokes the guardian read', async () => {
@@ -357,9 +405,9 @@ describe('PollenPage', () => {
       return reply({ ...reservation, status: 'REJECTED' });
     };
     page();
-    await userEvent.type(await screen.findByLabelText('Причина / комментарий'), 'Недостаточно пыльцы');
+    await userEvent.type(await screen.findByLabelText('Комментарий к решению'), 'Недостаточно пыльцы');
     await userEvent.click(screen.getByRole('button', { name: 'Отклонить резерв' }));
-    expect(await screen.findByText('Резерв reserve-1 отклонён.')).toBeInTheDocument();
+    expect(await screen.findByText('Резерв отклонён.')).toBeInTheDocument();
     expect(await screen.findByText('После отказа план больше недоступен для этой роли.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Подтвердить резерв' })).not.toBeInTheDocument();
   });
@@ -369,9 +417,9 @@ describe('PollenPage', () => {
     resources.authoritativeConfirmed = { ...reservation, status: 'CONFIRMED', confirmedAmount: 100 };
     resources.unresolvedOperationId = 'pending-amend';
     page();
-    await screen.findByText('PENDING');
+    await screen.findByText('Ожидает');
     expect(screen.queryByText('Обеспечение: 100 г')).not.toBeInTheDocument();
-    expect(screen.getByText('Подтвержденное обеспечение отсутствует')).toBeInTheDocument();
+    expect(screen.getByText('Подтверждённого резерва нет')).toBeInTheDocument();
   });
 
   it('does not retain access or action controls after a denied refresh', async () => {
@@ -379,7 +427,7 @@ describe('PollenPage', () => {
     await screen.findByLabelText('Расход, г');
     handlers['/season-plans/plan-1'] = () => reply({ message: 'Access revoked' }, 403);
     await userEvent.click(screen.getByRole('button', { name: 'Обновить' }));
-    await screen.findByText(/Access revoked/);
+    await screen.findByText(/У вас нет доступа/);
     expect(screen.queryByLabelText('Расход, г')).not.toBeInTheDocument();
   });
 
@@ -392,7 +440,7 @@ describe('PollenPage', () => {
     await screen.findByText(/Ответ расхода не подтвержден/);
     handlers['/season-plans/plan-1/pollen-consumption'] = () => reply({ reservationId: 'reserve-1', confirmedGrams: 100, actualGrams: 10.125, sourceVersion: 'usage-v5' });
     await userEvent.click(screen.getByRole('button', { name: 'Записать расход' }));
-    await screen.findByText('Расход: 10.125 / 100 г · usage-v5');
+    await screen.findByText('Расход: 10,125 / 100 г');
     expect(JSON.parse(posts('/pollen-consumption')[0][1].body).eventId).toBe(JSON.parse(posts('/pollen-consumption')[1][1].body).eventId);
   });
 
@@ -401,12 +449,12 @@ describe('PollenPage', () => {
     handlers['/season-plans/plan-1/pollen-operations/server-consumption'] = () => reply({ id: 'server-consumption', kind: 'CONSUME', state: 'UNKNOWN' });
     handlers['/pollen-consumption-operations/server-consumption/reconcile'] = () => { resources.unresolvedOperationId = null; return reply({ reservationId: 'reserve-1', confirmedGrams: 100, actualGrams: 20.125, sourceVersion: 'usage-v6' }); };
     page();
-    await screen.findByText('Операция ожидает сверки: server-consumption');
+    await screen.findByText('Операция ожидает сверки');
     await userEvent.click(screen.getByRole('button', { name: 'Проверить операцию' }));
-    await screen.findByText('Расход ожидает сверки: server-consumption');
+    await screen.findByText('Расход ожидает сверки');
     expect(screen.queryByRole('button', { name: 'Сверить резерв' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Сверить расход' }));
-    await screen.findByText('Расход: 20.125 / 100 г · usage-v6');
+    await screen.findByText('Расход: 20,125 / 100 г');
     expect(posts('/pollen-consumption-operations/server-consumption/reconcile')).toHaveLength(1);
   });
 
@@ -416,17 +464,17 @@ describe('PollenPage', () => {
     const view = page();
     await userEvent.type(await screen.findByLabelText('Расход, г'), '10');
     await userEvent.click(screen.getByRole('button', { name: 'Записать расход' }));
-    await screen.findByText('Операция ожидает сверки: consume-pending');
+    await screen.findByText('Операция ожидает сверки');
     view.unmount();
     page();
-    expect(await screen.findByText('Операция ожидает сверки: consume-pending')).toBeInTheDocument();
+    expect(await screen.findByText('Операция ожидает сверки')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Сверить расход' })).not.toBeInTheDocument();
   });
 
   it('reports an expired CSRF token without treating the rejected request as a reservation', async () => {
     handlers['/season-plans/plan-1/pollen-reservations'] = () => reply({ code: 'CSRF_INVALID', message: 'Access is denied' }, 403);
     page();
-    await userEvent.type(await screen.findByLabelText('Запрошенный объем, г'), '10');
+    await userEvent.type(await screen.findByLabelText('Запрос, г'), '10');
     await userEvent.click(screen.getByRole('button', { name: 'Запросить резерв' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Защитный токен сеанса недействителен. Перезагрузите страницу.');
     expect(screen.getByText('Заявка отсутствует')).toBeInTheDocument();
@@ -440,7 +488,7 @@ describe('PollenPage', () => {
     await screen.findByText('Обеспечение: 100 г');
     handlers['/season-plans/plan-1/pollen-resources'] = () => reply({ message: 'Tree unavailable' }, 503);
     await userEvent.click(screen.getByRole('button', { name: 'Обновить' }));
-    await screen.findByText(/Tree unavailable/);
+    await screen.findByText(/Не удалось получить данные о пыльце/);
     expect(screen.queryByText('Обеспечение: 100 г')).not.toBeInTheDocument();
   });
 });

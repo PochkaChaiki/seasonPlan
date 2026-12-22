@@ -1,9 +1,21 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyInt;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
-import com.seasonplan.audit.api.*;
+import com.seasonplan.audit.api.AuditAction;
+import com.seasonplan.audit.api.AuditTrail;
 import com.seasonplan.identity.api.ActorRole;
 import com.seasonplan.pollen.api.PollenTreeUnavailableException;
 import com.seasonplan.pollen.application.PollenService;
@@ -146,12 +158,13 @@ class PollenDurableCommandTest {
     when(client.requestReservation(
             eq(f.plan.id()), any(UUID.class), eq(BigDecimal.valueOf(100)), eq("guardian")))
         .thenThrow(new PollenTreeUnavailableException("response lost"));
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < 2; i++) {
       assertThatThrownBy(
               () ->
                   service.requestReservation(
                       f.plan.id(), key, 100, ActorRole.POLLEN_GUARDIAN, "guardian"))
           .isInstanceOf(PollenTreeUnavailableException.class);
+    }
     verify(client, times(1))
         .requestReservation(
             eq(f.plan.id()), any(UUID.class), eq(BigDecimal.valueOf(100)), eq("guardian"));
@@ -162,7 +175,7 @@ class PollenDurableCommandTest {
     var f = new ExecutionTestFixture(SeasonPlanStatus.DRAFT);
     var client = mock(PollenTreeClient.class);
     var audit = mock(AuditTrail.class);
-    var service =
+    final var service =
         PollenTestServices.create(
             new SeasonQueryService(f.plans),
             client,

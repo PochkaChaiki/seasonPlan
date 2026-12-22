@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useParams } from 'react-router-dom';
 import { preparePollenRequest, completePollenRequest } from '../../api/pollenRequestIntent.js';
+import AppShell from '../../components/AppShell.jsx';
+import { statusLabel } from '../../components/seasonDisplay.js';
 import { pollenApi } from './pollenApi.js';
 import { completePollenIntent, pendingPollenIntent, preparePollenIntent, readPollenIntent, rememberPollenRequest } from './pollenIntent.js';
+
+import './pollen.css';
 
 function requireUsage(result) {
   if (!result.reservationId || !result.sourceVersion || !(Number(result.confirmedGrams) > 0) || result.actualGrams == null || !Number.isFinite(Number(result.actualGrams)) || Number(result.actualGrams) < 0) {
@@ -11,8 +15,55 @@ function requireUsage(result) {
   return result;
 }
 
+const gramsFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
+const displayGrams = value => gramsFormat.format(value);
+const parseGrams = value => Number(value.replace(',', '.'));
+const gramsError = 'Введите число больше нуля, не более трёх знаков после запятой.';
+const validGrams = value => /^\d+([.,]\d{1,3})?$/.test(value) && Number.isFinite(parseGrams(value)) && parseGrams(value) > 0;
+const fieldNames = ['requestedAmount', 'confirmedAmount', 'comment', 'reason', 'grams'];
+const operationNames = { REQUEST: 'Запрос резерва', AMEND: 'Изменение объёма', CONFIRM: 'Подтверждение резерва', REJECT: 'Отклонение резерва' };
+const operationStates = { DISPATCHED: 'отправлена', UNKNOWN: 'результат пока неизвестен', RECEIVED: 'ответ получен', APPLIED: 'выполнена', OBSOLETE: 'устарела', DENIED: 'отклонена' };
+
 function errorText(error) {
-  return [error.code, error.policy, error.message, ...Object.entries(error.errors ?? {}).map(([key, values]) => `${key}: ${values.join(', ')}`)].filter(Boolean).join(' · ');
+  if (error.code === 'POLLEN_POLICY_UNAVAILABLE') return 'Расчёт потребности недоступен. Повторите позже или введите объём вручную.';
+  if (error.status === 403 && error.code !== 'CSRF_INVALID') return 'У вас нет доступа. Откройте доступный раздел сезона.';
+  if (error.errors?.materialRevision) return 'Данные плана изменились. Обновите страницу раздела и повторите действие.';
+  if (error.errors?.status) return 'Операция недоступна на этом этапе сезона. Обновите состояние.';
+  return /[а-яё]/i.test(error.message ?? '') ? error.message : 'Не удалось получить данные о пыльце. Нажмите «Обновить» и повторите действие.';
+}
+
+function fieldError(errors, field) {
+  const messages = errors.flatMap(error => error.errors?.[field] ?? []);
+  if (!messages.length) return '';
+  if (messages.includes('insufficient Pollen Tree capacity')) return 'В Древе не хватает пыльцы. Уменьшите объём.';
+  if (messages.some(message => /amount (must be|is required)/.test(message))) return gramsError;
+  return messages.find(message => /[а-яё]/i.test(message)) ?? 'Сервер не принял это значение. Проверьте его и повторите действие.';
+}
+
+function PollenField({ field, label, value, onChange, error, hint, decimal, inputRef }) {
+  const feedback = error || hint;
+  return <div className="field">
+    <label htmlFor={`pollen-${field}`}>{label}</label>
+    <input id={`pollen-${field}`} ref={inputRef} value={value} onChange={(event) => onChange(event.target.value)}
+      inputMode={decimal ? 'decimal' : undefined} aria-invalid={error ? true : undefined}
+      aria-describedby={feedback ? `pollen-${field}-feedback` : undefined} />
+    {feedback && <small id={`pollen-${field}-feedback`} role={error ? 'alert' : undefined}>{feedback}</small>}
+  </div>;
+}
+
+function UsageStatus({ usage }) {
+  if (!usage) return <p>Данные расхода отсутствуют или недоступны</p>;
+  const actual = Number(usage.actualGrams);
+  const limit = Number(usage.confirmedGrams);
+  const over = actual > limit;
+  const empty = actual === limit;
+  const near = Math.round(actual * 1000) * 5 >= Math.round(limit * 1000) * 4;
+  return <>
+    <p>Расход: {displayGrams(actual)} / {displayGrams(limit)} г</p>
+    {limit > 0 && <p className={`pill ${over ? 'pollen-over' : near ? 'warn' : 'accent'}`} role="status">
+      {over ? 'Резерв превышен' : empty ? 'Резерв исчерпан' : near ? 'Израсходовано не менее 80%' : 'Резерв расходуется'}
+    </p>}
+  </>;
 }
 
 export default function PollenPage({ currentActor, id: providedId }) {
@@ -38,7 +89,9 @@ function PollenResources({ id, actor }) {
   const [amount, setAmount] = useState('');
   const [confirmed, setConfirmed] = useState('');
   const [comment, setComment] = useState('');
+  const [reason, setReason] = useState('');
   const [grams, setGrams] = useState('');
+  const amountInput = useRef(null);
   const roles = actor.roles ?? (actor.role ? [actor.role] : []);
   const canManage = roles.includes('POLLEN_GUARDIAN');
 
@@ -47,7 +100,10 @@ function PollenResources({ id, actor }) {
     setResources(snapshot.resources);
     setCapacity(snapshot.capacity);
     setUsage(snapshot.usage);
+    setDemand(previous => previous?.revision === snapshot.resources?.materialRevision ? previous : null);
     setPendingId(snapshot.resources?.unresolvedOperationId ?? null);
+    setConfirmed('');
+    setComment('');
   }, []);
 
   const snapshot = useCallback(async () => {
@@ -75,7 +131,7 @@ function PollenResources({ id, actor }) {
         if (consumptionIntent) setGrams(String(consumptionIntent.payload.grams));
         if (requestIntent || amendmentIntent) setAmount(String((requestIntent ?? amendmentIntent).payload.requestedAmount));
         if (amendmentIntent) {
-          setComment(amendmentIntent.payload.reason);
+          setReason(amendmentIntent.payload.reason);
           setAmendmentRetry(amendmentIntent);
         }
         const pending = loaded.resources?.unresolvedOperationId ?? consumptionIntent?.pendingOperationId
@@ -117,7 +173,7 @@ function PollenResources({ id, actor }) {
   }
 
   async function requestReservation() {
-    const intent = preparePollenRequest(actor, id, Number(amount));
+    const intent = preparePollenRequest(actor, id, parseGrams(amount));
     rememberPollenRequest(actor, id, intent);
     let result;
     try { result = await pollenApi.reserve(id, intent); }
@@ -143,13 +199,21 @@ function PollenResources({ id, actor }) {
     const kind = `demand:${payload.materialRevision}`;
     const intent = preparePollenIntent(actor, id, kind, payload);
     const result = await pollenApi.demand(id, { ...payload, operationId: intent.operationId });
-    setDemand(result);
+    const estimate = result.estimate?.grams;
+    if (estimate == null || !validGrams(String(estimate))) {
+      throw new Error('Сервер не вернул объём потребности. Повторите расчёт или введите объём вручную.');
+    }
+    setDemand({ revision: payload.materialRevision, grams: estimate });
+    if (!readPollenIntent(actor, id, 'request') && !amendmentRetry) {
+      setAmount(String(estimate).replace('.', ','));
+      amountInput.current?.focus();
+    }
     completePollenIntent(actor, id, kind);
   }
 
   function newAmendment() {
     return amend(preparePollenIntent(actor, id, 'amend', {
-      reservationId: resources.latest.id, requestedAmount: Number(amount), reason: comment
+      reservationId: resources.latest.id, requestedAmount: parseGrams(amount), reason
     }));
   }
 
@@ -199,7 +263,7 @@ function PollenResources({ id, actor }) {
     if (receipt.status !== 'REJECTED' || receipt.id !== reservationId || receipt.seasonPlanId !== id) {
       throw new Error('Сервер не подтвердил отказ по этой заявке. Обновите состояние резерва.');
     }
-    setNotice(`Резерв ${receipt.id} отклонён.`);
+    setNotice('Резерв отклонён.');
     try { await refresh(); }
     catch (error) {
       if (error.status !== 403) throw error;
@@ -228,7 +292,7 @@ function PollenResources({ id, actor }) {
   }
 
   async function consume() {
-    const intent = preparePollenIntent(actor, id, 'consume', { grams: Number(grams) });
+    const intent = preparePollenIntent(actor, id, 'consume', { grams: parseGrams(grams) });
     let result;
     try { result = requireUsage(await pollenApi.consume(id, { eventId: intent.operationId, ...intent.payload })); }
     catch (error) {
@@ -244,61 +308,93 @@ function PollenResources({ id, actor }) {
   const authoritative = resources?.authoritativeConfirmed;
   const unresolved = !!pendingId || !!consumptionPendingId || !!resources?.unresolvedOperationId;
   const funded = !unresolved && latest?.status === 'CONFIRMED' && latest.id === authoritative?.id && !latest.unresolvedOperation && authoritative?.status === 'CONFIRMED' && !authoritative.unresolvedOperation && authoritative.materialRevision === resources.materialRevision;
-  const validAmount = Number(amount) > 0 && /^\d+(\.\d{1,3})?$/.test(amount);
-  const validConfirmed = Number(confirmed) > 0 && /^\d+(\.\d{1,3})?$/.test(confirmed);
-  const validGrams = Number(grams) > 0 && /^\d+(\.\d{1,3})?$/.test(grams);
+  const mutable = !['COMPLETED', 'ARCHIVED'].includes(plan?.status);
+  const pending = latest?.status === 'PENDING';
+  const canAdjust = ['PENDING', 'CONFIRMED'].includes(latest?.status);
+  const blocked = unresolved ? 'Сначала выполните сверку.' : !mutable ? 'Сезон завершён. Изменения резерва недоступны.' : '';
+  const consumptionBlock = unresolved ? 'Сначала выполните сверку.' : plan?.status !== 'ACTIVE'
+    ? 'Расход можно записать после запуска сезона.' : !funded ? 'Сначала подтвердите действующий резерв.' : '';
+  const globals = errors.filter(error => !Object.keys(error.errors ?? {}).length || Object.keys(error.errors).some(key => !fieldNames.includes(key)));
+  const change = (field, setter) => value => {
+    setter(value);
+    setErrors(previous => previous.filter(error => !error.errors?.[field]));
+  };
+  const amountError = fieldError(errors, 'requestedAmount') || (amount && !validGrams(amount) ? gramsError : '');
+  const confirmedError = fieldError(errors, 'confirmedAmount') || (confirmed && !validGrams(confirmed) ? gramsError : '');
+  const usageError = fieldError(errors, 'grams') || (grams && !validGrams(grams) ? gramsError : '');
 
-  const mayConsume = plan?.status === 'ACTIVE' && funded;
-  return <main className="page-shell stack">
-    <header className="site-header"><h1>Пыльца</h1><Link className="back-link" to={`/season-plans/${encodeURIComponent(id)}`}>К карточке сезона</Link></header>
-    {plan && <p>Статус плана: {plan.status}</p>}
-    {notice && <p role="status">{notice}</p>}
-    {errors.map((error, index) => <p role="alert" key={index}>{errorText(error)}</p>)}
-    {busy && <p role="status">Загрузка...</p>}
-    <button disabled={busy} onClick={() => run(refresh)}>Обновить</button>
-    {plan && <>
-      <section className="card stack"><h2>Ресурсы Древа Пыльцы</h2>
-        <p>{capacity ? `${capacity.availableGrams} г · ${capacity.version}` : 'Емкость недоступна'}</p>
-        {!resources ? <p>Состояние резерва недоступно</p> : <>
-          <p>Материальная ревизия: {resources.materialRevision}</p>
-          <p>{latest ? latest.status : 'Заявка отсутствует'}</p>
-          {latest && <p>Резерв {latest.id} · запрошено {latest.requestedAmount} г</p>}
-          <p>{funded ? `Обеспечение: ${authoritative.confirmedAmount} г` : 'Подтвержденное обеспечение отсутствует'}</p>
-          {(pendingId || (latest && latest.status !== 'CONFIRMED')) && <p>Готовность не подтверждена. Ожидание заявки не означает обеспечение.</p>}
-        </>}
-        {pendingId && <div className="stack"><p>Операция ожидает сверки: {pendingId}</p>
-          {operation && <p>{operation.kind} · {operation.state}</p>}
-          <button disabled={busy} onClick={() => run(inspectOperation)}>Проверить операцию</button>
-          {canManage && <button disabled={busy || operation?.id !== pendingId || operation?.kind === 'CONSUME'} onClick={() => run(reconcileReservation)}>Сверить резерв</button>}
+  return <AppShell title="Пыльца" plan={plan}>
+    <div className="pollen-page stack">
+      <div className="button-row">
+        <button disabled={busy} onClick={() => run(refresh)}>Обновить</button>
+        {busy && <span role="status">Загрузка…</span>}
+      </div>
+      {notice && <p role="status">{notice}</p>}
+      {globals.map((error, index) => <p role="alert" key={index}>{errorText(error)}</p>)}
+      {plan && <>
+        {pendingId && <section className="card stack"><h2>Операция ожидает сверки</h2>
+          {operation?.id === pendingId && <p>{operationNames[operation.kind]}: {operationStates[operation.state] ?? 'состояние неизвестно'}</p>}
+          <div className="button-row">
+            <button disabled={busy} onClick={() => run(inspectOperation)}>Проверить операцию</button>
+            {canManage && <button disabled={busy || operation?.id !== pendingId || operation?.kind === 'CONSUME'} onClick={() => run(reconcileReservation)}>Сверить резерв</button>}
+          </div>
+        </section>}
+        {canManage && resources && <div className="pollen-work">
+          <section className="card stack"><h2>Расчёт и запрос</h2>
+            <div className="button-row">
+              <button disabled={busy || resources.materialRevision < 1} onClick={() => run(calculateDemand)}>Рассчитать потребность</button>
+              {demand && <p role="status">Расчёт: {displayGrams(demand.grams)} г</p>}
+            </div>
+            {resources.materialRevision < 1 && <p>Данные плана не готовы для расчёта. Обновите раздел или введите объём вручную.</p>}
+            <PollenField field="requestedAmount" label="Запрос, г" value={amount} onChange={change('requestedAmount', setAmount)} error={amountError} decimal inputRef={amountInput} />
+            <div className="button-row">
+              <button className="primary" disabled={busy || !validGrams(amount) || !!blocked} onClick={() => run(requestReservation)}>Запросить резерв</button>
+            </div>
+            <p>{blocked || (!amount ? 'Рассчитайте потребность или введите объём вручную.' : 'Запрос не подтверждает резерв.')}</p>
+            {canAdjust && <>
+              <PollenField field="reason" label="Причина изменения" value={reason} onChange={change('reason', setReason)} error={fieldError(errors, 'reason')} />
+              <button disabled={busy || !validGrams(amount) || !reason.trim() || !!blocked || !!amendmentRetry} onClick={() => run(newAmendment)}>Изменить объём</button>
+              {(!amount || !reason.trim()) && <p>Для изменения укажите новый объём в поле «Запрос, г» и причину.</p>}
+            </>}
+            {amendmentRetry && <button disabled={busy || unresolved} onClick={() => run(() => amend(amendmentRetry))}>Повторить исходное изменение объёма</button>}
+          </section>
+          {pending && <section className="card stack"><h2>Решение по заявке</h2>
+            <p>Запрошено {displayGrams(latest.requestedAmount)} г. Решение принимает Хранитель пыльцы.</p>
+            <PollenField field="confirmedAmount" label="К подтверждению, г" value={confirmed} onChange={change('confirmedAmount', setConfirmed)} error={confirmedError} decimal />
+            <PollenField field="comment" label="Комментарий к решению" value={comment} onChange={change('comment', setComment)}
+              error={fieldError(errors, 'comment')} hint={!comment.trim() ? 'Укажите причину отказа.' : undefined} />
+            <div className="button-row">
+              <button disabled={busy || !validGrams(confirmed) || !!blocked} onClick={() => run(async () => {
+                await pollenApi.confirm(latest.id, { confirmedAmount: parseGrams(confirmed), comment });
+                await refresh();
+              })}>Подтвердить резерв</button>
+              <button disabled={busy || !comment.trim() || !!blocked} onClick={() => run(async () => {
+                await showRejection(await pollenApi.reject(latest.id, { comment }), latest.id);
+              })}>Отклонить резерв</button>
+            </div>
+            {(blocked || !confirmed) && <p>{blocked || 'Для подтверждения укажите объём.'}</p>}
+          </section>}
         </div>}
-      </section>
-      {canManage && resources && <section className="card stack"><h2>Заявка и решение</h2>
-        <button disabled={busy || resources.materialRevision < 1} onClick={() => run(calculateDemand)}>Рассчитать потребность</button>
-        {demand && <p>Расчет: {demand.estimate.grams} г · {demand.estimate.policyVersion} · история: {demand.historicalEvidenceCount}</p>}
-        <label>Запрошенный объем, г<input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" /></label>
-        <label>Подтвержденный объем, г<input value={confirmed} onChange={(e) => setConfirmed(e.target.value)} inputMode="decimal" /></label>
-        <label>Причина / комментарий<input value={comment} onChange={(e) => setComment(e.target.value)} /></label>
-        <div className="button-row">
-          <button disabled={busy || !validAmount || unresolved} onClick={() => run(requestReservation)}>Запросить резерв</button>
-          <button disabled={busy || latest?.status !== 'PENDING' || !validConfirmed || unresolved} onClick={() => run(async () => { await pollenApi.confirm(latest.id, { confirmedAmount: Number(confirmed), comment }); await refresh(); })}>Подтвердить резерв</button>
-          <button disabled={busy || latest?.status !== 'PENDING' || !comment.trim() || unresolved} onClick={() => run(async () => {
-            await showRejection(await pollenApi.reject(latest.id, { comment }), latest.id);
-          })}>Отклонить резерв</button>
-          <button disabled={busy || !latest || !validAmount || !comment.trim() || unresolved || !!amendmentRetry} onClick={() => run(newAmendment)}>Изменить объем</button>
-          {amendmentRetry && <button disabled={busy || unresolved} onClick={() => run(() => amend(amendmentRetry))}>Повторить исходное изменение объёма</button>}
-        </div>
-      </section>}
-      <section className="card stack"><h2>Фактический расход</h2>
-        <p>{usage ? `Расход: ${usage.actualGrams} / ${usage.confirmedGrams} г · ${usage.sourceVersion}` : 'Данные расхода отсутствуют или недоступны'}</p>
-        {canManage && <>
-          <label>Расход, г<input value={grams} onChange={(e) => setGrams(e.target.value)} inputMode="decimal" /></label>
-          <button disabled={busy || !validGrams || !mayConsume} onClick={() => run(consume, 'consume')}>Записать расход</button>
-          {!mayConsume && <p className="note">Для записи расхода нужен активный сезон, действующий подтверждённый резерв и отсутствие операций на сверке.</p>}
-          {consumptionPendingId && <><p>Расход ожидает сверки: {consumptionPendingId}</p>
-            <button disabled={busy} onClick={() => run(reconcileConsumption, 'consume')}>Сверить расход</button>
+        <section className="card stack"><h2>Пыльца и резерв</h2>
+          <div className="button-row">
+            <span>{capacity ? `В Древе доступно: ${displayGrams(capacity.availableGrams)} г` : 'Запас Древа недоступен'}</span>
+            <span>{!resources ? 'Состояние резерва недоступно' : latest ? statusLabel(latest.status) : 'Заявка отсутствует'}</span>
+            {latest && <span>Запрошено: {displayGrams(latest.requestedAmount)} г</span>}
+            {resources && <strong>{funded ? `Обеспечение: ${displayGrams(authoritative.confirmedAmount)} г` : 'Подтверждённого резерва нет'}</strong>}
+          </div>
+        </section>
+        <section className="card stack"><h2>Фактический расход</h2>
+          <UsageStatus usage={usage} />
+          {canManage && <>
+            <PollenField field="grams" label="Расход, г" value={grams} onChange={change('grams', setGrams)} error={usageError} decimal />
+            <button disabled={busy || !validGrams(grams) || !!consumptionBlock} onClick={() => run(consume, 'consume')}>Записать расход</button>
+            {(consumptionBlock || !grams) && <p>{consumptionBlock || 'Укажите объём расхода.'}</p>}
+            {consumptionPendingId && <><p>Расход ожидает сверки</p>
+              <button disabled={busy} onClick={() => run(reconcileConsumption, 'consume')}>Сверить расход</button>
+            </>}
           </>}
-        </>}
-      </section>
-    </>}
-  </main>;
+        </section>
+      </>}
+    </div>
+  </AppShell>;
 }

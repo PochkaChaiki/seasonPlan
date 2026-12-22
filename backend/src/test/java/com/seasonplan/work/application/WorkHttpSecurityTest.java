@@ -1,15 +1,24 @@
 package com.seasonplan.work.application;
 
-import static org.mockito.Mockito.*;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.argThat;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.seasonplan.bootstrap.SecurityConfiguration;
-import com.seasonplan.identity.adapter.out.spring.*;
-import com.seasonplan.work.api.*;
-import com.seasonplan.workflows.adapter.in.web.*;
-import java.util.*;
+import com.seasonplan.identity.adapter.out.spring.LocalUserDetails;
+import com.seasonplan.identity.adapter.out.spring.SecurityCurrentActorProvider;
+import com.seasonplan.work.api.AssignmentParticipation;
+import com.seasonplan.work.api.WorkExecution;
+import com.seasonplan.workflows.adapter.in.web.AssignmentParticipationController;
+import com.seasonplan.workflows.adapter.in.web.WorkExecutionController;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -38,10 +47,13 @@ class WorkHttpSecurityTest {
   @MockBean UserDetailsService users;
   @MockBean AssignmentParticipation participation;
   @MockBean WorkExecution execution;
+  @MockBean com.seasonplan.workflows.adapter.in.web.PlanReadAccess readAccess;
+  @MockBean com.seasonplan.work.api.WorkQueries tasks;
 
   @Test
   void confirmationRequiresSessionAndCsrfAndPassesTrustedIdentity() throws Exception {
-    UUID task = UUID.randomUUID(), assignment = UUID.randomUUID();
+    UUID task = UUID.randomUUID();
+    UUID assignment = UUID.randomUUID();
     String route = "/tasks/{task}/assignments/{assignment}/confirm";
     mvc.perform(post(route, task, assignment).with(csrf())).andExpect(status().isUnauthorized());
     var principal =

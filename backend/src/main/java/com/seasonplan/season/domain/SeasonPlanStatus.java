@@ -19,6 +19,7 @@ public enum SeasonPlanStatus {
   private static final Map<SeasonPlanStatus, Set<SeasonPlanStatus>> ALLOWED_TARGETS =
       allowedTargets();
 
+  /** Reports whether the caller can transition to. */
   public boolean canTransitionTo(SeasonPlanStatus target) {
     return target != null && ALLOWED_TARGETS.get(this).contains(target);
   }

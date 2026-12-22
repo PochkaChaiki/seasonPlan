@@ -60,7 +60,7 @@ class DatabaseMigrationContractTest {
   }
 
   @Test
-  void authenticationAdministrationMigrationAddsASeparateSystemAdministratorFlag()
+  void authenticationAdministrationMigrationAddsSeparateSystemAdministratorFlag()
       throws IOException {
     String masterChangelog =
         Files.readString(Path.of("src/main/resources/db/changelog/db.changelog-master.yaml"));

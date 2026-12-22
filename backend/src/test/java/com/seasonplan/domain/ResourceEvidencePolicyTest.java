@@ -1,6 +1,8 @@
 package com.seasonplan.domain;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.season.api.ResourceEvidenceSource.Reservation;
 import com.seasonplan.season.api.ResourceEvidenceSource.Status;
@@ -109,7 +111,7 @@ class ResourceEvidencePolicyTest {
   }
 
   @Test
-  void rejectedEvidenceWithoutReasonCannotReturnAPlanForRevision() {
+  void rejectedEvidenceWithoutReasonCannotReturnPlanForRevision() {
     assertThatThrownBy(
             () ->
                 SeasonPlanPolicy.requireFundingForApproval(
@@ -121,7 +123,7 @@ class ResourceEvidencePolicyTest {
   }
 
   @Test
-  void aNewExplicitBindingAtLegacyBaselineZeroIsValidButUnknownLegacyFundingIsNot() {
+  void newExplicitBindingAtLegacyBaselineZeroIsValidButUnknownLegacyFundingIsNot() {
     var current = new Reservation(UUID.randomUUID(), plan, Status.CONFIRMED, "ok", 0L, false);
     assertThatCode(
             () ->

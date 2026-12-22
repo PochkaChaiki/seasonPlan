@@ -2,7 +2,8 @@ package com.seasonplan.architecture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
 class IdentityAuthorizationBoundaryTest {
@@ -13,10 +14,11 @@ class IdentityAuthorizationBoundaryTest {
     try (var files = Files.walk(ROOT)) {
       for (Path file : files.filter(path -> path.toString().endsWith(".java")).toList()) {
         String relative = ROOT.relativize(file).toString().replace('\\', '/');
-        if (!relative.startsWith("workflows/") && !relative.startsWith("bootstrap/"))
+        if (!relative.startsWith("workflows/") && !relative.startsWith("bootstrap/")) {
           assertThat(Files.readString(file))
               .as(relative)
               .doesNotContain("com.seasonplan.workflows");
+        }
       }
     }
   }

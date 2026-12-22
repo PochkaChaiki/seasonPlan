@@ -6,9 +6,11 @@ import com.seasonplan.monitoring.domain.ClimateMetric;
 import java.util.List;
 import java.util.UUID;
 
+/** Coordinates metric query operations. */
 public final class MetricQueryService implements MetricQueries {
   private final ClimateMetricRepository records;
 
+  /** Creates a metric query service with the supplied records. */
   public MetricQueryService(ClimateMetricRepository records) {
     this.records = records;
   }

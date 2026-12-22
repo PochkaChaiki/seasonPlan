@@ -1,10 +1,33 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import AppShell from '../../components/AppShell.jsx';
-import FieldErrors from '../../components/FieldErrors.jsx';
 import LoadingState from '../../components/LoadingState.jsx';
-import ReadinessSummary from '../../components/ReadinessSummary.jsx';
+import { formatDateTime } from '../../components/dateTime/dateTime.js';
+import { seasonNames } from '../../components/seasonDisplay.js';
+import { calendarRenewalBlock } from '../ritual/ritualDisplay.js';
+import { categoryName } from '../tasks/workDisplay.js';
+import { roleNames } from '../seasonDirectory/seasonNavigation.js';
+import { formatPeriod, metricNames, phenomenonNames, phenomenonValue } from '../seasonPlanning/planningForm.js';
+import './planReview.css';
 import { lifecycleApi } from '../../api/lifecycleApi.js';
+
+const newCondition = () => ({ key: '', displayText: '', evidenceRequirement: '', ownerRole: 'TALENT_COORDINATOR' });
+const ownerRoles = ['TALENT_COORDINATOR', 'POLLEN_GUARDIAN', 'CHIEF_GUARDIAN', 'FAIRY_PLANNER'];
+const ownerName = role => role === 'FAIRY_PLANNER' ? 'Автор плана' : roleNames[role] ?? 'Роль не указана';
+const conditionFields = {
+  key: ['Ключ условия', 'Введите обозначение условия.'],
+  displayText: ['Название условия', 'Введите название условия.'],
+  evidenceRequirement: ['Требуемое подтверждение', 'Укажите, чем подтвердить условие.']
+};
+const auditActions = {
+  SEASON_PLAN_SUBMITTED: 'План отправлен на согласование', SEASON_PLAN_VERIFIED: 'План проверен',
+  SEASON_PLAN_APPROVED: 'План утверждён', SEASON_PLAN_RETURNED: 'План возвращён на доработку'
+};
+const decisionErrors = {
+  pollenReservation: 'Для утверждения нужен подтверждённый резерв пыльцы по текущей версии плана.',
+  naturalCalendar: 'Календарь не подтвердил план. Проверьте даты.',
+  status: 'Статус плана изменился. Обновите страницу перед повтором.'
+};
 
 export default function PlanReviewPage({ currentActor, id: providedId }) {
   const params = useParams();
@@ -22,8 +45,10 @@ function ReviewEditor({ id, actor }) {
   const [history, setHistory] = useState([]);
   const [historyError, setHistoryError] = useState('');
   const [conditions, setConditions] = useState([]);
-  const [condition, setCondition] = useState({ key: '', displayText: '', evidenceRequirement: '', ownerRole: 'TALENT_COORDINATOR' });
-  const [busy, setBusy] = useState(false);
+  const [condition, setCondition] = useState(newCondition);
+  const [conditionIssues, setConditionIssues] = useState({});
+  const canLoad = Boolean(id && actor);
+  const [busy, setBusy] = useState(canLoad);
   const [message, setMessage] = useState('');
   const [error, setError] = useState(null);
   const canVerify = canDecide && plan?.status === 'SUBMITTED';
@@ -34,9 +59,8 @@ function ReviewEditor({ id, actor }) {
   const hasUnaddedCondition = [condition.key, condition.displayText, condition.evidenceRequirement].some((value) => value.trim());
 
   useEffect(() => {
-    if (!id || !actor) return undefined;
+    if (!canLoad) return undefined;
     let active = true;
-    setBusy(true);
     lifecycleApi.getPlan(id).then(async (loadedPlan) => {
       const [readinessResult, historyResult] = await Promise.allSettled([
         lifecycleApi.getReadiness(id),
@@ -45,13 +69,13 @@ function ReviewEditor({ id, actor }) {
       if (!active) return;
       setPlan(loadedPlan);
       if (readinessResult.status === 'fulfilled') setReadiness(readinessResult.value);
-      else setReadinessError(`Не удалось загрузить готовность: ${readinessResult.reason.message}`);
+      else setReadinessError('Не удалось загрузить готовность к запуску.');
       if (historyResult.status === 'fulfilled') setHistory(historyResult.value);
-      else setHistoryError(`Не удалось загрузить историю аудита: ${historyResult.reason.message}`);
+      else setHistoryError('Не удалось загрузить историю аудита.');
     }).catch((loadError) => { if (active) setError(loadError); })
       .finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
-  }, [id, canDecide, actor]);
+  }, [id, canDecide, canLoad]);
 
   useEffect(() => {
     if (!canViewOwnHistory) return undefined;
@@ -76,12 +100,14 @@ function ReviewEditor({ id, actor }) {
       setPlan(result);
       setComment('');
       setConditions([]);
+      setCondition(newCondition());
+      setConditionIssues({});
       setReadiness(null);
       setReadinessError('');
       setHistory([]);
       setHistoryError('');
       lifecycleApi.getReviewHistory(id).then(setHistory).catch(() => setHistoryError('Не удалось обновить историю аудита'));
-      setMessage(action === 'verify' ? `План ${result.id} проверен` : result.status === 'APPROVED' ? `План ${result.id} утвержден` : `План ${result.id} возвращен на доработку`);
+      setMessage(action === 'verify' ? 'План проверен' : result.status === 'APPROVED' ? 'План утверждён' : 'План возвращён на доработку');
       try {
         setReadiness(await lifecycleApi.getReadiness(id));
       } catch {
@@ -94,123 +120,167 @@ function ReviewEditor({ id, actor }) {
     }
   }
 
-  if (busy && !plan) {
-    return (
-      <AppShell title="Согласование сезонного плана" activeStep={2}>
-        <LoadingState label="Загружаем план и готовность..." />
-      </AppShell>
-    );
+  function clearCondition() {
+    setCondition(newCondition());
+    setConditionIssues({});
+  }
+  function addCondition(event) {
+    const next = Object.fromEntries(Object.entries(condition).map(([field, value]) => [field, value.trim()]));
+    const issues = Object.fromEntries(Object.entries(conditionFields).filter(([field]) => !next[field]).map(([field, [, required]]) => [field, required]));
+    if (conditions.some(item => item.key === next.key)) issues.key = 'Это обозначение уже используется.';
+    if (Object.keys(issues).length) {
+      setConditionIssues(issues);
+      event.currentTarget.form.elements.namedItem(Object.keys(issues)[0])?.focus();
+      return;
+    }
+    setConditions([...conditions, next]);
+    clearCondition();
   }
 
-  return (
-    <AppShell title="Согласование сезонного плана" activeStep={2} plan={plan}>
-      {error && <p className="note rose" role="alert">{error.message}</p>}
-      <FieldErrors errors={error?.errors} />
-      {canViewOwnHistory && <section className="card stack"><AuditHistory history={history} error={historyError} /></section>}
-      {canDecide && (
-      <div className="content-grid two-col">
-        <section className="card stack">
-          <h4>Сводка плана</h4>
-          <SummaryRows plan={plan} />
-          {readiness?.ready === false && Object.keys(readiness.errors ?? {}).length === 0
-            ? <p className="note warn">Готовность: нет. Подробности блокировок не получены.</p>
-            : <ReadinessSummary readiness={readiness} />}
-          {readinessError && <p className="note rose" role="alert">{readinessError}</p>}
-          <AuditHistory history={history} error={historyError} />
-          <p className="note">Готовность к запуску не заменяет решение об утверждении. Сервер повторно проверяет условия каждого действия. Резервом пыльцы управляет Хранитель пыльцы отдельно.</p>
-        </section>
-        {canDecide ? (
-        <aside className="card stack">
-          <h4>Решение</h4>
-          {!['SUBMITTED', 'VERIFIED'].includes(plan?.status) && (
-            <p className="note">Планировщик должен отправить план на согласование. Решение доступно только для плана в статусе SUBMITTED или VERIFIED.</p>
-          )}
-          <label className="field">
-            <span>Комментарий к решению</span>
-            <textarea value={comment} onChange={(event) => setComment(event.target.value)} />
-          </label>
-          {canApprove && <fieldset className="stack">
-            <legend>Условия утверждения</legend>
-            <label className="field">Ключ условия<input value={condition.key} onChange={(event) => setCondition({ ...condition, key: event.target.value })} /></label>
-            <label className="field">Название условия<input value={condition.displayText} onChange={(event) => setCondition({ ...condition, displayText: event.target.value })} /></label>
-            <label className="field">Требуемое подтверждение<input value={condition.evidenceRequirement} onChange={(event) => setCondition({ ...condition, evidenceRequirement: event.target.value })} /></label>
-            <label className="field">Роль владельца<select value={condition.ownerRole} onChange={(event) => setCondition({ ...condition, ownerRole: event.target.value })}>
-              {['TALENT_COORDINATOR', 'POLLEN_GUARDIAN', 'CHIEF_GUARDIAN', 'FAIRY_PLANNER'].map((role) => <option key={role} value={role}>{role}</option>)}
-            </select></label>
-            <p className="note">CLIMATE_BALANCER, MAGIC_ANOMALY_CONTROLLER и FAIRY_PARTICIPANT недоступны для новых условий: у этих ролей нет доступа к утверждённому плану и данным для предоставления подтверждения.</p>
-            <p className="note">Для FAIRY_PLANNER подтверждение предоставляет только автор плана: другие планировщики не видят этот план. Сохранённые условия не скрываются и не считаются выполненными без подтверждения сервера.</p>
-            <button type="button" disabled={busy || !condition.key.trim() || !condition.displayText.trim() || !condition.evidenceRequirement.trim() || conditions.some((item) => item.key === condition.key)} onClick={() => {
-              setConditions([...conditions, condition]);
-              setCondition({ key: '', displayText: '', evidenceRequirement: '', ownerRole: 'TALENT_COORDINATOR' });
-            }}>Добавить условие</button>
-            <ul>{conditions.map((item) => <li key={item.key}>{item.key} — {item.displayText} — {item.evidenceRequirement} — {item.ownerRole} <button type="button" onClick={() => setConditions(conditions.filter((entry) => entry.key !== item.key))}>Удалить</button></li>)}</ul>
-          </fieldset>}
-          <div className="button-row">
-            <button disabled={busy || !canVerify} onClick={() => decide('verify')}>
-              Проверить план
-            </button>
-            <button className="primary" disabled={busy || !canApprove || hasUnaddedCondition} onClick={() => decide('approve')}>
-              Утвердить план
-            </button>
-            <button disabled={busy || !canReturn || !comment.trim()} onClick={() => decide('return')}>
-              Вернуть на доработку
-            </button>
-          </div>
-          {message && <p className="note">{message}</p>}
+  if (busy && !plan) return <AppShell title="Согласование сезонного плана"><LoadingState label="Загружаем план и готовность…" /></AppShell>;
 
-        </aside>
-        ) : null}
-      </div>
-      )}
-    </AppShell>
-  );
+  const noDecision = plan?.status === 'DRAFT' ? 'Планировщик должен отправить план на согласование.' : 'На этом этапе решение недоступно.';
+  const verifyReason = !canVerify ? canApprove ? 'План уже проверен.' : noDecision : '';
+  const approveReason = !canApprove ? canVerify ? 'Сначала проверьте план.' : noDecision
+    : hasUnaddedCondition ? 'Добавьте условие или очистите его поля.' : '';
+  const returnReason = !canReturn ? noDecision : !comment.trim() ? 'Укажите, что нужно исправить.' : '';
+  const actions = [
+    { kind: 'verify', primary: canVerify, label: 'Проверить план', reason: verifyReason },
+    { kind: 'approve', primary: canApprove, label: 'Утвердить план', reason: approveReason },
+    { kind: 'return', label: 'Вернуть на доработку', reason: returnReason }
+  ];
+  if (canApprove) [actions[0], actions[1]] = [actions[1], actions[0]];
+  const commentIssue = error?.errors?.comment && 'Укажите, что нужно исправить.';
+  const conditionIssue = error?.errors?.conditions && 'Проверьте обозначения, подтверждения и ответственных в добавленных условиях.';
+  const blockers = Object.keys(error?.errors ?? {}).filter(key => key !== 'comment' && key !== 'conditions');
+  const decisionError = error?.code === 'CSRF_INVALID' ? error.message : error?.status === 403 ? 'У вас нет прав на это действие.'
+    : !plan ? 'Не удалось загрузить план. Обновите страницу.' : 'Решение не принято. Проверьте данные и повторите попытку.';
+
+  return <AppShell title="Согласование сезонного плана" plan={plan}>
+    <div className="review-work">
+      {error && <div role="alert" className="note rose">{decisionError}
+        {!!blockers.length && <ul>{[...new Set(blockers.map(key => decisionErrors[key] ?? 'Проверьте параметры плана.'))].map(reason => <li key={reason}>{reason}</li>)}</ul>}
+      </div>}
+      {canDecide && <>
+        <section className="card review-decision">
+          <h2>Решение</h2>
+          <div className="button-row review-actions">
+            {actions.map(({ kind, primary, label, reason }) => {
+              const repeats = kind !== 'verify' && reason && reason === verifyReason;
+              return <DecisionButton key={kind} kind={kind} primary={primary} label={label} disabled={busy || Boolean(reason)}
+                reason={repeats ? '' : reason} describedBy={repeats ? 'review-verify-reason' : undefined} onClick={decide} />;
+            })}
+          </div>
+          {message && <p className="note" role="status">{message}</p>}
+          {canReturn && <form className="review-fields" onSubmit={event => event.preventDefault()}>
+            <div className="field review-field">
+              <label htmlFor="review-comment">Комментарий к решению</label>
+              <textarea id="review-comment" value={comment} disabled={busy} aria-invalid={Boolean(commentIssue) || undefined} aria-describedby={commentIssue ? 'review-comment-error' : undefined} onChange={event => setComment(event.target.value)} />
+              {commentIssue && <p className="review-field-error" id="review-comment-error" role="alert">{commentIssue}</p>}
+            </div>
+            {canApprove && <fieldset className="review-fields review-conditions" disabled={busy}>
+              <legend>Условия утверждения</legend>
+              {conditions.length > 0 && <ul className="review-condition-list">{conditions.map(item => <li key={item.key}>
+                <div><strong>{item.displayText}</strong><p>{item.evidenceRequirement} · {ownerName(item.ownerRole)}</p></div>
+                <button type="button" aria-label={`Удалить условие: ${item.displayText}`} onClick={() => setConditions(conditions.filter(entry => entry.key !== item.key))}>Удалить</button>
+              </li>)}</ul>}
+              {conditionIssue && <p className="review-field-error" role="alert">{conditionIssue}</p>}
+              <div className="review-condition-fields">
+                {Object.entries(conditionFields).map(([field, [label]]) => <div key={field} className="field review-field">
+                  <label htmlFor={`review-condition-${field}`}>{label}</label>
+                  <input id={`review-condition-${field}`} name={field} value={condition[field]} aria-invalid={Boolean(conditionIssues[field]) || undefined}
+                    aria-describedby={conditionIssues[field] ? `review-condition-${field}-error` : undefined} onChange={event => {
+                      setCondition({ ...condition, [field]: event.target.value });
+                      setConditionIssues({ ...conditionIssues, [field]: undefined });
+                    }} />
+                  {conditionIssues[field] && <p className="review-field-error" id={`review-condition-${field}-error`} role="alert">{conditionIssues[field]}</p>}
+                </div>)}
+                <label className="field review-field">Роль владельца<select value={condition.ownerRole} onChange={event => setCondition({ ...condition, ownerRole: event.target.value })}>
+                  {ownerRoles.map(role => <option key={role} value={role}>{ownerName(role)}</option>)}
+                </select></label>
+              </div>
+              <div className="button-row">
+                <button type="button" onClick={addCondition}>Добавить условие</button>
+                {hasUnaddedCondition && <button type="button" onClick={clearCondition}>Очистить поля условия</button>}
+              </div>
+            </fieldset>}
+          </form>}
+        </section>
+        {plan && <section className="card review-summary">
+          <h2>Сводка плана</h2>
+          <SummaryRows plan={plan} />
+          <Readiness readiness={readiness} plan={plan} error={readinessError} />
+        </section>}
+      </>}
+      {(canViewOwnHistory || canDecide && plan) && <section className="card review-history"><AuditHistory history={history} error={historyError} /></section>}
+    </div>
+  </AppShell>;
+}
+
+function DecisionButton({ kind, primary, label, disabled, reason, describedBy, onClick }) {
+  const reasonId = `review-${kind}-reason`;
+  return <div>
+    <button type="button" className={primary ? 'primary' : undefined} disabled={disabled} aria-describedby={reason ? reasonId : describedBy} onClick={() => onClick(kind)}>{label}</button>
+    {reason && <p id={reasonId} className="review-help">{reason}</p>}
+  </div>;
+}
+
+function Readiness({ readiness, plan, error }) {
+  if (error) return <p className="note rose" role="alert">{error}</p>;
+  if (!readiness) return null;
+  if (readiness.ready === true) return <p className="note">Готовность: да.</p>;
+  const blockers = [...new Set(Object.keys(readiness.errors ?? {}).map(key => {
+    const condition = plan.approvalConditions?.find(item => item.key === key);
+    if (condition) return `Подтвердите условие «${condition.displayText}».`;
+    switch (key) {
+      case 'pollen-confirmed': case 'pollenReservation': return 'Подтвердите резерв пыльцы.';
+      case 'pollen': return 'Нет подтверждённого резерва.';
+      case 'critical-incident': return 'Устраните открытые критические инциденты.';
+      case 'readinessChecklist': return 'Завершите проверку готовности.';
+      case 'calendar-evidence': return calendarRenewalBlock;
+      case 'approvalConditions': return 'Проверьте подтверждения условий утверждения.';
+      default:
+        if (key.startsWith('category:')) return `Нет задачи в категории «${categoryName(key.slice(9))}».`;
+        if (key.startsWith('task-category:')) return 'Укажите подходящую категорию у каждой задачи.';
+        if (key.startsWith('task:')) return 'Переведите подготовленные задачи в статус «Готово».';
+        if (/^(assignment|role):/.test(key)) return 'Подтвердите исполнителей обязательных задач.';
+        return 'Проверьте остальные условия готовности.';
+    }
+  }))];
+  return <div className="note warn"><strong>Готовность: нет.</strong>
+    {blockers.length ? <ul>{blockers.map(reason => <li key={reason}>{reason}</li>)}</ul> : <p>Причины не получены. Обновите страницу.</p>}
+  </div>;
+}
+
+function reviewComment(entry) {
+  if (entry.action !== 'SEASON_PLAN_RETURNED') return entry.comment;
+  return entry.comment?.replace(/ \[reservation=[0-9a-f-]{36}; operation=[0-9a-f-]{36}\]$/i, '');
 }
 
 function AuditHistory({ history, error }) {
+  const decisions = history.filter(entry => Object.hasOwn(auditActions, entry.action));
   return <>
-    <h4>История аудита</h4>
-    {error && <p className="note rose">{error}</p>}
-    {history.length === 0 ? (!error && <p>История пуста</p>) : <ul>{history.map((entry) => (
-      <li key={entry.id ?? `${entry.action}-${entry.createdAt}`}><strong>{entry.action}</strong> — {entry.actorId} — {entry.createdAt}{entry.comment ? ` — ${entry.comment}` : ''}</li>
-    ))}</ul>}
+    <h2>История согласования</h2>
+    {error ? <p role="alert" className="note rose">{error}</p> : decisions.length === 0 ? <p>История пуста</p> : <ul>{decisions.map(entry => {
+      const comment = reviewComment(entry);
+      return <li key={entry.id ?? `${entry.action}-${entry.createdAt}`}>
+        <strong>{auditActions[entry.action]}</strong>
+        <time dateTime={entry.createdAt}>{formatDateTime(entry.createdAt, { seconds: true })}</time>
+        {comment && <p>{comment}</p>}
+      </li>;
+    })}</ul>}
   </>;
 }
 
 function SummaryRows({ plan }) {
-  if (!plan) {
-    return <p className="note rose">План не удалось загрузить.</p>;
-  }
-
-  return (
-    <div className="mini-list">
-      <div className="mini-item">
-        <span>Тип сезона</span>
-        <strong>{plan.seasonType}</strong>
-      </div>
-      <div className="mini-item">
-        <span>Территории</span>
-        <strong>{(plan.targetTerritories ?? []).join(', ')}</strong>
-      </div>
-      <div className="mini-item">
-        <span>Окна проведения</span>
-        <strong>{(plan.timeWindows ?? []).map((window) => `${window.start} - ${window.end}`).join(', ')}</strong>
-      </div>
-      <div className="mini-item">
-        <span>Климатические метрики</span>
-        <strong>{Object.entries(plan.targetClimateMetrics ?? {}).map(([key, value]) => `${key}: ${value}`).join(', ')}</strong>
-      </div>
-      <div className="mini-item">
-        <span>Природные параметры</span>
-        <strong>{Object.entries(plan.naturalPhenomenonParameters ?? {}).map(([key, value]) => `${key}: ${value}`).join(', ')}</strong>
-      </div>
-      <div className="mini-item">
-        <span>Условия утверждения</span>
-        <strong>{(plan.approvalConditions ?? []).map((item) => `${item.key}: ${item.displayText} — ${item.evidenceRequirement} (${item.ownerRole})`).join('; ') || 'нет'}</strong>
-      </div>
-      <div className="mini-item">
-        <span>Комментарий согласования</span>
-        <strong>{plan.approvalComment ?? 'нет'}</strong>
-      </div>
-    </div>
-  );
+  const list = (items) => items.length ? <ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul> : '—';
+  return <dl className="review-facts">
+    <dt>Тип сезона</dt><dd>{seasonNames[plan.seasonType] ?? 'Сезон вне справочника'}</dd>
+    <dt>Территории</dt><dd>{(plan.targetTerritories ?? []).join(', ') || '—'}</dd>
+    <dt>Окна проведения</dt><dd>{list((plan.timeWindows ?? []).map(formatPeriod))}</dd>
+    <dt>Климатические цели</dt><dd>{list(Object.entries(plan.targetClimateMetrics ?? {}).map(([key, value]) => `${metricNames[key] ?? 'Метрика'}: ${String(value).replace('.', ',')}`))}</dd>
+    <dt>Природные явления</dt><dd>{list(Object.entries(plan.naturalPhenomenonParameters ?? {}).map(([key, value]) => `${phenomenonNames[key] ?? 'Природное явление'}: ${phenomenonValue(key, value)}`))}</dd>
+    <dt>Условия утверждения</dt><dd>{list((plan.approvalConditions ?? []).map(item => `${item.displayText} — ${item.evidenceRequirement} (${ownerName(item.ownerRole)})`))}</dd>
+    <dt>Комментарий согласования</dt><dd>{plan.approvalComment || '—'}</dd>
+  </dl>;
 }

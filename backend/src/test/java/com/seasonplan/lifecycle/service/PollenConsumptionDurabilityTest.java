@@ -1,7 +1,13 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.seasonplan.audit.api.AuditTrail;
 import com.seasonplan.identity.api.ActorRole;
@@ -33,8 +39,9 @@ class PollenConsumptionDurabilityTest {
         .thenAnswer(
             call -> {
               var receipt = provider.recordConsumption(f.plan.id(), event, amount);
-              if (first.getAndSet(false))
+              if (first.getAndSet(false)) {
                 throw new IllegalStateException("response lost after acceptance");
+              }
               return receipt;
             });
     var service =
@@ -81,7 +88,9 @@ class PollenConsumptionDurabilityTest {
     when(audit.appendOnce(any(), any(), any(), anyString(), anyString()))
         .thenAnswer(
             call -> {
-              if (first.getAndSet(false)) throw new IllegalStateException("audit unavailable");
+              if (first.getAndSet(false)) {
+                throw new IllegalStateException("audit unavailable");
+              }
               return f.audit.appendOnce(
                   call.getArgument(0),
                   call.getArgument(1),
@@ -128,7 +137,9 @@ class PollenConsumptionDurabilityTest {
     var first = new AtomicBoolean(true);
     NotificationOutbox outbox =
         notification -> {
-          if (first.getAndSet(false)) throw new IllegalStateException("outbox unavailable");
+          if (first.getAndSet(false)) {
+            throw new IllegalStateException("outbox unavailable");
+          }
           f.outbox.enqueue(notification);
         };
     var service =

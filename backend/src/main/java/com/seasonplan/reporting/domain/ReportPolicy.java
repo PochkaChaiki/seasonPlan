@@ -9,54 +9,76 @@ import com.seasonplan.season.api.SeasonFacts;
 import com.seasonplan.season.domain.SeasonPlanStatus;
 import com.seasonplan.shared.domain.DomainValidationException;
 import java.time.ZoneOffset;
-import java.util.*;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 /** Report version selection, canonical source snapshots and approval/archive decisions. */
 public final class ReportPolicy {
   private ReportPolicy() {}
 
+  /** Checks the generation state before allowing the operation. */
   public static void requireGenerationState(SeasonPlanStatus status) {
     requireState(status, SeasonPlanStatus.ACTIVE, SeasonPlanStatus.COMPLETED);
   }
 
+  /** Checks the approval state before allowing the operation. */
   public static void requireApprovalState(SeasonPlanStatus status) {
     requireState(status, SeasonPlanStatus.ACTIVE, SeasonPlanStatus.COMPLETED);
   }
 
+  /** Checks the archive state before allowing the operation. */
   public static void requireArchiveState(SeasonPlanStatus status) {
     requireState(status, SeasonPlanStatus.COMPLETED);
   }
 
   private static void requireState(SeasonPlanStatus status, SeasonPlanStatus... allowed) {
-    if (Arrays.stream(allowed).noneMatch(value -> value == status))
+    if (Arrays.stream(allowed).noneMatch(value -> value == status)) {
       reject("status", "operation is not allowed in " + status);
+    }
   }
 
+  /** Checks the latest draft before allowing the operation. */
   public static void requireLatestDraft(UUID selected, SeasonReport latest) {
-    if (!latest.id().equals(selected)) reject("report", "only the latest draft can be approved");
+    if (!latest.id().equals(selected)) {
+      reject("report", "only the latest draft can be approved");
+    }
   }
 
+  /** Checks the approvable snapshot before allowing the operation. */
   public static void requireApprovableSnapshot(SeasonReport.Snapshot current, SeasonReport draft) {
-    if (!current.blockers().isEmpty()) reject("completion", String.join(", ", current.blockers()));
-    if (!current.equals(draft.snapshot()))
+    if (!current.blockers().isEmpty()) {
+      reject("completion", String.join(", ", current.blockers()));
+    }
+    if (!current.equals(draft.snapshot())) {
       reject("report", "source data changed; regenerate the report");
+    }
   }
 
+  /** Reports whether completion is required. */
   public static boolean requiresCompletion(SeasonPlanStatus status) {
     return status == SeasonPlanStatus.ACTIVE;
   }
 
+  /** Checks for no critical for archive before allowing the operation. */
   public static void requireNoCriticalForArchive(List<MagicIncident> incidents) {
-    if (incidents.stream().anyMatch(MagicIncident::critical))
+    if (incidents.stream().anyMatch(MagicIncident::critical)) {
       reject("incidents", "critical incident blocks archival");
+    }
   }
 
+  /** Checks the latest approved revision before allowing the operation. */
   public static void requireLatestApprovedRevision(
       SeasonReport approved, Optional<SeasonReport> draft) {
-    if (draft.filter(value -> value.version() > approved.version()).isPresent())
+    if (draft.filter(value -> value.version() > approved.version()).isPresent()) {
       reject("report", "the latest report revision must be approved before archival");
+    }
   }
 
+  /** Selects the current. */
   public static Optional<SeasonReport> selectCurrent(
       Optional<SeasonReport> draft, Optional<SeasonReport> approved) {
     return draft
@@ -64,12 +86,15 @@ public final class ReportPolicy {
         .or(() -> approved);
   }
 
+  /** Checks approved and returns the season report. */
   public static SeasonReport requireApproved(Optional<SeasonReport> report) {
-    if (report.isEmpty() || report.get().status() != SeasonReport.Status.APPROVED)
+    if (report.isEmpty() || report.get().status() != SeasonReport.Status.APPROVED) {
       reject("report", "an approved stored snapshot is required");
+    }
     return report.orElseThrow();
   }
 
+  /** Returns the historical report. */
   public static List<SeasonReport> historical(
       List<SeasonReport> reports, String catalogVersion, int currentYear) {
     return reports.stream()
@@ -86,6 +111,7 @@ public final class ReportPolicy {
         .toList();
   }
 
+  /** Returns the snapshot for report. */
   public static SeasonReport.Snapshot snapshot(
       SeasonFacts plan,
       String version,

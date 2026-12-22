@@ -1,7 +1,11 @@
 package com.seasonplan.bootstrap;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.seasonplan.identity.api.CurrentActor;
 import com.seasonplan.reporting.api.ReportPolicyUnavailableException;
@@ -30,7 +34,7 @@ class EducationalOperationalPoliciesTest {
 
   @Test
   void devEnablesVersionedRitualAndCombinedReportApproval() throws Exception {
-    var ritual = ritual(environment("dev"));
+    final var ritual = ritual(environment("dev"));
     var plan = mock(SeasonFacts.class);
     var actor = mock(CurrentActor.class);
     when(plan.id()).thenReturn(UUID.randomUUID());

@@ -1,11 +1,15 @@
 package com.seasonplan.lifecycle.domain;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.season.api.SeasonLifecycle;
-import com.seasonplan.season.domain.*;
+import com.seasonplan.season.domain.SeasonPlan;
+import com.seasonplan.season.domain.SeasonPlanStatus;
 import java.time.Instant;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class SeasonLifecycleEvidenceTest {
@@ -55,9 +59,11 @@ class SeasonLifecycleEvidenceTest {
               new SeasonLifecycle.ReportEvidence(UUID.randomUUID(), plan.id(), true, true))) {
         assertThatThrownBy(
                 () -> {
-                  if (status == SeasonPlanStatus.ACTIVE)
+                  if (status == SeasonPlanStatus.ACTIVE) {
                     plan.complete(evidence, "actor", Instant.EPOCH);
-                  else plan.archive(evidence, "actor", Instant.EPOCH);
+                  } else {
+                    plan.archive(evidence, "actor", Instant.EPOCH);
+                  }
                 })
             .isInstanceOf(IllegalArgumentException.class);
         assertThat(plan.status()).isEqualTo(status);

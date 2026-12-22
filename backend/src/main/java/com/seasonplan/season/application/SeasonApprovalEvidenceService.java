@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+/** Coordinates season approval evidence operations. */
 public final class SeasonApprovalEvidenceService implements SeasonApprovalEvidence {
   private final SeasonPlanRepository plans;
   private final ApprovalEvidenceStore store;
@@ -32,6 +33,7 @@ public final class SeasonApprovalEvidenceService implements SeasonApprovalEviden
   private final AuditTrail audit;
   private final Clock clock;
 
+  /** Creates a season approval evidence service with its required collaborators. */
   public SeasonApprovalEvidenceService(
       SeasonPlanRepository plans,
       ApprovalEvidenceStore store,
@@ -96,11 +98,13 @@ public final class SeasonApprovalEvidenceService implements SeasonApprovalEviden
   @Override
   public CalendarRenewal renewCalendar(UUID planId, long revision, CurrentActor actor) {
     ApprovalEvidenceRules.requireRole(actor, ActorRole.CHIEF_GUARDIAN);
-    String version = renewalVersion();
+    final String version = renewalVersion();
     var before = currentPlan(planId, revision);
     var approved = approval(before);
     UUID previous = latestCalendar(approved);
-    if (previous == null) throw new ReferenceUnavailableException("approval-calendar-receipt");
+    if (previous == null) {
+      throw new ReferenceUnavailableException("approval-calendar-receipt");
+    }
     var prior =
         reference
             .evidence(previous)
@@ -183,7 +187,9 @@ public final class SeasonApprovalEvidenceService implements SeasonApprovalEviden
   @Override
   public List<ConditionReceipt> validConditions(UUID planId) {
     var plan = ServiceSupport.plan(plans, planId);
-    if (plan.approvalConditions().isEmpty()) return List.of();
+    if (plan.approvalConditions().isEmpty()) {
+      return List.of();
+    }
     return plans
         .approvedAcceptance(planId, plan.materialRevision())
         .map(PlanningAcceptance::editVersion)

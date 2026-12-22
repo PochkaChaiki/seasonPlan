@@ -11,10 +11,12 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/** PostgreSQL implementation of the fairy assignment repository contract. */
 @Repository
 public class JdbcFairyAssignmentRepository implements FairyAssignmentRepository {
   private final JdbcTemplate jdbc;
 
+  /** Creates a JDBC fairy assignment repository with the supplied JDBC. */
   public JdbcFairyAssignmentRepository(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
   }
@@ -39,16 +41,16 @@ public class JdbcFairyAssignmentRepository implements FairyAssignmentRepository 
     int updated =
         jdbc.update(
             """
-                update fairy_assignments
-                   set fairy_id = ?,
-                       role = ?,
-                       talent = ?,
-                       status = ?,
-                       confirmed_at = ?,
-                       updated_by = ?,
-                       updated_at = now()
-                 where id = ?
-                """,
+            update fairy_assignments
+               set fairy_id = ?,
+                   role = ?,
+                   talent = ?,
+                   status = ?,
+                   confirmed_at = ?,
+                   updated_by = ?,
+                   updated_at = now()
+             where id = ?
+            """,
             assignment.fairyId(),
             assignment.role(),
             assignment.talent(),
@@ -59,10 +61,10 @@ public class JdbcFairyAssignmentRepository implements FairyAssignmentRepository 
     if (updated == 0) {
       jdbc.update(
           """
-                    insert into fairy_assignments (
-                        id, magic_task_id, fairy_id, role, talent, status, confirmed_at, created_by, updated_by
-                    ) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
+          insert into fairy_assignments (
+              id, magic_task_id, fairy_id, role, talent, status, confirmed_at, created_by, updated_by
+          ) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          """,
           assignment.id(),
           assignment.magicTaskId(),
           assignment.fairyId(),
@@ -88,11 +90,11 @@ public class JdbcFairyAssignmentRepository implements FairyAssignmentRepository 
   public List<FairyAssignment> findConfirmedByFairyId(String fairyId) {
     return jdbc.query(
         """
-                select *
-                  from fairy_assignments
-                 where fairy_id = ? and status = 'CONFIRMED'
-                 order by created_at, id
-                """,
+        select *
+          from fairy_assignments
+         where fairy_id = ? and status = 'CONFIRMED'
+         order by created_at, id
+        """,
         this::mapAssignment,
         fairyId);
   }

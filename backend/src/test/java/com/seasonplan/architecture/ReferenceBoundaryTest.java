@@ -2,7 +2,8 @@ package com.seasonplan.architecture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
@@ -14,8 +15,9 @@ class ReferenceBoundaryTest {
     try (var files = Files.walk(Path.of("src/main/java/com/seasonplan/reference"))) {
       for (Path file : files.filter(p -> p.toString().endsWith(".java")).toList()) {
         var matches = references.matcher(Files.readString(file));
-        while (matches.find())
+        while (matches.find()) {
           assertThat(matches.group(1)).as(file.toString()).isIn("reference", "shared");
+        }
       }
     }
   }

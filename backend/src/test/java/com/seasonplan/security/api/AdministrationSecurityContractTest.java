@@ -7,6 +7,7 @@ import static org.mockito.BDDMockito.willReturn;
 import static org.mockito.BDDMockito.willThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -78,7 +79,7 @@ class AdministrationSecurityContractTest {
   @MockBean private LocalUserAdministration users;
 
   @Test
-  void adminCanCreateAUserButOrdinaryAndAnonymousCallersCannot() throws Exception {
+  void adminCanCreateUserButOrdinaryAndAnonymousCallersCannot() throws Exception {
     willReturn(
             new ManagedUser(
                 UUID.fromString("00000000-0000-0000-0000-000000000002"),
@@ -91,8 +92,8 @@ class AdministrationSecurityContractTest {
 
     String body =
         """
-                {"username":" Planner ","displayName":"Planner","password":"long-safe-password","roles":["FAIRY_PLANNER"]}
-                """;
+        {"username":" Planner ","displayName":"Planner","password":"long-safe-password","roles":["FAIRY_PLANNER"]}
+        """;
 
     mvc.perform(
             post("/admin/users").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
@@ -126,6 +127,49 @@ class AdministrationSecurityContractTest {
   }
 
   @Test
+  void accountListIsAdminOnlyAndBounded() throws Exception {
+    mvc.perform(get("/admin/users")).andExpect(status().isUnauthorized());
+    mvc.perform(get("/admin/users").with(user("admin").roles("FAIRY_PLANNER")))
+        .andExpect(status().isForbidden());
+    mvc.perform(get("/admin/users?limit=101").with(user(ADMIN)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    mvc.perform(get("/admin/users?offset=-1").with(user(ADMIN))).andExpect(status().isBadRequest());
+    org.mockito.Mockito.verifyNoInteractions(users);
+  }
+
+  @Test
+  void deactivationRequiresAdminAndCsrfAndExplicitConfirmation() throws Exception {
+    String path = "/admin/users/00000000-0000-0000-0000-000000000002/deactivate";
+    String confirmed = "{\"confirmed\":true}";
+    mvc.perform(post(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirmed))
+        .andExpect(status().isUnauthorized());
+    mvc.perform(
+            post(path)
+                .with(user("admin").roles("FAIRY_PLANNER"))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(confirmed))
+        .andExpect(status().isForbidden());
+    mvc.perform(
+            post(path).with(user(ADMIN)).contentType(MediaType.APPLICATION_JSON).content(confirmed))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+    for (String invalid :
+        new String[] {"{}", "{\"confirmed\":false}", "{\"confirmed\":\"true\"}"}) {
+      mvc.perform(
+              post(path)
+                  .with(user(ADMIN))
+                  .with(csrf())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(invalid))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+    org.mockito.Mockito.verifyNoInteractions(users);
+  }
+
+  @Test
   void rejectsInvalidUserPayloadBeforeItCanReachTheService() throws Exception {
     mvc.perform(
             post("/admin/users")
@@ -133,7 +177,8 @@ class AdministrationSecurityContractTest {
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"username\":\"bad space\",\"displayName\":\" \",\"password\":\"short\",\"roles\":[]}"))
+                    "{\"username\":\"bad space\",\"displayName\":\" \","
+                        + "\"password\":\"short\",\"roles\":[]}"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     org.mockito.Mockito.verifyNoInteractions(users);
@@ -151,7 +196,9 @@ class AdministrationSecurityContractTest {
                 .session(session)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"currentPassword\":\"current-password\",\"username\":\"new-admin\",\"newPassword\":\"new-long-password\",\"userId\":\"00000000-0000-0000-0000-000000000099\"}"))
+                    "{\"currentPassword\":\"current-password\","
+                        + "\"username\":\"new-admin\",\"newPassword\":\"new-long-password\","
+                        + "\"userId\":\"00000000-0000-0000-0000-000000000099\"}"))
         .andExpect(status().isNoContent());
 
     assertThat(session.isInvalid()).isTrue();
@@ -159,7 +206,7 @@ class AdministrationSecurityContractTest {
   }
 
   @Test
-  void wrongCurrentPasswordReturnsASafeErrorAndKeepsTheSession() throws Exception {
+  void wrongCurrentPasswordReturnsSafeErrorAndKeepsTheSession() throws Exception {
     org.springframework.mock.web.MockHttpSession session =
         new org.springframework.mock.web.MockHttpSession();
     willThrow(
@@ -176,7 +223,8 @@ class AdministrationSecurityContractTest {
                 .session(session)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"currentPassword\":\"wrong-password\",\"username\":\"admin\",\"newPassword\":\"new-long-password\"}"))
+                    "{\"currentPassword\":\"wrong-password\",\"username\":\"admin\","
+                        + "\"newPassword\":\"new-long-password\"}"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("INVALID_CURRENT_PASSWORD"));
 

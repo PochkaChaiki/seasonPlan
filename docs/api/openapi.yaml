@@ -35,6 +35,49 @@ paths:
     post:
       summary: Invalidate the authenticated browser session
   /api/admin/users:
+    get:
+      summary: List local user accounts
+      description: Requires ROLE_SYSTEM_ADMIN. Includes enabled and disabled accounts ordered by username then ID. Never returns credentials.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, maximum: 100000, default: 0}
+      responses:
+        '200':
+          description: A page of accounts. If hasMore is true, add limit to offset for the next page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, hasMore]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/AccountSummary'
+                  hasMore:
+                    type: boolean
+              example:
+                items:
+                  - id: '00000000-0000-0000-0000-000000000002'
+                    username: planner
+                    displayName: Планировщик
+                    enabled: true
+                    administrator: false
+                    roles: [FAIRY_PLANNER]
+                hasMore: false
+        '400':
+          description: Invalid pagination. Out-of-range integers return VALIDATION_FAILED.
+        '401':
+          description: Authentication required (UNAUTHENTICATED)
+        '403':
+          description: System administrator authority required (ACCESS_DENIED)
     post:
       summary: Register an enabled local user
       description: Requires ROLE_SYSTEM_ADMIN and accepts only roles from the fixed SeasonPlan business-role catalog.
@@ -61,6 +104,66 @@ paths:
           description: System administrator authority required
         '409':
           description: Normalized username already exists
+  /api/admin/users/{id}/deactivate:
+    post:
+      summary: Disable a local user account
+      description: Requires ROLE_SYSTEM_ADMIN and browser CSRF protection. The account, roles and history remain. The disabled account cannot sign in or make subsequent authenticated requests using a previously issued session. Repeating a successful deactivation does not add another audit event.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          description: Token from the existing browser CSRF flow.
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirmed]
+              properties:
+                confirmed:
+                  type: boolean
+                  enum: [true]
+            example: {confirmed: true}
+      responses:
+        '204':
+          description: Account disabled or already disabled. No response body.
+        '400':
+          description: Invalid UUID or request body. Missing or non-true confirmation returns VALIDATION_FAILED.
+        '401':
+          description: Authentication required (UNAUTHENTICATED) with a valid CSRF token
+        '403':
+          description: System administrator authority required (ACCESS_DENIED) or CSRF token invalid/missing (CSRF_INVALID)
+        '404':
+          description: Account not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountAdministrationError'
+              example: {code: ACCOUNT_NOT_FOUND, message: 'Учётная запись не найдена.'}
+        '409':
+          description: The target is protected or still has unresolved work. No changes were made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountAdministrationError'
+              examples:
+                protected:
+                  value: {code: ACCOUNT_PROTECTED, message: 'Нельзя отключить свою учётную запись или запись системного администратора.'}
+                assignments:
+                  value: {code: ACCOUNT_HAS_UNRESOLVED_ASSIGNMENTS, message: 'Сначала переназначьте незавершённые задания этой учётной записи.'}
+                corrections:
+                  value: {code: ACCOUNT_HAS_UNRESOLVED_CORRECTIONS, message: 'Сначала завершите или отмените открытые корректирующие действия.'}
+                plans:
+                  summary: The target created a plan that is still DRAFT, SUBMITTED, or VERIFIED.
+                  value: {code: ACCOUNT_HAS_UNRESOLVED_PLANS, message: 'Сначала завершите согласование планов, созданных этой учётной записью.'}
   /notifications:
     get:
       summary: List the authenticated user's recent in-app notifications
@@ -84,6 +187,16 @@ paths:
       summary: List season plans
     post:
       summary: Create a draft season plan
+      responses:
+        '200':
+          description: The draft was created.
+        '409':
+          description: The creator account was deactivated before the write (PLAN_CREATOR_ACCOUNT_DISABLED). This also applies to copying a plan into a new draft.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountAdministrationError'
+              example: {code: PLAN_CREATOR_ACCOUNT_DISABLED, message: 'Учётная запись создателя плана отключена.'}
   /season-plans/{id}:
     get:
       summary: Read season plan details
@@ -164,6 +277,109 @@ paths:
       summary: List fairy assignments for a magic task
     post:
       summary: Assign a fairy to a task
+      responses:
+        '200':
+          description: The assignment was saved.
+        '409':
+          description: The assignee's linked account is disabled (ASSIGNEE_ACCOUNT_DISABLED). The same conflict code applies to assignment replacement and correction commands that assign work to a disabled account.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message]
+                properties:
+                  code:
+                    type: string
+                    enum: [ASSIGNEE_ACCOUNT_DISABLED]
+                  message: {type: string}
+  /work-participants:
+    post:
+      summary: Register a work participant
+      description: Requires an approved registration policy. The dev/test policy requires TALENT_COORDINATOR, one or more talents and availability windows, and an enabled, unbound FAIRY_PARTICIPANT account. It does not create accounts or change roles. Production has no default policy.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [participant, accountId]
+              properties:
+                participant:
+                  $ref: '#/components/schemas/WorkParticipantFacts'
+                accountId: {type: string, format: uuid}
+      responses:
+        '200':
+          description: The registered participant facts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkParticipantFacts'
+        '400':
+          description: Invalid request or participant facts, or missing/ineligible accountId. Domain errors include message and a field-keyed errors map.
+        '401':
+          description: Authentication required with a valid CSRF token
+        '403':
+          description: Caller does not have coordinator authority, or CSRF token is invalid/missing
+        '409':
+          description: Participant ID is already in use, including by legacy work, or the account is already linked. No changes were made.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message]
+                properties:
+                  code:
+                    type: string
+                    enum: [PARTICIPANT_ID_UNAVAILABLE, PARTICIPANT_ACCOUNT_ALREADY_LINKED]
+                  message: {type: string}
+        '503':
+          description: WORK_POLICY_UNAVAILABLE (policy participant-provision)
+  /work-participants/registration/eligible-accounts:
+    get:
+      summary: List account options for participant registration
+      description: Requires the same registration authority. Only enabled, unbound FAIRY_PARTICIPANT accounts are returned, ordered by display name then ID. Eligibility is checked again on registration.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, maximum: 100000, default: 0}
+      responses:
+        '200':
+          description: Eligible account page. If hasMore is true, add limit to offset for the next page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, hasMore]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, displayName]
+                      properties:
+                        id: {type: string, format: uuid}
+                        displayName: {type: string}
+                  hasMore: {type: boolean}
+        '400':
+          description: Invalid pagination
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller does not have coordinator authority
+        '503':
+          description: WORK_POLICY_UNAVAILABLE (policy participant-provision)
   /season-plans/{id}/mark-ritual-ready:
     post:
       summary: Mark an approved season plan ritual ready
@@ -174,6 +390,25 @@ components:
       in: cookie
       name: SESSION
   schemas:
+    WorkParticipantFacts:
+      type: object
+      required: [id, displayName, talents, availability]
+      properties:
+        id: {type: string, maxLength: 120}
+        displayName: {type: string}
+        talents:
+          type: array
+          uniqueItems: true
+          items: {type: string, maxLength: 120}
+        availability:
+          type: array
+          uniqueItems: true
+          items:
+            type: object
+            required: [start, end]
+            properties:
+              start: {type: string, description: 'ISO local date and time, no time-zone offset', example: '2026-01-01T10:00:00'}
+              end: {type: string, description: 'ISO local date and time, later than start', example: '2026-01-01T11:00:00'}
     NotificationInboxItem:
       type: object
       required: [eventId, seasonPlanId, eventType, message, occurredAt]
@@ -272,3 +507,18 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ActorRole'
+
+    AccountSummary:
+      allOf:
+        - $ref: '#/components/schemas/ManagedUser'
+        - type: object
+          required: [administrator]
+          properties:
+            administrator:
+              type: boolean
+    AccountAdministrationError:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}

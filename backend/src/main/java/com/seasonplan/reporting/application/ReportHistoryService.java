@@ -7,10 +7,12 @@ import com.seasonplan.season.api.SeasonBrowseQueries;
 import com.seasonplan.shared.application.QueryPage;
 import java.util.UUID;
 
+/** Coordinates report history operations. */
 public final class ReportHistoryService implements ReportHistoryQueries {
   private final SeasonBrowseQueries seasons;
   private final ReportHistoryRepository reports;
 
+  /** Creates a report history service from the supplied seasons and reports. */
   public ReportHistoryService(SeasonBrowseQueries seasons, ReportHistoryRepository reports) {
     this.seasons = seasons;
     this.reports = reports;

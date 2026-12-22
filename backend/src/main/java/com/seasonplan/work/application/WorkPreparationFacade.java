@@ -1,9 +1,14 @@
 package com.seasonplan.work.application;
 
 import com.seasonplan.identity.api.ActorRole;
-import com.seasonplan.work.api.*;
+import com.seasonplan.work.api.AssignmentFacts;
+import com.seasonplan.work.api.TaskDraft;
+import com.seasonplan.work.api.TaskFacts;
+import com.seasonplan.work.api.WorkPreparation;
+import com.seasonplan.work.api.WorkQueries;
 import com.seasonplan.work.domain.AssignmentStatus;
-import java.util.*;
+import java.util.List;
+import java.util.UUID;
 
 /**
  * Isolates immutable public inputs and snapshots command results directly, without rereading state.
@@ -12,6 +17,7 @@ public final class WorkPreparationFacade implements WorkPreparation {
   private final MagicTaskService service;
   private final WorkQueries queries;
 
+  /** Creates a work preparation facade from the supplied service and queries. */
   public WorkPreparationFacade(MagicTaskService service, WorkQueries queries) {
     this.service = service;
     this.queries = queries;

@@ -15,6 +15,7 @@ public final class SeasonLifecycleService implements SeasonLifecycle {
   private final AuditTrail audit;
   private final Clock clock;
 
+  /** Creates a season lifecycle service with its required collaborators. */
   public SeasonLifecycleService(
       SeasonPlanRepository plans, CommandTransaction transactions, AuditTrail audit, Clock clock) {
     this.plans = plans;
@@ -79,7 +80,8 @@ public final class SeasonLifecycleService implements SeasonLifecycle {
                 evidence.metricId().toString(),
                 AuditAction.SEASON_OPERATIONAL_DECISION,
                 actorId,
-                "ENTER_CORRECTION metric=%s incident=%s correction=%s targetRevision=%d rule=%s assessment=%s"
+                ("ENTER_CORRECTION metric=%s incident=%s correction=%s "
+                        + "targetRevision=%d rule=%s assessment=%s")
                     .formatted(
                         evidence.metricId(),
                         evidence.incidentId(),

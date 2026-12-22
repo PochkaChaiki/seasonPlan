@@ -1,6 +1,7 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.audit.api.AuditAction;
 import com.seasonplan.audit.api.AuditLogEntry;
@@ -22,42 +23,48 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class ExecutionServicesTest {
-  private ExecutionTestFixture f;
+  private ExecutionTestFixture fixture;
 
   @BeforeEach
   void setUp() {
-    f = new ExecutionTestFixture(SeasonPlanStatus.RITUAL_READY);
+    fixture = new ExecutionTestFixture(SeasonPlanStatus.RITUAL_READY);
   }
 
   @Test
   void successfulRitualSnapshotsParticipantsAndActivatesOnlyAfterCompletion() {
     RitualSession session =
-        f.rituals.start(f.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
-    assertThat(f.plan.status()).isEqualTo(SeasonPlanStatus.RITUAL_READY);
+        fixture.rituals.start(fixture.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
+    assertThat(fixture.plan.status()).isEqualTo(SeasonPlanStatus.RITUAL_READY);
     assertThat(session.participants()).hasSize(1);
-    f.rituals.recordEvent(
+    fixture.rituals.recordEvent(
         session.id(), "LAUNCH_VALIDATED", "ok", ActorRole.TALENT_COORDINATOR, "coordinator");
     RitualSession completed =
-        f.rituals.finish(session.id(), null, null, ActorRole.TALENT_COORDINATOR, "coordinator");
+        fixture.rituals.finish(
+            session.id(), null, null, ActorRole.TALENT_COORDINATOR, "coordinator");
     assertThat(completed.result()).isEqualTo(RitualSession.Result.SUCCESS);
-    assertThat(f.plans.findById(f.plan.id()).orElseThrow().status())
+    assertThat(fixture.plans.findById(fixture.plan.id()).orElseThrow().status())
         .isEqualTo(SeasonPlanStatus.ACTIVE);
     assertThatThrownBy(
-            () -> f.rituals.start(f.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator"))
+            () ->
+                fixture.rituals.start(
+                    fixture.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator"))
         .isInstanceOf(DomainValidationException.class);
-    assertThat(f.audit.entriesFor(f.plan.id()))
+    assertThat(fixture.audit.entriesFor(fixture.plan.id()))
         .extracting(AuditLogEntry::action)
         .contains(AuditAction.RITUAL_SESSION_STARTED, AuditAction.SEASON_PLAN_ACTIVATED);
   }
 
   @Test
   void onlyOneAttemptMayRunAndFailedAttemptCanBeRetried() {
-    RitualSession first = f.rituals.start(f.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
+    RitualSession first =
+        fixture.rituals.start(fixture.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
     assertThatThrownBy(
-            () -> f.rituals.start(f.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator"))
+            () ->
+                fixture.rituals.start(
+                    fixture.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator"))
         .isInstanceOf(DomainValidationException.class);
     RitualSession failed =
-        f.rituals.finish(
+        fixture.rituals.finish(
             first.id(),
             "START_FAILURE",
             "Ритуал не выполнен",
@@ -65,48 +72,56 @@ class ExecutionServicesTest {
             "coordinator");
     assertThat(failed.result()).isEqualTo(RitualSession.Result.FAILED);
     assertThat(failed.failureCode()).isEqualTo("START_FAILURE");
-    assertThat(f.rituals.start(f.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator").attempt())
+    assertThat(
+            fixture
+                .rituals
+                .start(fixture.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator")
+                .attempt())
         .isEqualTo(2);
   }
 
   @Test
   void readinessIsRecheckedAtCompletionAndMissingEventsAreNotSuccess() {
-    RitualSession first = f.rituals.start(f.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
+    RitualSession first =
+        fixture.rituals.start(fixture.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
     assertThat(
-            f.rituals
+            fixture
+                .rituals
                 .finish(first.id(), null, null, ActorRole.TALENT_COORDINATOR, "coordinator")
                 .result())
         .isEqualTo(RitualSession.Result.FAILED);
     RitualSession second =
-        f.rituals.start(f.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
-    f.rituals.recordEvent(
+        fixture.rituals.start(fixture.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
+    fixture.rituals.recordEvent(
         second.id(), "LAUNCH_VALIDATED", "ok", ActorRole.TALENT_COORDINATOR, "coordinator");
-    f.readinessBlockers = List.of("pollen-confirmed");
+    fixture.readinessBlockers = List.of("pollen-confirmed");
     assertThat(
-            f.rituals
+            fixture
+                .rituals
                 .finish(second.id(), null, null, ActorRole.TALENT_COORDINATOR, "coordinator")
                 .result())
         .isEqualTo(RitualSession.Result.FAILED);
-    assertThat(f.plans.findById(f.plan.id()).orElseThrow().status())
+    assertThat(fixture.plans.findById(fixture.plan.id()).orElseThrow().status())
         .isEqualTo(SeasonPlanStatus.RITUAL_READY);
   }
 
   @Test
   void participantConfirmationIsComparedAtDatabaseMicrosecondPrecision() {
-    f.participants =
+    fixture.participants =
         List.of(
             new RitualSession.Participant(
                 "fairy", "RITUAL_LEAD", Instant.parse("2026-03-01T10:00:00.123456789Z")));
     RitualSession session =
-        f.rituals.start(f.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
-    f.participants =
+        fixture.rituals.start(fixture.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
+    fixture.participants =
         List.of(
             new RitualSession.Participant(
                 "fairy", "RITUAL_LEAD", Instant.parse("2026-03-01T10:00:00.123456Z")));
-    f.rituals.recordEvent(
+    fixture.rituals.recordEvent(
         session.id(), "LAUNCH_VALIDATED", "ok", ActorRole.TALENT_COORDINATOR, "coordinator");
     assertThat(
-            f.rituals
+            fixture
+                .rituals
                 .finish(session.id(), null, null, ActorRole.TALENT_COORDINATOR, "coordinator")
                 .result())
         .isEqualTo(RitualSession.Result.SUCCESS);
@@ -114,14 +129,15 @@ class ExecutionServicesTest {
 
   @Test
   void metricReplayAcceptsPostgresMicrosecondTimestamp() {
-    f.setStatus(SeasonPlanStatus.ACTIVE);
+    fixture.setStatus(SeasonPlanStatus.ACTIVE);
     Instant input = Instant.parse("2026-03-01T10:00:00.123456789Z");
     var measurement =
         new MonitoringService.Measurement(
             "sensor", "precise", "temperature", "CELSIUS", new BigDecimal("20.00"), input);
     ClimateMetric first =
-        f.monitoring.record(f.plan.id(), measurement, ActorRole.CLIMATE_BALANCER, "balancer");
-    f.metrics.put(
+        fixture.monitoring.record(
+            fixture.plan.id(), measurement, ActorRole.CLIMATE_BALANCER, "balancer");
+    fixture.metrics.put(
         first.id(),
         new ClimateMetric(
             first.id(),
@@ -135,8 +151,9 @@ class ExecutionServicesTest {
             null,
             Instant.parse("2026-03-01T10:00:00.123456Z")));
     assertThat(
-            f.monitoring
-                .record(f.plan.id(), measurement, ActorRole.CLIMATE_BALANCER, "balancer")
+            fixture
+                .monitoring
+                .record(fixture.plan.id(), measurement, ActorRole.CLIMATE_BALANCER, "balancer")
                 .id())
         .isEqualTo(first.id());
   }
@@ -144,12 +161,14 @@ class ExecutionServicesTest {
   @Test
   void participantRevocationBetweenStartAndFinishPreventsActivation() {
     RitualSession session =
-        f.rituals.start(f.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
-    f.rituals.recordEvent(
+        fixture.rituals.start(fixture.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
+    fixture.rituals.recordEvent(
         session.id(), "LAUNCH_VALIDATED", "ok", ActorRole.TALENT_COORDINATOR, "coordinator");
-    f.participants = List.of(new RitualSession.Participant("replacement", "RITUAL_LEAD", f.now));
+    fixture.participants =
+        List.of(new RitualSession.Participant("replacement", "RITUAL_LEAD", fixture.now));
     assertThat(
-            f.rituals
+            fixture
+                .rituals
                 .finish(session.id(), null, null, ActorRole.TALENT_COORDINATOR, "coordinator")
                 .result())
         .isEqualTo(RitualSession.Result.FAILED);
@@ -158,69 +177,71 @@ class ExecutionServicesTest {
   @Test
   void failureMessageWithoutFailureCodeIsNotTreatedAsSuccess() {
     RitualSession session =
-        f.rituals.start(f.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
-    f.rituals.recordEvent(
+        fixture.rituals.start(fixture.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
+    fixture.rituals.recordEvent(
         session.id(), "LAUNCH_VALIDATED", "ok", ActorRole.TALENT_COORDINATOR, "coordinator");
     assertThatThrownBy(
             () ->
-                f.rituals.finish(
+                fixture.rituals.finish(
                     session.id(), null, "Ошибка", ActorRole.TALENT_COORDINATOR, "coordinator"))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
   void criticalMetricImportIsIdempotentAndCreatesIncidentActionAndNotification() {
-    f.setStatus(SeasonPlanStatus.ACTIVE);
+    fixture.setStatus(SeasonPlanStatus.ACTIVE);
     MonitoringService.Measurement measurement =
         new MonitoringService.Measurement(
-            "sensor", "event-1", "temperature", "CELSIUS", new BigDecimal("24"), f.now);
+            "sensor", "event-1", "temperature", "CELSIUS", new BigDecimal("24"), fixture.now);
     ClimateMetric metric =
-        f.monitoring.record(f.plan.id(), measurement, ActorRole.CLIMATE_BALANCER, "balancer");
+        fixture.monitoring.record(
+            fixture.plan.id(), measurement, ActorRole.CLIMATE_BALANCER, "balancer");
     assertThat(metric.deviationScore()).isEqualByComparingTo("2.0000");
     assertThat(
-            f.monitoring
-                .record(f.plan.id(), measurement, ActorRole.CLIMATE_BALANCER, "balancer")
+            fixture
+                .monitoring
+                .record(fixture.plan.id(), measurement, ActorRole.CLIMATE_BALANCER, "balancer")
                 .id())
         .isEqualTo(metric.id());
-    assertThat(f.metrics).hasSize(1);
-    assertThat(f.incidents).hasSize(1);
-    assertThat(f.actions).hasSize(1);
-    assertThat(f.events).hasSize(1);
-    assertThat(f.response.hasCriticalCondition(f.plan.id())).isTrue();
-    assertThat(f.plans.findById(f.plan.id()).orElseThrow().status())
+    assertThat(fixture.metrics).hasSize(1);
+    assertThat(fixture.incidents).hasSize(1);
+    assertThat(fixture.actions).hasSize(1);
+    assertThat(fixture.events).hasSize(1);
+    assertThat(fixture.response.hasCriticalCondition(fixture.plan.id())).isTrue();
+    assertThat(fixture.plans.findById(fixture.plan.id()).orElseThrow().status())
         .isEqualTo(SeasonPlanStatus.ACTIVE);
   }
 
   @Test
   void boundaryDeviationCreatesActionWithoutCriticalOperatingCondition() {
-    f.setStatus(SeasonPlanStatus.ACTIVE);
+    fixture.setStatus(SeasonPlanStatus.ACTIVE);
     ClimateMetric metric =
-        f.monitoring.record(
-            f.plan.id(),
+        fixture.monitoring.record(
+            fixture.plan.id(),
             new MonitoringService.Measurement(
                 "manual",
                 UUID.randomUUID().toString(),
                 "temperature",
                 "CELSIUS",
                 new BigDecimal("22"),
-                f.now),
+                fixture.now),
             ActorRole.CLIMATE_BALANCER,
             "balancer");
     assertThat(metric.deviationScore()).isEqualByComparingTo("1.0000");
-    assertThat(f.actions).hasSize(1);
-    assertThat(f.incidents).isEmpty();
-    assertThat(f.events)
+    assertThat(fixture.actions).hasSize(1);
+    assertThat(fixture.incidents).isEmpty();
+    assertThat(fixture.events)
         .extracting(com.seasonplan.notification.api.NotificationOutbox.Event::type)
         .contains("CORRECTION_ASSIGNED");
   }
 
   @Test
   void criticalNotificationsDeduplicateRecipientsWhenOwnerIsAlsoGuardian() {
-    f.setStatus(SeasonPlanStatus.ACTIVE);
+    fixture.setStatus(SeasonPlanStatus.ACTIVE);
     var monitoring =
         new MonitoringService(
-            new com.seasonplan.season.application.SeasonQueryService(f.plans),
-            f.metricPort,
+            new com.seasonplan.season.application.SeasonQueryService(fixture.plans),
+            fixture.metricPort,
             (id, metric) ->
                 new com.seasonplan.monitoring.application.port.MetricRuleProvider.MetricRule(
                     new BigDecimal("20"),
@@ -228,80 +249,83 @@ class ExecutionServicesTest {
                     "v1",
                     "CHIEF_GUARDIAN",
                     java.time.Duration.ofHours(1)),
-            f.metricReactions,
-            f.transactions,
-            f.audit,
-            f.clock);
+            fixture.metricReactions,
+            fixture.transactions,
+            fixture.audit,
+            fixture.clock);
     monitoring.record(
-        f.plan.id(),
+        fixture.plan.id(),
         new MonitoringService.Measurement(
-            "sensor", "owner-event", "temperature", "CELSIUS", new BigDecimal("24"), f.now),
+            "sensor", "owner-event", "temperature", "CELSIUS", new BigDecimal("24"), fixture.now),
         ActorRole.CLIMATE_BALANCER,
         "balancer");
-    assertThat(f.events.get(0).recipients())
+    assertThat(fixture.events.get(0).recipients())
         .containsExactlyInAnyOrder("CHIEF_GUARDIAN", "MAGIC_ANOMALY_CONTROLLER");
   }
 
   @Test
-  void everyResolvedThenReopenedIncidentProducesANewNotification() {
-    f.setStatus(SeasonPlanStatus.ACTIVE);
+  void everyResolvedThenReopenedIncidentProducesNewNotification() {
+    fixture.setStatus(SeasonPlanStatus.ACTIVE);
     MagicIncident incident =
-        f.response.registerIncident(
-            f.plan.id(),
+        fixture.response.registerIncident(
+            fixture.plan.id(),
             MagicIncident.Type.SECURITY,
             "Причина",
             "Последствия",
             ActorRole.MAGIC_ANOMALY_CONTROLLER,
             "controller");
     for (int i = 0; i < 2; i++) {
-      f.response.resolveIncident(incident.id(), ActorRole.MAGIC_ANOMALY_CONTROLLER, "controller");
-      f.response.reopenIncident(incident.id(), ActorRole.MAGIC_ANOMALY_CONTROLLER, "controller");
+      fixture.response.resolveIncident(
+          incident.id(), ActorRole.MAGIC_ANOMALY_CONTROLLER, "controller");
+      fixture.response.reopenIncident(
+          incident.id(), ActorRole.MAGIC_ANOMALY_CONTROLLER, "controller");
     }
-    assertThat(f.events).hasSize(3);
+    assertThat(fixture.events).hasSize(3);
   }
 
   @Test
   void invalidMetricAndUnauthorizedCommandsHaveNoSideEffects() {
-    f.setStatus(SeasonPlanStatus.ACTIVE);
+    fixture.setStatus(SeasonPlanStatus.ACTIVE);
     assertThatThrownBy(
             () ->
-                f.monitoring.record(
-                    f.plan.id(),
+                fixture.monitoring.record(
+                    fixture.plan.id(),
                     new MonitoringService.Measurement(
-                        "sensor", "bad", "temperature", "PERCENT", BigDecimal.ONE, f.now),
+                        "sensor", "bad", "temperature", "PERCENT", BigDecimal.ONE, fixture.now),
                     ActorRole.CLIMATE_BALANCER,
                     "balancer"))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThat(f.metrics).isEmpty();
-    assertThatThrownBy(() -> f.rituals.start(f.plan.id(), ActorRole.FAIRY_PLANNER, "planner"))
+    assertThat(fixture.metrics).isEmpty();
+    assertThatThrownBy(
+            () -> fixture.rituals.start(fixture.plan.id(), ActorRole.FAIRY_PLANNER, "planner"))
         .isInstanceOf(AccessDeniedForRoleException.class);
   }
 
   @Test
   void distinctCompositeImportKeysCannotCollideInCorrectionDeduplication() {
-    f.setStatus(SeasonPlanStatus.ACTIVE);
-    f.monitoring.record(
-        f.plan.id(),
+    fixture.setStatus(SeasonPlanStatus.ACTIVE);
+    fixture.monitoring.record(
+        fixture.plan.id(),
         new MonitoringService.Measurement(
-            "a:b", "c", "temperature", "CELSIUS", new BigDecimal("22"), f.now),
+            "a:b", "c", "temperature", "CELSIUS", new BigDecimal("22"), fixture.now),
         ActorRole.CLIMATE_BALANCER,
         "balancer");
-    f.monitoring.record(
-        f.plan.id(),
+    fixture.monitoring.record(
+        fixture.plan.id(),
         new MonitoringService.Measurement(
-            "a", "b:c", "temperature", "CELSIUS", new BigDecimal("22"), f.now),
+            "a", "b:c", "temperature", "CELSIUS", new BigDecimal("22"), fixture.now),
         ActorRole.CLIMATE_BALANCER,
         "balancer");
-    assertThat(f.metrics).hasSize(2);
-    assertThat(f.actions).hasSize(2);
+    assertThat(fixture.metrics).hasSize(2);
+    assertThat(fixture.actions).hasSize(2);
   }
 
   @Test
   void importedHistoryIsOrderedAndReusedKeysCannotChangeData() {
-    f.setStatus(SeasonPlanStatus.ACTIVE);
+    fixture.setStatus(SeasonPlanStatus.ACTIVE);
     var newer =
         new MonitoringService.Measurement(
-            "sensor", "newer", "temperature", "CELSIUS", new BigDecimal("20"), f.now);
+            "sensor", "newer", "temperature", "CELSIUS", new BigDecimal("20"), fixture.now);
     var older =
         new MonitoringService.Measurement(
             "sensor",
@@ -309,38 +333,42 @@ class ExecutionServicesTest {
             "temperature",
             "CELSIUS",
             new BigDecimal("20"),
-            f.now.minusSeconds(60));
-    f.monitoring.importMetrics(
-        f.plan.id(), List.of(newer, older), ActorRole.CLIMATE_BALANCER, "balancer");
-    assertThat(f.monitoring.history(f.plan.id()))
+            fixture.now.minusSeconds(60));
+    fixture.monitoring.importMetrics(
+        fixture.plan.id(), List.of(newer, older), ActorRole.CLIMATE_BALANCER, "balancer");
+    assertThat(fixture.monitoring.history(fixture.plan.id()))
         .extracting(ClimateMetric::sourceEventId)
         .containsExactly("older", "newer");
     var changed =
         new MonitoringService.Measurement(
-            "sensor", "newer", "temperature", "CELSIUS", new BigDecimal("21"), f.now);
+            "sensor", "newer", "temperature", "CELSIUS", new BigDecimal("21"), fixture.now);
     assertThatThrownBy(
-            () -> f.monitoring.record(f.plan.id(), changed, ActorRole.CLIMATE_BALANCER, "balancer"))
+            () ->
+                fixture.monitoring.record(
+                    fixture.plan.id(), changed, ActorRole.CLIMATE_BALANCER, "balancer"))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThat(f.metrics).hasSize(2);
+    assertThat(fixture.metrics).hasSize(2);
   }
 
   @Test
   void criticalIncidentBlocksLaunchAndSeverityOverrideRequiresGuardianAndReason() {
     MagicIncident incident =
-        f.response.registerIncident(
-            f.plan.id(),
+        fixture.response.registerIncident(
+            fixture.plan.id(),
             MagicIncident.Type.CLIMATE,
             "Причина",
             "Последствия",
             ActorRole.MAGIC_ANOMALY_CONTROLLER,
             "controller");
     assertThatThrownBy(
-            () -> f.rituals.start(f.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator"))
+            () ->
+                fixture.rituals.start(
+                    fixture.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator"))
         .isInstanceOf(DomainValidationException.class);
-    assertThat(f.sessions).isEmpty();
+    assertThat(fixture.sessions).isEmpty();
     assertThatThrownBy(
             () ->
-                f.response.overrideSeverity(
+                fixture.response.overrideSeverity(
                     incident.id(),
                     MagicIncident.Severity.LOW,
                     " ",
@@ -349,81 +377,83 @@ class ExecutionServicesTest {
         .isInstanceOf(DomainValidationException.class);
     assertThatThrownBy(
             () ->
-                f.response.overrideSeverity(
+                fixture.response.overrideSeverity(
                     incident.id(),
                     MagicIncident.Severity.LOW,
                     "Проверено",
                     ActorRole.MAGIC_ANOMALY_CONTROLLER,
                     "controller"))
         .isInstanceOf(AccessDeniedForRoleException.class);
-    f.response.overrideSeverity(
+    fixture.response.overrideSeverity(
         incident.id(),
         MagicIncident.Severity.HIGH,
         "Проверено",
         ActorRole.CHIEF_GUARDIAN,
         "guardian");
-    assertThat(f.response.hasCriticalCondition(f.plan.id())).isFalse();
-    assertThat(f.rituals.start(f.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator"))
+    assertThat(fixture.response.hasCriticalCondition(fixture.plan.id())).isFalse();
+    assertThat(
+            fixture.rituals.start(fixture.plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator"))
         .isNotNull();
   }
 
   @Test
   void incidentResolutionClearsCriticalConditionAndOverdueEscalationIsDeduplicated() {
-    f.setStatus(SeasonPlanStatus.ACTIVE);
+    fixture.setStatus(SeasonPlanStatus.ACTIVE);
     MagicIncident incident =
-        f.response.registerIncident(
-            f.plan.id(),
+        fixture.response.registerIncident(
+            fixture.plan.id(),
             MagicIncident.Type.CLIMATE,
             "Причина",
             "Последствия",
             ActorRole.MAGIC_ANOMALY_CONTROLLER,
             "controller");
-    CorrectionAction action =
-        f.response.createAction(
-            f.plan.id(),
+    final CorrectionAction action =
+        fixture.response.createAction(
+            fixture.plan.id(),
             incident.id(),
             "Устранить",
             "owner",
-            f.now.minusSeconds(1),
+            fixture.now.minusSeconds(1),
             ActorRole.MAGIC_ANOMALY_CONTROLLER,
             "controller");
-    f.response.escalateOverdue();
-    f.response.escalateOverdue();
-    assertThat(f.events.stream().filter(event -> event.type().equals("CORRECTION_OVERDUE")))
+    fixture.response.escalateOverdue();
+    fixture.response.escalateOverdue();
+    assertThat(fixture.events.stream().filter(event -> event.type().equals("CORRECTION_OVERDUE")))
         .hasSize(1);
     var nextDay =
         new IncidentResponseService(
-            new com.seasonplan.season.application.SeasonQueryService(f.plans),
+            new com.seasonplan.season.application.SeasonQueryService(fixture.plans),
             new com.seasonplan.season.application.SeasonLifecycleService(
-                f.plans, f.transactions, f.audit, f.clock),
-            f.incidentPort,
-            f.correctionPort,
+                fixture.plans, fixture.transactions, fixture.audit, fixture.clock),
+            fixture.incidentPort,
+            fixture.correctionPort,
             type -> MagicIncident.Severity.CRITICAL,
-            f.transactions,
-            f.outbox,
-            f.audit,
-            java.time.Clock.offset(f.clock, java.time.Duration.ofDays(1)));
+            fixture.transactions,
+            fixture.outbox,
+            fixture.audit,
+            java.time.Clock.offset(fixture.clock, java.time.Duration.ofDays(1)));
     nextDay.escalateOverdue();
-    assertThat(f.events.stream().filter(event -> event.type().equals("CORRECTION_OVERDUE")))
+    assertThat(fixture.events.stream().filter(event -> event.type().equals("CORRECTION_OVERDUE")))
         .hasSize(2);
     assertThatThrownBy(
             () ->
-                f.response.resolveIncident(
+                fixture.response.resolveIncident(
                     incident.id(), ActorRole.MAGIC_ANOMALY_CONTROLLER, "controller"))
         .isInstanceOf(DomainValidationException.class);
-    f.response.changeAction(
+    fixture.response.changeAction(
         action.id(),
         CorrectionAction.Status.IN_PROGRESS,
         null,
         ActorRole.MAGIC_ANOMALY_CONTROLLER,
         "controller");
-    f.response.changeAction(
+    fixture.response.changeAction(
         action.id(),
         CorrectionAction.Status.DONE,
         null,
         ActorRole.MAGIC_ANOMALY_CONTROLLER,
         "controller");
-    f.response.resolveIncident(incident.id(), ActorRole.MAGIC_ANOMALY_CONTROLLER, "controller");
-    assertThat(f.response.hasCriticalCondition(f.plan.id())).isFalse();
+    fixture.response.resolveIncident(
+        incident.id(), ActorRole.MAGIC_ANOMALY_CONTROLLER, "controller");
+    assertThat(fixture.response.hasCriticalCondition(fixture.plan.id())).isFalse();
   }
 }

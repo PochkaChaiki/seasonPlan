@@ -102,7 +102,7 @@ class LocalUserDetailsTest {
   }
 
   @Test
-  void currentActorProviderDoesNotTreatAdministratorAsABusinessRole() {
+  void currentActorProviderDoesNotTreatAdministratorAsBusinessRole() {
     LocalUserDetails user =
         new LocalUserDetails(
             UUID.randomUUID(),

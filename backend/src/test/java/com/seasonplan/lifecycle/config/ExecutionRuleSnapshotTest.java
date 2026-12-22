@@ -1,6 +1,7 @@
 package com.seasonplan.lifecycle.config;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.monitoring.application.PinnedMetricRuleProvider;
 import com.seasonplan.reference.adapter.out.configuration.ConfiguredExecutionRules;
@@ -22,8 +23,9 @@ class ExecutionRuleSnapshotTest {
             .withProperty("seasonplan.execution-rules.version", "test-v1")
             .withProperty("seasonplan.execution-rules.required-events", "LAUNCH_VALIDATED");
     env.setProperty("seasonplan.incident-rules.version", "test-v1");
-    for (var type : MagicIncident.Type.values())
+    for (var type : MagicIncident.Type.values()) {
       env.setProperty("seasonplan.incident-rules.severity." + type.name(), "HIGH");
+    }
     for (MetricDefinition metric : MetricDefinition.values()) {
       String prefix = "seasonplan.execution-rules.metrics." + metric.key() + ".";
       env.setProperty(prefix + "tolerance", "2");

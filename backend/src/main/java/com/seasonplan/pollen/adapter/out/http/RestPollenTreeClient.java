@@ -35,6 +35,7 @@ public final class RestPollenTreeClient implements PollenTreeClient {
           .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
   private final RestClient client;
 
+  /** Creates a REST Pollen Tree client with the supplied client. */
   public RestPollenTreeClient(RestClient client) {
     this.client = Objects.requireNonNull(client);
   }
@@ -61,7 +62,9 @@ public final class RestPollenTreeClient implements PollenTreeClient {
             ReservationResponse.class,
             true,
             null);
-    if (response == null) return Optional.empty();
+    if (response == null) {
+      return Optional.empty();
+    }
     PollenReservation result = reservation(response);
     require(result.id().equals(reservationId));
     return Optional.of(result);
@@ -77,7 +80,9 @@ public final class RestPollenTreeClient implements PollenTreeClient {
             ReservationResponse.class,
             true,
             null);
-    if (response == null) return Optional.empty();
+    if (response == null) {
+      return Optional.empty();
+    }
     PollenReservation result = reservation(response);
     require(result.seasonPlanId().equals(seasonPlanId));
     return Optional.of(result);
@@ -96,7 +101,9 @@ public final class RestPollenTreeClient implements PollenTreeClient {
             false,
             null);
     require(response != null && Boolean.TRUE.equals(response.authoritativeKnown()));
-    if (response.reservation() == null) return Optional.empty();
+    if (response.reservation() == null) {
+      return Optional.empty();
+    }
     PollenReservation result = reservation(response.reservation());
     require(
         result.seasonPlanId().equals(seasonPlanId)
@@ -150,7 +157,9 @@ public final class RestPollenTreeClient implements PollenTreeClient {
         decisionSource(
             reservationId, PollenReservationStatus.CONFIRMED, confirmedAmount, comment, actorId);
     if (!before.requiresDecision(
-        PollenReservationStatus.CONFIRMED, confirmedAmount, comment, actorId)) return before;
+        PollenReservationStatus.CONFIRMED, confirmedAmount, comment, actorId)) {
+      return before;
+    }
 
     ReservationResponse response =
         exchange(
@@ -170,8 +179,9 @@ public final class RestPollenTreeClient implements PollenTreeClient {
   public PollenReservation rejectReservation(UUID reservationId, String comment, String actorId) {
     PollenReservation before =
         decisionSource(reservationId, PollenReservationStatus.REJECTED, null, comment, actorId);
-    if (!before.requiresDecision(PollenReservationStatus.REJECTED, null, comment, actorId))
+    if (!before.requiresDecision(PollenReservationStatus.REJECTED, null, comment, actorId)) {
       return before;
+    }
 
     ReservationResponse response =
         exchange(
@@ -197,11 +207,31 @@ public final class RestPollenTreeClient implements PollenTreeClient {
     return response == null ? Optional.empty() : Optional.of(summary(response, planId));
   }
 
+  private Summary summary(UsageResponse response, UUID planId) {
+    require(
+        response != null
+            && planId.equals(response.seasonPlanId())
+            && response.reservationId() != null
+            && response.confirmedGrams() != null
+            && response.actualGrams() != null
+            && nonblank(response.version()));
+    try {
+      return new Summary(
+          response.reservationId(),
+          response.confirmedGrams(),
+          response.actualGrams(),
+          response.version());
+    } catch (IllegalArgumentException error) {
+      throw unavailable();
+    }
+  }
+
   @Override
   public Summary recordConsumption(UUID planId, UUID clientEventId, BigDecimal grams) {
     BigDecimal normalized = Objects.requireNonNull(grams).setScale(3, RoundingMode.HALF_UP);
-    if (normalized.signum() <= 0)
+    if (normalized.signum() <= 0) {
       throw new IllegalArgumentException("consumption grams must be positive");
+    }
     UsageResponse response =
         exchange(
             HttpMethod.POST,
@@ -293,25 +323,6 @@ public final class RestPollenTreeClient implements PollenTreeClient {
     }
   }
 
-  private Summary summary(UsageResponse response, UUID planId) {
-    require(
-        response != null
-            && planId.equals(response.seasonPlanId())
-            && response.reservationId() != null
-            && response.confirmedGrams() != null
-            && response.actualGrams() != null
-            && nonblank(response.version()));
-    try {
-      return new Summary(
-          response.reservationId(),
-          response.confirmedGrams(),
-          response.actualGrams(),
-          response.version());
-    } catch (IllegalArgumentException error) {
-      throw unavailable();
-    }
-  }
-
   private <T> T exchange(
       HttpMethod method,
       String path,
@@ -322,17 +333,22 @@ public final class RestPollenTreeClient implements PollenTreeClient {
     try {
       RestClient.RequestBodySpec request =
           client.method(method).uri(path).accept(MediaType.APPLICATION_JSON);
-      if (body != null) request.contentType(MediaType.APPLICATION_JSON).body(body);
+      if (body != null) {
+        request.contentType(MediaType.APPLICATION_JSON).body(body);
+      }
       return request.exchange(
           (outbound, response) -> {
             int status = response.getStatusCode().value();
-            if (status == 404 && lookup) return null;
+            if (status == 404 && lookup) {
+              return null;
+            }
             // A mutation 404 reports neither authoritative rejection nor absence.
             if (denialField != null && (status == 400 || status == 409 || status == 422)) {
               if ((status == 409 || status == 422)
                   && List.of("requestedAmount", "confirmedAmount").contains(denialField)
-                  && isCapacityDenial(response))
+                  && isCapacityDenial(response)) {
                 throw PollenProviderRejectedException.insufficientCapacity(denialField);
+              }
               throw invalid(denialField, "Pollen Tree rejected the operation");
             }
             require(status == 200 || (method == HttpMethod.POST && status == 201));
@@ -349,10 +365,14 @@ public final class RestPollenTreeClient implements PollenTreeClient {
   private static boolean isCapacityDenial(
       RestClient.RequestHeadersSpec.ConvertibleClientHttpResponse response) {
     var type = response.getHeaders().getContentType();
-    if (type == null || !MediaType.APPLICATION_JSON.isCompatibleWith(type)) return false;
+    if (type == null || !MediaType.APPLICATION_JSON.isCompatibleWith(type)) {
+      return false;
+    }
     try {
       byte[] body = response.getBody().readNBytes(MAX_DENIAL_BYTES + 1);
-      if (body.length > MAX_DENIAL_BYTES) return false;
+      if (body.length > MAX_DENIAL_BYTES) {
+        return false;
+      }
       CapacityDenial denial = CAPACITY_DENIAL_READER.readValue(body);
       return denial != null
           && "pollen-tree-v1".equals(denial.contractVersion())
@@ -363,7 +383,9 @@ public final class RestPollenTreeClient implements PollenTreeClient {
   }
 
   private static void require(boolean valid) {
-    if (!valid) throw unavailable();
+    if (!valid) {
+      throw unavailable();
+    }
   }
 
   private static boolean nonblank(String value) {
@@ -378,21 +400,28 @@ public final class RestPollenTreeClient implements PollenTreeClient {
     return new PollenProviderRejectedException(Map.of(field, List.of(message)));
   }
 
+  /** Returned data for authority. */
   public record AuthorityResponse(Boolean authoritativeKnown, ReservationResponse reservation) {}
 
+  /** Inputs for reservation. */
   public record ReservationRequest(
       UUID seasonPlanId, UUID requestId, BigDecimal requestedAmount, String actorId) {}
 
+  /** Inputs for confirmation. */
   public record ConfirmationRequest(BigDecimal confirmedAmount, String comment, String actorId) {}
 
+  /** Inputs for rejection. */
   public record RejectionRequest(String comment, String actorId) {}
 
+  /** Inputs for consumption. */
   public record ConsumptionRequest(UUID clientEventId, BigDecimal grams) {}
 
   private record CapacityDenial(String contractVersion, String code) {}
 
+  /** Returned data for capacity. */
   public record CapacityResponse(BigDecimal availableGrams, String version) {}
 
+  /** Returned data for reservation. */
   public record ReservationResponse(
       UUID id,
       UUID seasonPlanId,
@@ -403,6 +432,7 @@ public final class RestPollenTreeClient implements PollenTreeClient {
       String comment,
       String confirmedBy) {}
 
+  /** Returned data for usage. */
   public record UsageResponse(
       UUID seasonPlanId,
       UUID reservationId,

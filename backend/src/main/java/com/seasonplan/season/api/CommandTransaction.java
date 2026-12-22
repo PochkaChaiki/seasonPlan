@@ -9,6 +9,7 @@ import java.util.function.Supplier;
  * participating repository on failure. No no-op production default is supplied.
  */
 public interface CommandTransaction {
+  /** Executes the supplied command transaction operation. */
   <T> T execute(UUID seasonPlanId, Supplier<T> command);
 
   /** Atomically creates a new plan and its audit records before any plan row exists to lock. */

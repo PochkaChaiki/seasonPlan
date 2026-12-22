@@ -13,10 +13,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+/** PostgreSQL implementation of the climate metric repository contract. */
 @Repository
 public class JdbcClimateMetricRepository implements ClimateMetricRepository {
   private final JdbcTemplate jdbc;
 
+  /** Creates a JDBC climate metric repository with the supplied JDBC. */
   public JdbcClimateMetricRepository(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
   }
@@ -38,7 +40,8 @@ public class JdbcClimateMetricRepository implements ClimateMetricRepository {
   public List<ClimateMetric> forPlan(UUID planId) {
     ExecutionJdbcSupport.requireCanonical(jdbc, "climate_metrics", "season_plan_id", planId);
     return jdbc.query(
-        "select * from climate_metrics where canonical and season_plan_id = ? order by measured_at, id",
+        "select * from climate_metrics where canonical and season_plan_id "
+            + "= ? order by measured_at, id",
         this::map,
         planId);
   }
@@ -50,9 +53,9 @@ public class JdbcClimateMetricRepository implements ClimateMetricRepository {
     int inserted =
         jdbc.update(
             """
-                insert into climate_metrics(id, season_plan_id, metric_key, metric_value, unit, source, source_event_id, target_value, tolerance, measured_at, assessment_score, assessment_deviating, assessment_critical, canonical)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true) on conflict do nothing
-                """,
+            insert into climate_metrics(id, season_plan_id, metric_key, metric_value, unit, source, source_event_id, target_value, tolerance, measured_at, assessment_score, assessment_deviating, assessment_critical, canonical)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true) on conflict do nothing
+            """,
             metric.id(),
             metric.seasonPlanId(),
             metric.definition().key(),
@@ -96,8 +99,9 @@ public class JdbcClimateMetricRepository implements ClimateMetricRepository {
 
   private ClimateMetric map(ResultSet rs, int row) throws SQLException {
     MetricDefinition definition = MetricDefinition.forKey(rs.getString("metric_key"));
-    if (!definition.unit().equals(rs.getString("unit")))
+    if (!definition.unit().equals(rs.getString("unit"))) {
       throw new IllegalStateException("invalid persisted metric unit");
+    }
     return new ClimateMetric(
         rs.getObject("id", UUID.class),
         rs.getObject("season_plan_id", UUID.class),

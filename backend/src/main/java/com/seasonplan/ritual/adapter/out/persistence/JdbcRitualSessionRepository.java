@@ -13,10 +13,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+/** PostgreSQL implementation of the ritual session repository contract. */
 @Repository
 public class JdbcRitualSessionRepository implements RitualSessionRepository {
   private final JdbcTemplate jdbc;
 
+  /** Creates a JDBC ritual session repository with the supplied JDBC. */
   public JdbcRitualSessionRepository(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
   }
@@ -53,9 +55,9 @@ public class JdbcRitualSessionRepository implements RitualSessionRepository {
       inserted =
           jdbc.update(
               """
-                    insert into ritual_sessions(id, season_plan_id, validation_status, attempt, starter, started_at, canonical)
-                    values (?, ?, 'PENDING', ?, ?, ?, true) on conflict (id) do nothing
-                    """,
+              insert into ritual_sessions(id, season_plan_id, validation_status, attempt, starter, started_at, canonical)
+              values (?, ?, 'PENDING', ?, ?, ?, true) on conflict (id) do nothing
+              """,
               session.id(),
               session.seasonPlanId(),
               session.attempt(),
@@ -68,7 +70,9 @@ public class JdbcRitualSessionRepository implements RitualSessionRepository {
       for (int i = 0; i < session.participants().size(); i++) {
         RitualSession.Participant participant = session.participants().get(i);
         jdbc.update(
-            "insert into ritual_session_participants(session_id, position, fairy_id, role, confirmed_at) values (?, ?, ?, ?, ?)",
+            "insert into ritual_session_participants(session_id, "
+                + "position, fairy_id, role, confirmed_at) values (?, ?, ?, ?, "
+                + "?)",
             session.id(),
             i,
             participant.fairyId(),
@@ -79,21 +83,25 @@ public class JdbcRitualSessionRepository implements RitualSessionRepository {
           "update ritual_sessions set participants_sealed = true where id = ?", session.id());
     }
     RitualSession current = find(session.id()).orElseThrow();
-    if (!sameIdentity(current, session) || !isEventPrefix(current.events(), session.events()))
+    if (!sameIdentity(current, session) || !isEventPrefix(current.events(), session.events())) {
       throw new IllegalStateException("ritual identity, participants or event history conflict");
+    }
     if (!current.inProgress()) {
       if (current.result() != session.result()
           || !ExecutionJdbcSupport.sameTime(current.completedAt(), session.completedAt())
           || !Objects.equals(current.failureCode(), session.failureCode())
           || !Objects.equals(current.failureMessage(), session.failureMessage())
-          || current.events().size() != session.events().size())
+          || current.events().size() != session.events().size()) {
         throw new IllegalStateException("completed ritual is immutable");
+      }
       return;
     }
     for (int i = current.events().size(); i < session.events().size(); i++) {
       RitualSession.Event event = session.events().get(i);
       jdbc.update(
-          "insert into ritual_session_events(session_id, position, occurred_at, event_type, payload, actor_id) values (?, ?, ?, ?, ?, ?)",
+          "insert into ritual_session_events(session_id, position, "
+              + "occurred_at, event_type, payload, actor_id) values (?, ?, ?, "
+              + "?, ?, ?)",
           session.id(),
           i,
           ExecutionJdbcSupport.timestamp(event.occurredAt()),
@@ -103,7 +111,9 @@ public class JdbcRitualSessionRepository implements RitualSessionRepository {
     }
     if (!session.inProgress()) {
       jdbc.update(
-          "update ritual_sessions set result = ?, completed_at = ?, failure_code = ?, failure_message = ?, validation_status = ? where id = ?",
+          "update ritual_sessions set result = ?, completed_at = ?, "
+              + "failure_code = ?, failure_message = ?, validation_status = ? "
+              + "where id = ?",
           session.result().name(),
           ExecutionJdbcSupport.timestamp(session.completedAt()),
           session.failureCode(),
@@ -118,33 +128,44 @@ public class JdbcRitualSessionRepository implements RitualSessionRepository {
         || a.attempt() != b.attempt()
         || !a.starter().equals(b.starter())
         || !ExecutionJdbcSupport.sameTime(a.startedAt(), b.startedAt())
-        || a.participants().size() != b.participants().size()) return false;
+        || a.participants().size() != b.participants().size()) {
+      return false;
+    }
     for (int i = 0; i < a.participants().size(); i++) {
-      RitualSession.Participant x = a.participants().get(i), y = b.participants().get(i);
+      RitualSession.Participant x = a.participants().get(i);
+      RitualSession.Participant y = b.participants().get(i);
       if (!x.fairyId().equals(y.fairyId())
           || !x.role().equals(y.role())
-          || !ExecutionJdbcSupport.sameTime(x.confirmedAt(), y.confirmedAt())) return false;
+          || !ExecutionJdbcSupport.sameTime(x.confirmedAt(), y.confirmedAt())) {
+        return false;
+      }
     }
     return true;
   }
 
   private boolean isEventPrefix(
       List<RitualSession.Event> existing, List<RitualSession.Event> supplied) {
-    if (existing.size() > supplied.size()) return false;
+    if (existing.size() > supplied.size()) {
+      return false;
+    }
     for (int i = 0; i < existing.size(); i++) {
-      RitualSession.Event a = existing.get(i), b = supplied.get(i);
+      RitualSession.Event a = existing.get(i);
+      RitualSession.Event b = supplied.get(i);
       if (!Objects.equals(a.actorId(), b.actorId())
           || !a.type().equals(b.type())
           || !a.payload().equals(b.payload())
-          || !ExecutionJdbcSupport.sameTime(a.occurredAt(), b.occurredAt())) return false;
+          || !ExecutionJdbcSupport.sameTime(a.occurredAt(), b.occurredAt())) {
+        return false;
+      }
     }
     return true;
   }
 
   private RitualSession map(ResultSet rs, int row) throws SQLException {
-    if (!rs.getBoolean("canonical"))
+    if (!rs.getBoolean("canonical")) {
       throw new com.seasonplan.shared.application.LegacyExecutionMetadataException(
           "ritual_sessions");
+    }
     UUID id = rs.getObject("id", UUID.class);
     List<RitualSession.Participant> participants =
         jdbc.query(

@@ -31,40 +31,51 @@ public final class EducationalMetricSimulator implements MetricSourceClient, Met
   private final SeasonQueries seasons;
   private final Clock clock;
 
+  /** Initializes the educational metric simulator and validates its inputs. */
   public EducationalMetricSimulator(
       UUID planId, String territory, int pollSeconds, SeasonQueries seasons, Clock clock) {
     this.planId = java.util.Objects.requireNonNull(planId);
-    if (territory == null || territory.isBlank() || pollSeconds < 60 || pollSeconds > 300)
+    if (territory == null || territory.isBlank() || pollSeconds < 60 || pollSeconds > 300) {
       throw new IllegalArgumentException(
           "simulator territory and poll interval (60..300 seconds) required");
+    }
     this.territory = territory;
     this.pollSeconds = pollSeconds;
     this.seasons = java.util.Objects.requireNonNull(seasons);
     this.clock = java.util.Objects.requireNonNull(clock);
   }
 
+  /** Returns the version identifier for metric simulator. */
   public String version() {
     return VERSION;
   }
 
+  /** Authorizes the metric simulator. */
   public CurrentActor authorize(UUID plan, String source) {
-    if (!planId.equals(plan) || !SOURCE.equals(source))
+    if (!planId.equals(plan) || !SOURCE.equals(source)) {
       throw new IllegalArgumentException("unmapped simulator source");
+    }
     var facts = seasons.get(plan);
-    if (facts.status() != SeasonPlanStatus.ACTIVE || !facts.targetTerritories().contains(territory))
+    if (facts.status() != SeasonPlanStatus.ACTIVE
+        || !facts.targetTerritories().contains(territory)) {
       throw new IllegalStateException("simulator plan is not eligible");
+    }
     return ACTOR;
   }
 
+  /** Fetches the metric simulator. */
   public Page fetch(UUID plan, String source, String cursor, int limit) {
     authorize(plan, source);
-    if (limit < 1 || limit > 500 || cursor == null)
+    if (limit < 1 || limit > 500 || cursor == null) {
       throw new IllegalArgumentException("invalid simulator request");
-    if (cursor.isEmpty())
+    }
+    if (cursor.isEmpty()) {
       return page(plan, clock.instant().truncatedTo(ChronoUnit.MINUTES).toString(), List.of());
+    }
     Instant observedAt = Instant.parse(cursor);
-    if (!observedAt.toString().equals(cursor) || observedAt.isAfter(clock.instant()))
+    if (!observedAt.toString().equals(cursor) || observedAt.isAfter(clock.instant())) {
       throw new IllegalArgumentException("invalid simulator cursor");
+    }
     var observation =
         new Observation(
             territory,

@@ -1,36 +1,82 @@
 package com.seasonplan.lifecycle.infrastructure.jdbc;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doCallRealMethod;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seasonplan.audit.api.AuditTrail;
 import com.seasonplan.identity.api.ActorRole;
 import com.seasonplan.lifecycle.service.SeasonPlanTestFixture;
 import com.seasonplan.pollen.adapter.out.fake.FakePollenTreeClient;
-import com.seasonplan.pollen.adapter.out.persistence.*;
-import com.seasonplan.pollen.api.*;
-import com.seasonplan.pollen.api.PollenResources.*;
+import com.seasonplan.pollen.adapter.out.persistence.JdbcPollenDemandReceipts;
+import com.seasonplan.pollen.adapter.out.persistence.JdbcPollenIntentRepository;
+import com.seasonplan.pollen.adapter.out.persistence.SpringRemoteCommandBoundary;
+import com.seasonplan.pollen.api.PollenCommandPendingException;
+import com.seasonplan.pollen.api.PollenPolicyUnavailableException;
+import com.seasonplan.pollen.api.PollenResources.Amend;
+import com.seasonplan.pollen.api.PollenResources.AmendmentMode;
+import com.seasonplan.pollen.api.PollenResources.Calculate;
+import com.seasonplan.pollen.api.PollenResources.Estimate;
+import com.seasonplan.pollen.api.PollenResources.OperationState;
+import com.seasonplan.pollen.api.PollenTreeUnavailableException;
 import com.seasonplan.pollen.application.PollenResourcesService;
 import com.seasonplan.pollen.application.PollenService;
-import com.seasonplan.pollen.application.port.*;
-import com.seasonplan.pollen.domain.*;
-import com.seasonplan.season.adapter.out.persistence.*;
-import com.seasonplan.season.api.OperationalSeasonControl.*;
+import com.seasonplan.pollen.application.port.PollenAmendmentClient;
+import com.seasonplan.pollen.application.port.PollenAmendmentPolicy;
+import com.seasonplan.pollen.application.port.PollenDemandPolicy;
+import com.seasonplan.pollen.application.port.PollenDemandReceipts;
+import com.seasonplan.pollen.application.port.PollenTreeClient;
+import com.seasonplan.pollen.domain.ConsumptionIntent;
+import com.seasonplan.pollen.domain.PollenIntent;
+import com.seasonplan.pollen.domain.PollenReservation;
+import com.seasonplan.pollen.domain.PollenReservationStatus;
+import com.seasonplan.pollen.domain.ReservationReceipt;
+import com.seasonplan.season.adapter.out.persistence.JdbcCommandTransaction;
+import com.seasonplan.season.adapter.out.persistence.JdbcOperationalSeasonReceipts;
+import com.seasonplan.season.adapter.out.persistence.JdbcSeasonPlanRepository;
+import com.seasonplan.season.api.OperationalSeasonControl.Command;
+import com.seasonplan.season.api.OperationalSeasonControl.Kind;
 import com.seasonplan.season.application.OperationalSeasonControlService;
 import com.seasonplan.season.application.SeasonQueryService;
 import com.seasonplan.season.application.port.OperationalSeasonPolicy;
 import com.seasonplan.season.domain.SeasonPlan;
 import java.math.BigDecimal;
-import java.time.*;
-import java.util.*;
-import java.util.concurrent.*;
-import org.junit.jupiter.api.*;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.*;
-import org.springframework.transaction.support.*;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.*;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Testcontainers
 class PollenJournalPersistenceTest {
@@ -317,7 +363,7 @@ class PollenJournalPersistenceTest {
         service(provider)
             .requestReservation(
                 plan.id(), UUID.randomUUID(), 100, ActorRole.POLLEN_GUARDIAN, "original");
-    if (reject)
+    if (reject) {
       doAnswer(
               call -> {
                 call.callRealMethod();
@@ -325,7 +371,7 @@ class PollenJournalPersistenceTest {
               })
           .when(provider)
           .rejectReservation(any(), any(), anyString());
-    else
+    } else {
       doAnswer(
               call -> {
                 call.callRealMethod();
@@ -333,14 +379,16 @@ class PollenJournalPersistenceTest {
               })
           .when(provider)
           .confirmReservation(any(), any(BigDecimal.class), any(), anyString());
+    }
     UUID operation;
     try {
-      if (reject)
+      if (reject) {
         service(provider)
             .rejectReservation(reservation.id(), "ok", ActorRole.POLLEN_GUARDIAN, "original");
-      else
+      } else {
         service(provider)
             .confirmReservation(reservation.id(), 100, "ok", ActorRole.POLLEN_GUARDIAN, "original");
+      }
       throw new AssertionError();
     } catch (PollenCommandPendingException pending) {
       operation = pending.operationId();
@@ -359,10 +407,12 @@ class PollenJournalPersistenceTest {
                     : com.seasonplan.audit.api.AuditAction.POLLEN_RESERVATION_CONFIRMED),
             eq("original"),
             any());
-    if (reject) verify(provider, times(1)).rejectReservation(any(), any(), anyString());
-    else
+    if (reject) {
+      verify(provider, times(1)).rejectReservation(any(), any(), anyString());
+    } else {
       verify(provider, times(1))
           .confirmReservation(any(), any(BigDecimal.class), any(), anyString());
+    }
   }
 
   @Test
@@ -374,7 +424,9 @@ class PollenJournalPersistenceTest {
     doAnswer(
             call -> {
               entered.countDown();
-              if (!finish.await(10, TimeUnit.SECONDS)) throw new AssertionError("timeout");
+              if (!finish.await(10, TimeUnit.SECONDS)) {
+                throw new AssertionError("timeout");
+              }
               return external.requestReservation(
                   call.getArgument(0),
                   call.getArgument(1),
@@ -386,7 +438,7 @@ class PollenJournalPersistenceTest {
     UUID key = UUID.randomUUID();
     var executor = Executors.newSingleThreadExecutor();
     try {
-      var dispatched =
+      final var dispatched =
           executor.submit(
               () ->
                   service(provider)
@@ -586,7 +638,8 @@ class PollenJournalPersistenceTest {
               assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
               assertThat(
                       jdbc.queryForObject(
-                          "select count(*) from pollen_consumption_operations where season_plan_id = ?",
+                          "select count(*) from pollen_consumption_operations where "
+                              + "season_plan_id = ?",
                           Integer.class,
                           plan.id()))
                   .isEqualTo(1);
@@ -762,7 +815,10 @@ class PollenJournalPersistenceTest {
         new ReservationReceipt(
             reservation, UUID.randomUUID(), 100, null, PollenReservationStatus.PENDING, null, null);
     jdbc.update(
-        "insert into pollen_operations(id,season_plan_id,material_revision,payload,state,receipt,created_at) values (?,?,?,cast(? as jsonb),'RECEIVED',cast(? as jsonb),now())",
+        "insert into "
+            + "pollen_operations(id,season_plan_id,material_revision,payload,"
+            + "state,receipt,created_at) values (?,?,?,cast(? as "
+            + "jsonb),'RECEIVED',cast(? as jsonb),now())",
         id,
         plan.id(),
         plan.materialRevision(),
@@ -795,7 +851,8 @@ class PollenJournalPersistenceTest {
               assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
               assertThat(
                       jdbc.queryForObject(
-                          "select count(*) from pollen_consumption_operations where season_plan_id = ?",
+                          "select count(*) from pollen_consumption_operations where "
+                              + "season_plan_id = ?",
                           Integer.class,
                           plan.id()))
                   .isEqualTo(1);
@@ -1062,13 +1119,15 @@ class PollenJournalPersistenceTest {
                 plan.id(),
                 () -> {
                   var current = plans.findById(plan.id()).orElseThrow();
-                  if (!token.equals(current.editVersion()))
+                  if (!token.equals(current.editVersion())) {
                     throw new com.seasonplan.season.api.StalePlanEditException();
+                  }
                   if (first) {
                     started.countDown();
                     try {
-                      if (!release.await(5, TimeUnit.SECONDS))
+                      if (!release.await(5, TimeUnit.SECONDS)) {
                         throw new IllegalStateException("test wait timed out");
+                      }
                     } catch (InterruptedException failure) {
                       Thread.currentThread().interrupt();
                       throw new IllegalStateException(failure);
@@ -1079,10 +1138,10 @@ class PollenJournalPersistenceTest {
                 });
     var executor = Executors.newFixedThreadPool(2);
     try {
-      var accepted = executor.submit(() -> complete.apply(true));
+      final var accepted = executor.submit(() -> complete.apply(true));
       assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
       var competingStarted = new CountDownLatch(1);
-      var rejected =
+      final var rejected =
           executor.submit(
               () -> {
                 competingStarted.countDown();
@@ -1134,6 +1193,13 @@ class PollenJournalPersistenceTest {
         new com.seasonplan.audit.application.AuditLogService(
             new com.seasonplan.audit.adapter.out.persistence.JdbcAuditLogRepository(jdbc),
             Clock.systemUTC());
+    commands.execute(
+        plan.id(),
+        () -> {
+          var submitted = plans.findById(plan.id()).orElseThrow();
+          submitted.submit("planner", Clock.systemUTC().instant());
+          return plans.save(submitted);
+        });
     var receipts = new JdbcPollenDemandReceipts(jdbc, mapper);
     var current = plans.findById(plan.id()).orElseThrow();
     var actor =
@@ -1162,9 +1228,9 @@ class PollenJournalPersistenceTest {
                     actor))
         .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
     when(policy.calculate(any(), eq(actor)))
-        .thenReturn(new Estimate(64, "approved-demand-test-v1"));
+        .thenReturn(new Estimate(new BigDecimal("64.125"), "approved-demand-test-v1"));
     var first = formulaService.calculate(command, actor);
-    assertThat(first.estimate().grams()).isEqualByComparingTo("64");
+    assertThat(first.estimate().grams()).isEqualByComparingTo("64.125");
     assertThat(receipts.find(command.operationId())).contains(first);
     assertThat(formulaService.calculate(command, actor)).isEqualTo(first);
     verify(policy, times(2)).calculate(any(), eq(actor));
@@ -1186,10 +1252,11 @@ class PollenJournalPersistenceTest {
             new com.seasonplan.audit.adapter.out.persistence.JdbcAuditLogRepository(jdbc),
             Clock.systemUTC());
     var client = mock(PollenTreeClient.class);
-    var provider = mock(PollenAmendmentClient.class);
-    var sent = new java.util.concurrent.atomic.AtomicReference<PollenAmendmentClient.Request>();
+    final var provider = mock(PollenAmendmentClient.class);
+    final var sent =
+        new java.util.concurrent.atomic.AtomicReference<PollenAmendmentClient.Request>();
     var original = new PollenReservation(UUID.randomUUID(), plan.id(), 40);
-    var replacement = new PollenReservation(UUID.randomUUID(), plan.id(), 60);
+    final var replacement = new PollenReservation(UUID.randomUUID(), plan.id(), 60);
     var actor =
         new com.seasonplan.identity.api.CurrentActor(
             UUID.randomUUID(), "guardian", Set.of(ActorRole.POLLEN_GUARDIAN));

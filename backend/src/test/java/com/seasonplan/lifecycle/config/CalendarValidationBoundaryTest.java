@@ -1,11 +1,16 @@
 package com.seasonplan.lifecycle.config;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.reference.api.CalendarRequest;
 import com.seasonplan.reference.application.CalendarValidationService;
 import com.seasonplan.shared.domain.TimeWindow;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class CalendarValidationBoundaryTest {
@@ -16,7 +21,7 @@ class CalendarValidationBoundaryTest {
     var parameters = new HashMap<>(Map.of("calendarAllowed", "false"));
     var targets = new HashMap<String, Double>();
     targets.put("temperature", null);
-    var request = new CalendarRequest("SPRING", territories, windows, parameters, targets);
+    final var request = new CalendarRequest("SPRING", territories, windows, parameters, targets);
     territories.clear();
     windows.add(new TimeWindow(null, null));
     parameters.clear();

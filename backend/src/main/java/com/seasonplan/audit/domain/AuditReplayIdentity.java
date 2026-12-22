@@ -3,9 +3,11 @@ package com.seasonplan.audit.domain;
 import com.seasonplan.audit.api.AuditLogEntry;
 import java.util.Objects;
 
+/** Model for audit replay identity. */
 public final class AuditReplayIdentity {
   private AuditReplayIdentity() {}
 
+  /** Returns the preserve original. */
   public static AuditLogEntry preserveOriginal(AuditLogEntry original, AuditLogEntry replay) {
     if (!Objects.equals(original.id(), replay.id())
         || !Objects.equals(original.seasonPlanId(), replay.seasonPlanId())

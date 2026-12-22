@@ -3,21 +3,26 @@ package com.seasonplan.pollen.application.port;
 import com.seasonplan.pollen.api.PollenResources.AmendmentMode;
 import com.seasonplan.pollen.domain.ReservationReceipt;
 import java.math.BigDecimal;
-import java.util.*;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * Optional trusted protocol. Replacement atomically retires the old pending agreement; it is not a
  * second ordinary request.
  */
 public interface PollenAmendmentClient {
+  /** Capabilities for pollen amendment client. */
   record Capabilities(String version, Set<AmendmentMode> modes) {
     public Capabilities {
-      if (version == null || version.isBlank() || version.length() > 200)
+      if (version == null || version.isBlank() || version.length() > 200) {
         throw new IllegalArgumentException("Capability version required");
+      }
       modes = Set.copyOf(modes);
     }
   }
 
+  /** Inputs for pollen amendment client. */
   record Request(
       UUID providerOperationId,
       UUID planId,
@@ -62,6 +67,7 @@ public interface PollenAmendmentClient {
     }
   }
 
+  /** Recorded outcome of pollen amendment client. */
   record Receipt(
       UUID providerOperationId,
       UUID originalReservationId,
@@ -69,6 +75,7 @@ public interface PollenAmendmentClient {
       String capabilitiesVersion,
       ReservationReceipt agreement) {}
 
+  /** Returns the capabilities. */
   Capabilities capabilities();
 
   /** The provider applies only if the original remains pending and matches the captured grams. */

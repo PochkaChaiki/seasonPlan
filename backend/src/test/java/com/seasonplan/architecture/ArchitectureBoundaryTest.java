@@ -2,8 +2,9 @@ package com.seasonplan.architecture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.*;
-import java.util.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
 class ArchitectureBoundaryTest {
@@ -61,18 +62,20 @@ class ArchitectureBoundaryTest {
   }
 
   @Test
-  void controllersDependOnPublicCapabilityContracts() {
+  void lifecycleControllerDependsOnPublicContractsAndPlanReadAccess() {
     assertThat(
             Arrays.stream(
                     com.seasonplan.workflows.adapter.in.web.LifecycleController.class
                         .getDeclaredFields())
-                .map(field -> field.getType().getPackageName())
+                .map(java.lang.reflect.Field::getType)
                 .toList())
         .containsExactlyInAnyOrder(
-            "com.seasonplan.season.api",
-            "com.seasonplan.pollen.api",
-            "com.seasonplan.work.api",
-            "com.seasonplan.identity.api");
+            com.seasonplan.season.api.SeasonPlanning.class,
+            com.seasonplan.pollen.api.PollenOperations.class,
+            com.seasonplan.work.api.WorkPreparation.class,
+            com.seasonplan.identity.api.CurrentActorProvider.class,
+            com.seasonplan.workflows.adapter.in.web.PlanReadAccess.class,
+            com.seasonplan.work.api.WorkTaskQueries.class);
   }
 
   @Test

@@ -22,7 +22,7 @@ class ExecutionContractTest {
     var blockers = new ArrayList<>(List.of("blocker"));
     var participants = new ArrayList<>(List.of(participant));
     var events = new HashSet<>(Set.of("complete"));
-    var readiness = new RitualReadinessChecker.Readiness(blockers, participants, events);
+    final var readiness = new RitualReadinessChecker.Readiness(blockers, participants, events);
     blockers.clear();
     participants.clear();
     events.clear();

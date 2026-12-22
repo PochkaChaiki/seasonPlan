@@ -1,13 +1,24 @@
 package com.seasonplan.response.application;
 
-import com.seasonplan.identity.api.*;
-import com.seasonplan.response.api.*;
-import com.seasonplan.response.application.port.*;
-import com.seasonplan.response.domain.*;
-import com.seasonplan.season.api.*;
+import com.seasonplan.identity.api.CurrentActor;
+import com.seasonplan.identity.api.LifecycleAccessPolicy;
+import com.seasonplan.identity.api.LifecyclePermission;
+import com.seasonplan.response.api.ResponseCommands;
+import com.seasonplan.response.api.ResponseQueries;
+import com.seasonplan.response.application.port.ResponseHistoryRepository;
+import com.seasonplan.response.application.port.ResponseOperationPolicy;
+import com.seasonplan.response.domain.CorrectionAction;
+import com.seasonplan.response.domain.IncidentResponsePolicy;
+import com.seasonplan.response.domain.MagicIncident;
+import com.seasonplan.response.domain.ResponseCommandRules;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.SeasonQueries;
 import java.time.Clock;
-import java.util.*;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
 
+/** Coordinates response command operations. */
 public final class ResponseCommandService implements ResponseCommands {
   private final IncidentResponseService owner;
   private final SeasonQueries seasons;
@@ -17,6 +28,7 @@ public final class ResponseCommandService implements ResponseCommands {
   private final ResponseOperationPolicy policy;
   private final Clock clock;
 
+  /** Creates a response command service with its required collaborators. */
   public ResponseCommandService(
       IncidentResponseService owner,
       SeasonQueries seasons,
@@ -34,6 +46,7 @@ public final class ResponseCommandService implements ResponseCommands {
     this.clock = clock;
   }
 
+  /** Executes the supplied response command operation. */
   public Change execute(Command c, CurrentActor actor) {
     var permission =
         switch (c.kind()) {
@@ -58,8 +71,12 @@ public final class ResponseCommandService implements ResponseCommands {
           IncidentResponsePolicy.requireMutableSeason(plan.status());
           var incidents = queries.incidentsForPlan(c.planId());
           var actions = queries.correctionsForPlan(c.planId());
-          if (c.incidentId() != null) ResponseCommandRules.incident(c, incidents);
-          if (c.actionId() != null) ResponseCommandRules.requireAction(c, actions);
+          if (c.incidentId() != null) {
+            ResponseCommandRules.incident(c, incidents);
+          }
+          if (c.actionId() != null) {
+            ResponseCommandRules.requireAction(c, actions);
+          }
           var decision = policy.evaluate(c, plan, incidents, actions, actor);
           String actorId = actor.userId().toString();
           MagicIncident incident = null;
@@ -96,6 +113,7 @@ public final class ResponseCommandService implements ResponseCommands {
                 action = owner.changeAction(c.actionId(), c.progress(), c.reason(), role, actorId);
             case RESOLVE -> incident = owner.resolveIncident(c.incidentId(), role, actorId);
             case REOPEN -> incident = owner.reopenIncident(c.incidentId(), role, actorId);
+            default -> {}
           }
           var change =
               new Change(c, actorId, clock.instant(), decision.version(), incident, action);
@@ -104,16 +122,19 @@ public final class ResponseCommandService implements ResponseCommands {
         });
   }
 
+  /** Returns the history for response command. */
   public List<Change> history(UUID plan) {
     seasons.get(plan);
     return List.copyOf(history.history(plan));
   }
 
+  /** Returns the corrections. */
   public List<CorrectionAction> corrections(UUID plan) {
     seasons.get(plan);
     return List.copyOf(queries.correctionsForPlan(plan));
   }
 
+  /** Returns the incidents. */
   public List<MagicIncident> incidents(UUID plan) {
     seasons.get(plan);
     return List.copyOf(queries.incidentsForPlan(plan));

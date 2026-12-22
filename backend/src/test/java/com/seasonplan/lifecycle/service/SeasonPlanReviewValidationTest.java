@@ -1,7 +1,9 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.seasonplan.reference.adapter.out.fake.AllowingNaturalCalendarClient;
 import com.seasonplan.season.application.SeasonPlanService;

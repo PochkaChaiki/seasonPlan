@@ -1,14 +1,21 @@
 package com.seasonplan.lifecycle.infrastructure.fake;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.pollen.adapter.out.fake.FakePollenTreeClient;
 import com.seasonplan.pollen.domain.PollenReservation;
 import com.seasonplan.pollen.domain.PollenReservationStatus;
 import com.seasonplan.shared.domain.DomainValidationException;
 import java.math.BigDecimal;
-import java.util.*;
-import java.util.concurrent.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 class FakePollenTreeClientTest {
@@ -21,7 +28,7 @@ class FakePollenTreeClientTest {
 
   @Test
   void confirmedAmendmentRetainsEvidenceAndReplacesCapacityOnConfirmation() {
-    var oldPending = request(plan, 100);
+    final var oldPending = request(plan, 100);
     var original = request(plan, 2000);
     tree.confirmReservation(original.id(), 2000, "original", "guardian");
     var provider = tree.amendmentClient().orElseThrow();
@@ -70,7 +77,7 @@ class FakePollenTreeClientTest {
   @Test
   void capacityIsSharedAcrossPlansAndDeniedConfirmationIsAtomic() {
     PollenReservation first = request(plan, 2000);
-    PollenReservation second = request(UUID.randomUUID(), 2000);
+    final PollenReservation second = request(UUID.randomUUID(), 2000);
     String before = tree.capacity().version();
     tree.confirmReservation(first.id(), 2000, "ok", "guardian");
     assertThat(tree.capacity().availableGrams()).isEqualByComparingTo("500");

@@ -3,7 +3,8 @@ package com.seasonplan.architecture;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.seasonplan.pollen.application.PollenService;
-import java.nio.file.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
 class PollenBoundarySimplificationTest {
@@ -14,7 +15,9 @@ class PollenBoundarySimplificationTest {
     try (var files = Files.walk(ROOT)) {
       for (Path file : files.filter(p -> p.toString().endsWith(".java")).toList()) {
         String path = ROOT.relativize(file).toString().replace('\\', '/');
-        if (path.startsWith("pollen/") || path.startsWith("bootstrap/")) continue;
+        if (path.startsWith("pollen/") || path.startsWith("bootstrap/")) {
+          continue;
+        }
         assertThat(Files.readString(file))
             .as(path)
             .doesNotContain(

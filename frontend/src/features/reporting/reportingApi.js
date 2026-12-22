@@ -1,11 +1,10 @@
-import { apiRequest } from '../../api/lifecycleApi.js';
+import { apiRequest, protectedFetch } from '../../api/lifecycleApi.js';
 
-const base = import.meta.env.VITE_API_BASE_URL ?? '/api';
 const planPath = (id) => `/season-plans/${encodeURIComponent(id)}`;
 const reportsPath = (id) => `${planPath(id)}/reports`;
 
 export function reportErrorMessage(error) {
-  if (error?.code === 'REPORT_POLICY_UNAVAILABLE') return 'Операция недоступна: политика отчётности не утверждена.';
+  if (error?.code === 'REPORT_POLICY_UNAVAILABLE') return 'Операция пока недоступна. Повторите попытку позже.';
   if (error?.status === 401) return 'Сеанс завершён. Войдите снова.';
   if (error?.status === 403) return 'Нет доступа к отчётам или операции. Проверьте права и сеанс.';
   if (error?.status === 404) return 'План или версия отчёта не найдены.';
@@ -19,10 +18,11 @@ export function reportErrorMessage(error) {
 async function download(id, version, format) {
   let response;
   try {
-    response = await fetch(`${base}${reportsPath(id)}/versions/${version}/export?format=${format}`, {
-      credentials: 'include', headers: { Accept: format === 'PDF' ? 'application/pdf' : 'text/html' }
+    response = await protectedFetch(`${reportsPath(id)}/versions/${version}/export?format=${format}`, {
+      headers: { Accept: format === 'PDF' ? 'application/pdf' : 'text/html' }
     });
-  } catch {
+  } catch (error) {
+    if (error.status === 401) throw error;
     throw new Error('Не удалось скачать отчёт. Проверьте соединение.');
   }
   if (!response.ok) {

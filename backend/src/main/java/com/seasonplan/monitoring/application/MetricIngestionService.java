@@ -1,15 +1,25 @@
 package com.seasonplan.monitoring.application;
 
-import com.seasonplan.audit.api.*;
-import com.seasonplan.identity.api.*;
-import com.seasonplan.monitoring.api.*;
-import com.seasonplan.monitoring.application.port.*;
-import com.seasonplan.monitoring.domain.*;
+import com.seasonplan.audit.api.AuditAction;
+import com.seasonplan.audit.api.AuditTrail;
+import com.seasonplan.identity.api.CurrentActor;
+import com.seasonplan.identity.api.LifecycleAccessPolicy;
+import com.seasonplan.identity.api.LifecyclePermission;
+import com.seasonplan.monitoring.api.MetricIngestion;
+import com.seasonplan.monitoring.application.port.ClimateMetricRepository;
+import com.seasonplan.monitoring.application.port.MeasurementEvidenceRepository;
+import com.seasonplan.monitoring.application.port.MetricAssessmentPolicy;
+import com.seasonplan.monitoring.domain.ClimateMetric;
+import com.seasonplan.monitoring.domain.MeasurementRules;
+import com.seasonplan.monitoring.domain.MetricReactionPolicy;
 import com.seasonplan.response.api.MetricReactions;
-import com.seasonplan.season.api.*;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.SeasonQueries;
 import java.time.Clock;
-import java.util.*;
+import java.util.List;
+import java.util.UUID;
 
+/** Coordinates metric ingestion operations. */
 public final class MetricIngestionService implements MetricIngestion {
   private final SeasonQueries seasons;
   private final ClimateMetricRepository metrics;
@@ -20,6 +30,7 @@ public final class MetricIngestionService implements MetricIngestion {
   private final Clock clock;
   private final MetricAssessmentPolicy policy;
 
+  /** Creates a metric ingestion service with its required collaborators. */
   public MetricIngestionService(
       SeasonQueries seasons,
       ClimateMetricRepository metrics,
@@ -39,12 +50,14 @@ public final class MetricIngestionService implements MetricIngestion {
     this.policy = policy;
   }
 
+  /** Records the plan. */
   public Fact record(UUID plan, Observation input, CurrentActor actor) {
     LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.RECORD_MEASUREMENT);
     policy.requireAvailable();
     return tx.execute(plan, () -> inside(plan, input, actor));
   }
 
+  /** Imports the metrics. */
   public List<Fact> importMetrics(UUID plan, Batch batch, CurrentActor actor) {
     LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.IMPORT_MEASUREMENTS);
     policy.requireAvailable();
@@ -116,6 +129,7 @@ public final class MetricIngestionService implements MetricIngestion {
     return new Fact(metric, receipt);
   }
 
+  /** Returns the history for metric ingestion. */
   public List<Fact> history(UUID plan) {
     seasons.get(plan);
     return metrics.forPlan(plan).stream()

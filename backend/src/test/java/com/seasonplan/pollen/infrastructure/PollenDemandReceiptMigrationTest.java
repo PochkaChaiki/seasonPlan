@@ -17,7 +17,10 @@ class PollenDemandReceiptMigrationTest {
     String newCheck =
         oldCheck.replace(
             "(evidence#>>'{estimate,grams}')::integer > 0",
-            "jsonb_typeof(evidence#>'{estimate,grams}') = 'number' and (evidence#>>'{estimate,grams}')::numeric > 0\n        and (evidence#>>'{estimate,grams}')::numeric = trunc((evidence#>>'{estimate,grams}')::numeric, 3)");
+            "jsonb_typeof(evidence#>'{estimate,grams}') = 'number' and "
+                + "(evidence#>>'{estimate,grams}')::numeric > 0\n        and "
+                + "(evidence#>>'{estimate,grams}')::numeric = "
+                + "trunc((evidence#>>'{estimate,grams}')::numeric, 3)");
     String migration =
         Files.readString(changes.resolve("047-pollen-demand-decimal.sql")).replace("\r\n", "\n");
     assertThat(migration).contains("drop constraint pollen_demand_receipts_check", newCheck);

@@ -7,5 +7,6 @@ import java.util.UUID;
  * after an ambiguous result.
  */
 public interface NotificationDeliveryGateway {
+  /** Delivers the notification delivery. */
   void deliver(NotificationOutbox.Event event, UUID recipient, NotificationOutbox.Channel channel);
 }

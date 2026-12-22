@@ -11,7 +11,9 @@ import com.seasonplan.work.api.WorkTaskQueries;
 import java.util.List;
 import java.util.UUID;
 
+/** Capability boundary for season dashboard. */
 public interface SeasonDashboard {
+  /** Point-in-time snapshot of season dashboard. */
   record Snapshot(
       SeasonBrowseQueries.Summary season,
       LocalPollenQueries.Snapshot pollen,
@@ -24,8 +26,10 @@ public interface SeasonDashboard {
     }
   }
 
+  /** Returns the snapshot by plan ID. */
   Snapshot get(UUID planId, QueryPage.Request incidentPage, QueryPage.Request taskPage);
 
+  /** Returns the compose. */
   static SeasonDashboard compose(
       SeasonBrowseQueries seasons,
       LocalPollenQueries pollen,

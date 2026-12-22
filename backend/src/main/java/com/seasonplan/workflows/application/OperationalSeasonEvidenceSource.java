@@ -4,15 +4,23 @@ import com.seasonplan.monitoring.api.MetricIngestion;
 import com.seasonplan.pollen.api.PollenResources;
 import com.seasonplan.response.api.ResponseQueries;
 import com.seasonplan.ritual.api.RitualQueries;
-import com.seasonplan.season.api.OperationalSeasonControl.*;
+import com.seasonplan.season.api.OperationalSeasonControl.Correction;
+import com.seasonplan.season.api.OperationalSeasonControl.Evidence;
+import com.seasonplan.season.api.OperationalSeasonControl.Incident;
+import com.seasonplan.season.api.OperationalSeasonControl.Kind;
+import com.seasonplan.season.api.OperationalSeasonControl.Reading;
+import com.seasonplan.season.api.OperationalSeasonControl.ResourceClearance;
+import com.seasonplan.season.api.OperationalSeasonControl.Ritual;
 import java.util.UUID;
 
+/** Supplies facts about operational season evidence. */
 public final class OperationalSeasonEvidenceSource {
   private final MetricIngestion metrics;
   private final ResponseQueries response;
   private final RitualQueries rituals;
   private final PollenResources pollen;
 
+  /** Initializes the operational season evidence source and validates its inputs. */
   public OperationalSeasonEvidenceSource(
       MetricIngestion metrics,
       ResponseQueries response,
@@ -24,6 +32,7 @@ public final class OperationalSeasonEvidenceSource {
     this.pollen = pollen;
   }
 
+  /** Inspects the supplied facts for operational season evidence source. */
   public Evidence inspect(UUID planId, Kind kind) {
     var readings =
         metrics.history(planId).stream()

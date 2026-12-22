@@ -135,9 +135,9 @@ class LifecycleControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                                {"comment":"conditional", "conditions":[{"key":"weather-evidence", "displayText":"Weather evidence",
-                                 "evidenceRequirement":"Calibration record", "ownerRole":"TALENT_COORDINATOR"}]}
-                                """))
+                    {"comment":"conditional", "conditions":[{"key":"weather-evidence", "displayText":"Weather evidence",
+                     "evidenceRequirement":"Calibration record", "ownerRole":"TALENT_COORDINATOR"}]}
+                    """))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.approvalConditions[0].key").value("weather-evidence"))
         .andExpect(jsonPath("$.approvalConditions[0].ownerRole").value("TALENT_COORDINATOR"));
@@ -251,9 +251,9 @@ class LifecycleControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
                         """
-                                {"title":"Prepare weather", "description":"Align winds", "requiredTalent":"SPRING_WEATHER",
-                                 "timeWindow":{"start":"2026-03-01T09:00:00", "end":"2026-03-01T10:00:00"}, "status":"READY", "category":"WEATHER"}
-                                """))
+                        {"title":"Prepare weather", "description":"Align winds", "requiredTalent":"SPRING_WEATHER",
+                         "timeWindow":{"start":"2026-03-01T09:00:00", "end":"2026-03-01T10:00:00"}, "status":"READY", "category":"WEATHER"}
+                        """))
             .andExpect(status().isOk())
             .andReturn()
             .getResponse()
@@ -266,8 +266,8 @@ class LifecycleControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                        {"fairyId":"fairy", "role":"RITUAL_LEAD", "talent":"SPRING_WEATHER", "status":"CONFIRMED"}
-                        """))
+                    {"fairyId":"fairy", "role":"RITUAL_LEAD", "talent":"SPRING_WEATHER", "status":"CONFIRMED"}
+                    """))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.magicTaskId").value(taskId));
     coordinatorMvc
@@ -281,8 +281,8 @@ class LifecycleControllerTest {
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
                         """
-                {"title":"Prepare pollen", "description":"Prepare", "requiredTalent":"SPRING_WEATHER", "timeWindow":{"start":"2026-03-01T09:00:00", "end":"2026-03-01T10:00:00"}, "status":"READY", "category":"POLLEN"}
-                """))
+                        {"title":"Prepare pollen", "description":"Prepare", "requiredTalent":"SPRING_WEATHER", "timeWindow":{"start":"2026-03-01T09:00:00", "end":"2026-03-01T10:00:00"}, "status":"READY", "category":"POLLEN"}
+                        """))
             .andExpect(status().isOk())
             .andReturn()
             .getResponse()
@@ -298,8 +298,8 @@ class LifecycleControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                {"fairyId":"fairy-2", "role":"WEATHER_WEAVER", "talent":"SPRING_WEATHER", "status":"CONFIRMED"}
-                """))
+                    {"fairyId":"fairy-2", "role":"WEATHER_WEAVER", "talent":"SPRING_WEATHER", "status":"CONFIRMED"}
+                    """))
         .andExpect(status().isOk());
     int auditCount = fixture.auditLogService().entriesFor(plan.id()).size();
     for (String[] task :
@@ -311,7 +311,10 @@ class LifecycleControllerTest {
               + task[2]
               + "\",\"description\":\""
               + task[3]
-              + "\",\"requiredTalent\":\"SPRING_WEATHER\",\"timeWindow\":{\"start\":\"2026-03-01T09:00:00\",\"end\":\"2026-03-01T10:00:00\"},\"status\":\"COMPLETED\",\"category\":\""
+              + "\",\"requiredTalent\":\"SPRING_WEATHER\","
+              + "\"timeWindow\":{\"start\":\"2026-03-01T09:00:00\","
+              + "\"end\":\"2026-03-01T10:00:00\"},\"status\":\"COMPLETED\","
+              + "\"category\":\""
               + task[1]
               + "\"}";
       coordinatorMvc
@@ -348,10 +351,10 @@ class LifecycleControllerTest {
   void editRequiresTheExactSnapshotTokenAndRejectsReplay() throws Exception {
     String body =
         """
-                {"seasonType":"SPRING","targetTerritories":["north-grove"],
-                 "timeWindows":[{"start":"2026-03-01T09:00:00","end":"2026-03-01T12:00:00"}],
-                 "naturalPhenomenonParameters":{"bloom":"early"},"targetClimateMetrics":{"temperature":17.5,"humidity":60.0,"pollen_density":1.0}}
-                """;
+        {"seasonType":"SPRING","targetTerritories":["north-grove"],
+         "timeWindows":[{"start":"2026-03-01T09:00:00","end":"2026-03-01T12:00:00"}],
+         "naturalPhenomenonParameters":{"bloom":"early"},"targetClimateMetrics":{"temperature":17.5,"humidity":60.0,"pollen_density":1.0}}
+        """;
     var created =
         mvc.perform(post("/season-plans").contentType(MediaType.APPLICATION_JSON).content(body))
             .andExpect(status().isOk())
@@ -402,11 +405,11 @@ class LifecycleControllerTest {
   void typedScheduleIsValidatedAndVisibleInAuthorizedMaterialHistory() throws Exception {
     String plan =
         """
-                {"seasonType":"SPRING","targetTerritories":["history-grove"],
-                 "timeWindows":[{"start":"2026-03-01T09:00:00","end":"2026-03-01T12:00:00"}],
-                 "naturalPhenomenonParameters":{"bloom":"early"},"targetClimateMetrics":{"temperature":17.5,"humidity":60.0,"pollen_density":1.0},
-                 "schedule":%s}
-                """;
+        {"seasonType":"SPRING","targetTerritories":["history-grove"],
+         "timeWindows":[{"start":"2026-03-01T09:00:00","end":"2026-03-01T12:00:00"}],
+         "naturalPhenomenonParameters":{"bloom":"early"},"targetClimateMetrics":{"temperature":17.5,"humidity":60.0,"pollen_density":1.0},
+         "schedule":%s}
+        """;
     mvc.perform(
             post("/season-plans")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -415,10 +418,10 @@ class LifecycleControllerTest {
         .andExpect(jsonPath("$.errors['schedule.seasonPeriod']").isArray());
     String typed =
         """
-                {"seasonPeriod":{"start":"2026-03-01T00:00:00","end":"2026-04-01T00:00:00"},
-                 "launchWindow":{"start":"2026-03-01T09:00:00","end":"2026-03-01T12:00:00"},
-                 "completionWindow":{"start":"2026-03-31T09:00:00","end":"2026-03-31T12:00:00"}}
-                """;
+        {"seasonPeriod":{"start":"2026-03-01T00:00:00","end":"2026-04-01T00:00:00"},
+         "launchWindow":{"start":"2026-03-01T09:00:00","end":"2026-03-01T12:00:00"},
+         "completionWindow":{"start":"2026-03-31T09:00:00","end":"2026-03-31T12:00:00"}}
+        """;
     String created =
         mvc.perform(
                 post("/season-plans")
@@ -497,10 +500,10 @@ class LifecycleControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                {"seasonType":"SUMMER","targetTerritories":["north-grove"],
-                 "timeWindows":[{"start":"2026-03-01T09:00:00","end":"2026-03-01T12:00:00"}],
-                 "naturalPhenomenonParameters":{"bloom":"early"},"targetClimateMetrics":{"temperature":17.5,"humidity":60.0,"pollen_density":1.0}}
-                """))
+                    {"seasonType":"SUMMER","targetTerritories":["north-grove"],
+                     "timeWindows":[{"start":"2026-03-01T09:00:00","end":"2026-03-01T12:00:00"}],
+                     "naturalPhenomenonParameters":{"bloom":"early"},"targetClimateMetrics":{"temperature":17.5,"humidity":60.0,"pollen_density":1.0}}
+                    """))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.errors.status").isArray());
     org.assertj.core.api.Assertions.assertThat(plan.seasonType()).isEqualTo("SPRING");
@@ -536,10 +539,10 @@ class LifecycleControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                            {"createdBy":"attacker","seasonType":"SPRING","targetTerritories":["north-grove"],
-                             "timeWindows":[{"start":"2026-03-01T09:00:00","end":"2026-03-01T12:00:00"}],
-                             "naturalPhenomenonParameters":{"bloom":"early"},"targetClimateMetrics":{"temperature":17.5,"humidity":60.0,"pollen_density":1.0}}
-                            """))
+                    {"createdBy":"attacker","seasonType":"SPRING","targetTerritories":["north-grove"],
+                     "timeWindows":[{"start":"2026-03-01T09:00:00","end":"2026-03-01T12:00:00"}],
+                     "naturalPhenomenonParameters":{"bloom":"early"},"targetClimateMetrics":{"temperature":17.5,"humidity":60.0,"pollen_density":1.0}}
+                    """))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.createdBy").value("00000000-0000-0000-0000-000000000001"))
         .andExpect(jsonPath("$.length()").value(12))

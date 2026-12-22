@@ -105,13 +105,19 @@ export async function installSyntheticApi(page, role = 'CHIEF_GUARDIAN', options
       throw new Error(`Unexpected synthetic write: ${request.method()} ${path}`);
     }
     if (path === '/notifications') {
+      if (role === 'FAIRY_PARTICIPANT') return reply([{ eventId: assignmentId, seasonPlanId: planId,
+        eventType: 'ASSIGNMENT_CONFIRMATION_REQUESTED', occurredAt: timestamp,
+        message: 'A task assignment was proposed for your confirmation' }]);
       const actual = options.pollenActualGrams;
       const keys = [...(actual >= 80 ? ['80'] : []), ...(actual >= 100 ? ['100'] : []), ...(actual > 100 ? ['OVER_100'] : [])];
       return reply(keys.map(key => ({ eventId: `pollen:${reservation.id}:${key}:synthetic-consumption`,
         seasonPlanId: planId, eventType: `POLLEN_${key}`, occurredAt: timestamp,
         message: `Расход пыльцы: ${actual} / 100 g` })));
     }
-    if (path === '/season-plans/search') return reply(pageOf([plan]));
+    if (path === '/season-plans/search') return reply(pageOf([{
+      id: plan.id, seasonType: plan.seasonType, status: plan.status, createdBy: plan.createdBy,
+      updatedBy: plan.createdBy, createdAt: timestamp, updatedAt: timestamp, materialRevision: plan.materialRevision
+    }]));
     if (path === planPath) return reply(plan);
     if (path === `${planPath}/dashboard`) return reply({ season: plan, hasCriticalIncident: critical,
       activeIncidents: pageOf(critical ? [incident] : []), overdueTasks: pageOf(completed ? [] : [task]),
@@ -137,6 +143,8 @@ export async function installSyntheticApi(page, role = 'CHIEF_GUARDIAN', options
       || url.searchParams.get('status') === 'IN_PROGRESS' ? [] : [incident]));
     if (path === `${planPath}/response-history/page`) return reply(pageOf([]));
     if (path === `${planPath}/corrections`) return reply([]);
+    if (path === '/work-participants') return reply([]);
+    if (path.startsWith('/work-participants/')) return reply({}, 404);
     if (path === '/reference/metrics') return reply([{ key: 'temperature', unit: 'CELSIUS' }]);
     if (path === `${planPath}/measurements/page`) return reply(pageOf(measurements));
     if (path === `${planPath}/reports/page`) return reply(pageOf(options.reportStatus ? [report] : []));

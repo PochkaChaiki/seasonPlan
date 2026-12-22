@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import StatusPill from '../../components/StatusPill.jsx';
-import SeasonOverview from './SeasonOverview.jsx';
-import { canDiscoverPlans, canViewOverview, phaseNames, planPath, seasonLinks, seasonNames } from './seasonNavigation.js';
+import { formatDateTime } from '../../components/dateTime/dateTime.js';
+import { phaseNames, seasonTitle } from '../../components/seasonDisplay.js';
+import OverviewDisclosure from './OverviewDisclosure.jsx';
+import { canDiscoverPlans, canViewOverview, planPath, seasonLinks } from './seasonNavigation.js';
 import { useRead } from './useRead.js';
 
 const pageSize = 20;
 const emptyFilters = { q: '', status: '', territory: '', user: '' };
-const formatTime = (time) => new Date(time).toLocaleString('ru-RU');
 
-function SeasonLink({ plan, segment, label }) {
-  return <Link className="back-link" aria-label={`${label} плана ${plan.id}`} to={`${planPath(plan.id)}/${segment}`}>
-    {label}
-  </Link>;
+function noticeMessage(item) {
+  if (item.eventType === 'ASSIGNMENT_CONFIRMATION_REQUESTED') {
+    if (item.message === 'A task assignment was proposed for your confirmation') return 'Подтвердите назначение в задачах сезона.';
+    if (item.message === 'A task assignment was proposed without a linked participant account') return 'Привяжите учётную запись участника, чтобы он мог подтвердить назначение.';
+  }
+  if (item.eventType === 'SEASON_PLAN_SUBMITTED' && item.message === 'Season plan submitted for approval') return 'План отправлен на согласование.';
+  return item.message;
 }
 
 function Notifications({ taskLinks }) {
@@ -23,17 +27,20 @@ function Notifications({ taskLinks }) {
   }, []);
   const { data: items, error, loading } = useRead('/notifications', refresh);
   return <section className="card dashboard-card" aria-label="Уведомления">
-    <h2>Уведомления</h2>
-    <button type="button" disabled={loading} onClick={() => setRefresh(refresh + 1)}>Обновить уведомления</button>
+    <div className="section-toolbar"><h2>Уведомления</h2>
+      <button type="button" disabled={loading} onClick={() => setRefresh(refresh + 1)}>Обновить уведомления</button></div>
     {loading && <p role="status">Загрузка уведомлений…</p>}
     {error && <p className="note rose" role="alert">{error.message ?? 'Не удалось загрузить уведомления.'}</p>}
     {!loading && !error && !items?.length && <p>Уведомлений пока нет.</p>}
-    {Array.isArray(items) && items.length > 0 && <ul className="notice-list">{items.map((item) => <li key={item.eventId}>
-      {item.occurredAt && <time dateTime={item.occurredAt}>{formatTime(item.occurredAt)}</time>}
-      <p>{item.message}</p>
-      {item.seasonPlanId && <Link to={`${planPath(item.seasonPlanId)}${taskLinks || item.eventType?.startsWith('ASSIGNMENT_') ? '/tasks' : ''}`}
-        aria-label={`Открыть план ${item.seasonPlanId}`}>Открыть план</Link>}
-    </li>)}</ul>}
+    {Array.isArray(items) && items.length > 0 && <ul className="notice-list">{items.map((item) => {
+      const taskLink = taskLinks || item.eventType?.startsWith('ASSIGNMENT_');
+      return <li key={item.eventId}>
+        {item.occurredAt && <time dateTime={item.occurredAt}>{formatDateTime(item.occurredAt)}</time>}
+        <p>{noticeMessage(item)}</p>
+        {item.seasonPlanId && <Link to={`${planPath(item.seasonPlanId)}${taskLink ? '/tasks' : ''}`}>
+          {taskLink ? 'Открыть задачи сезона' : 'Открыть план'}</Link>}
+      </li>;
+    })}</ul>}
   </section>;
 }
 
@@ -47,48 +54,30 @@ function seasonSearch(filters, offset) {
   return `/season-plans/search?${query}`;
 }
 
-function ParticipantTaskLink() {
-  const [input, setInput] = useState('');
-  const id = input.trim();
-  const valid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id);
-  return <section className="card dashboard-card stack" aria-label="Мои задачи">
-    <h2>Мои задачи</h2>
-    <p>Откройте задачи из уведомления или введите известный идентификатор сезона.</p>
-    <label className="field">Идентификатор плана<input value={input} onChange={(event) => setInput(event.target.value)} /></label>
-    {valid && <div><Link className="primary" to={`${planPath(id)}/tasks`}>Открыть задачи сезона</Link></div>}
-    {id && !valid && <p className="note">Введите идентификатор в формате UUID.</p>}
-  </section>;
-}
-
 export default function SeasonDirectory({ actor, focus }) {
   const initialFilters = { ...emptyFilters, status: ['incidents', 'climate-metrics'].includes(focus) ? 'ACTIVE' : '' };
   const [filters, setFilters] = useState(initialFilters);
   const [applied, setApplied] = useState(initialFilters);
   const [offset, setOffset] = useState(0);
   const [refresh, setRefresh] = useState(0);
-  const [overviewId, setOverviewId] = useState('');
   const canDiscover = canDiscoverPlans(actor);
   const participantOnly = !canDiscover && actor.roles.includes('FAIRY_PARTICIPANT');
   const { data, error, loading } = useRead(canDiscover ? seasonSearch(applied, offset) : null, refresh);
   const plans = Array.isArray(data?.items) ? data.items : [];
-  const openOverview = plans.find((plan) => plan.id === overviewId && canViewOverview(plan, actor));
   const update = (event) => setFilters({ ...filters, [event.target.name]: event.target.value });
 
   function search(event) {
     event.preventDefault();
     setApplied(filters);
     setOffset(0);
-    setOverviewId('');
     setRefresh(refresh + 1);
   }
 
   return <main className="page-shell">
-    <header className="site-header"><div><h1>Управление сезонами</h1>
-      <p>{focus ? 'Выберите сезон, чтобы открыть нужный раздел.' : 'Найдите сезон, проверьте его состояние и перейдите к работе.'}</p></div>
+    <header className="site-header"><h1>Управление сезонами</h1>
       {actor.roles.includes('FAIRY_PLANNER') && <Link className="primary" to="/season-plans/new">Создать план</Link>}
     </header>
     {canDiscover && <section className="card dashboard-card stack" aria-label="Доступные планы сезона">
-      <h2>Доступные планы сезона</h2>
       <form className="stack" onSubmit={search}>
         <div className="season-filters">
           <label className="field">Поиск<input name="q" maxLength={80} value={filters.q} onChange={update} /></label>
@@ -106,25 +95,28 @@ export default function SeasonDirectory({ actor, focus }) {
       {!loading && !error && !plans.length && <p>Планы не найдены.</p>}
       {plans.length > 0 && <ul className="mini-list plan-list">{plans.map((plan) => {
         const links = seasonLinks(plan, actor);
-        const shortcuts = links.filter(([segment]) => focus ? segment === focus : ['edit', 'review', 'preparation', 'pollen', 'climate-metrics', 'incidents'].includes(segment));
-        return <li className="mini-item wrap" key={plan.id}>
-          <div><strong>{seasonNames[plan.seasonType] ?? plan.seasonType}</strong><br />{plan.id}</div>
-          <StatusPill status={plan.status} />
-          <div className="button-row wrap">
-            <Link className="back-link" aria-label={`Открыть план ${plan.id}`} to={planPath(plan.id)}>Открыть план</Link>
-            {shortcuts.map(([segment, label]) => <SeasonLink key={segment} {...{ plan, segment, label }} />)}
-            {!focus && canViewOverview(plan, actor) && <button type="button" aria-pressed={overviewId === plan.id}
-              onClick={() => setOverviewId(overviewId === plan.id ? '' : plan.id)}>Сводка</button>}
+        const created = formatDateTime(plan.createdAt, { seconds: true });
+        const shortcuts = links.filter(([segment]) => focus ? segment === focus
+          : ['edit', 'review', 'preparation', 'pollen', 'tasks'].includes(segment));
+        return <li className="plan-list-item" key={plan.id}>
+          <div className="section-toolbar">
+            <h2><Link to={planPath(plan.id)}>{seasonTitle(plan)}
+              {created !== '—' && <> · создан <time dateTime={plan.createdAt}>{created}</time></>}
+            </Link></h2>
+            <StatusPill status={plan.status} />
           </div>
+          <div className="button-row directory-shortcuts">
+            {shortcuts.map(([segment, label]) => <Link key={segment} to={`${planPath(plan.id)}/${segment}`}>{label}</Link>)}
+          </div>
+          {!focus && canViewOverview(plan, actor) && <OverviewDisclosure plan={plan} actor={actor} />}
         </li>;
       })}</ul>}
-      <div className="button-row">
+      {(offset > 0 || data?.hasMore) && <div className="button-row">
         {offset > 0 && <button type="button" disabled={loading} onClick={() => setOffset(offset - pageSize)}>Предыдущая страница</button>}
         {data?.hasMore && <button type="button" onClick={() => setOffset(offset + pageSize)}>Следующая страница</button>}
-      </div>
+      </div>}
     </section>}
-    {openOverview && <SeasonOverview id={openOverview.id} key={openOverview.id} />}
-    {participantOnly && <ParticipantTaskLink />}
+    {participantOnly && <p>Откройте задачи сезона по ссылке из уведомления или по полученной ссылке.</p>}
     <Notifications taskLinks={participantOnly} />
   </main>;
 }

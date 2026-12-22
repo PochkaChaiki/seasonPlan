@@ -34,6 +34,7 @@ public final class WorkTaskQueryService implements WorkTaskQueries {
   private final ParticipantAccountLink accounts;
   private final UserReferenceQueries users;
 
+  /** Creates a work task query service with its required collaborators. */
   public WorkTaskQueryService(
       WorkQueries work,
       SeasonQueries seasons,
@@ -100,6 +101,7 @@ public final class WorkTaskQueryService implements WorkTaskQueries {
         "active linked participant with current assignment required");
   }
 
+  /** Searches for the task facts by plan ID. */
   public List<TaskFacts> search(
       UUID planId,
       MagicTaskStatus status,
@@ -107,9 +109,10 @@ public final class WorkTaskQueryService implements WorkTaskQueries {
       String participantId,
       int limit,
       int offset) {
-    if (limit < 1 || limit > 100 || offset < 0)
+    if (limit < 1 || limit > 100 || offset < 0) {
       throw new DomainValidationException(
           Map.of("page", List.of("limit must be 1..100 and offset nonnegative")));
+    }
     browse.getSummary(planId);
     return pages.legacySearch(planId, status, talent, participantId, limit, offset);
   }
@@ -127,12 +130,14 @@ public final class WorkTaskQueryService implements WorkTaskQueries {
     return pages.overdue(planId, asOf, page);
   }
 
+  /** Returns the required work. */
   public List<RequiredWorkFacts> requiredWork(UUID planId) {
     var plan = seasons.get(planId);
     if (plan.executionRules() == null
-        || !plan.executionRules().seasons().containsKey(plan.seasonType()))
+        || !plan.executionRules().seasons().containsKey(plan.seasonType())) {
       throw new DomainValidationException(
           Map.of("executionRules", List.of("pinned seasonal requirements unavailable")));
+    }
     return WorkCompletionRules.project(
         plan.executionRules().seasons().get(plan.seasonType()).categories(),
         work.tasksForPlan(planId));

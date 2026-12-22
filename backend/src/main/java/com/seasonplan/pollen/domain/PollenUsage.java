@@ -8,6 +8,7 @@ import java.util.UUID;
 /** An immutable authoritative Pollen Tree snapshot, never a local reservation update. */
 public record PollenUsage(
     UUID reservationId, BigDecimal confirmedGrams, BigDecimal actualGrams, String sourceVersion) {
+  /** Initializes the pollen usage and validates its inputs. */
   public PollenUsage {
     Objects.requireNonNull(reservationId);
     Objects.requireNonNull(confirmedGrams);
@@ -26,10 +27,12 @@ public record PollenUsage(
     actualGrams = actualGrams.setScale(3, RoundingMode.HALF_UP);
   }
 
+  /** Returns the variance. */
   public BigDecimal variance() {
     return actualGrams.subtract(confirmedGrams);
   }
 
+  /** Returns the consumption ratio. */
   public BigDecimal consumptionRatio() {
     return actualGrams.divide(confirmedGrams, 4, RoundingMode.HALF_UP);
   }

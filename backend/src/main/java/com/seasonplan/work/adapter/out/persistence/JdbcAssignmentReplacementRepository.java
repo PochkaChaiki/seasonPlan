@@ -1,20 +1,25 @@
 package com.seasonplan.work.adapter.out.persistence;
 
-import com.seasonplan.work.api.*;
+import com.seasonplan.work.api.ReplacementFacts;
+import com.seasonplan.work.api.ReplacementRequest;
 import com.seasonplan.work.application.port.AssignmentReplacementRepository;
 import java.sql.Timestamp;
-import java.util.*;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/** PostgreSQL implementation of the assignment replacement repository contract. */
 @Repository
 public class JdbcAssignmentReplacementRepository implements AssignmentReplacementRepository {
   private final JdbcTemplate jdbc;
 
+  /** Creates a JDBC assignment replacement repository with the supplied JDBC. */
   public JdbcAssignmentReplacementRepository(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
   }
 
+  /** Finds the replacement facts by ID. */
   public Optional<ReplacementFacts> find(UUID id) {
     return jdbc
         .query(
@@ -35,9 +40,13 @@ public class JdbcAssignmentReplacementRepository implements AssignmentReplacemen
         .findFirst();
   }
 
+  /** Inserts the f. */
   public void insert(ReplacementFacts f) {
     jdbc.update(
-        "insert into work_assignment_replacements(operation_id, task_id, old_assignment_id, new_assignment_id, participant_id, actor_id, replaced_at, policy_version) values (?, ?, ?, ?, ?, ?, ?, ?)",
+        "insert into work_assignment_replacements(operation_id, "
+            + "task_id, old_assignment_id, new_assignment_id, "
+            + "participant_id, actor_id, replaced_at, policy_version) "
+            + "values (?, ?, ?, ?, ?, ?, ?, ?)",
         f.request().operationId(),
         f.request().taskId(),
         f.request().assignmentId(),

@@ -14,6 +14,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public final class ActiveSessionFilter extends OncePerRequestFilter {
   private final UserReferenceQueries users;
 
+  /** Creates an active session filter with the supplied users. */
   public ActiveSessionFilter(UserReferenceQueries users) {
     this.users = users;
   }

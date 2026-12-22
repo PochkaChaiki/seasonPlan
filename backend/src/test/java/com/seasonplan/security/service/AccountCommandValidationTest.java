@@ -1,6 +1,7 @@
 package com.seasonplan.security.service;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.identity.api.ActorRole;
 import com.seasonplan.identity.api.LocalUserAdministration.CreateUserCommand;

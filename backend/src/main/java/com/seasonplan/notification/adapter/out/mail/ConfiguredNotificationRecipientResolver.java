@@ -9,6 +9,7 @@ import java.util.Map;
 public class ConfiguredNotificationRecipientResolver implements NotificationRecipientResolver {
   private final Map<String, String> recipients;
 
+  /** Creates a configured notification recipient resolver with the supplied recipients. */
   public ConfiguredNotificationRecipientResolver(Map<String, String> recipients) {
     this.recipients = Map.copyOf(recipients);
   }
@@ -17,12 +18,14 @@ public class ConfiguredNotificationRecipientResolver implements NotificationReci
   public String emailAddress(String recipientId) {
     String value = recipients.get(recipientId);
     try {
-      if (value == null || value.isBlank() || value.contains("\r") || value.contains("\n"))
+      if (value == null || value.isBlank() || value.contains("\r") || value.contains("\n")) {
         throw new AddressException();
+      }
       InternetAddress address = new InternetAddress(value, true);
       address.validate();
-      if (address.getPersonal() != null || !value.equals(address.getAddress()))
+      if (address.getPersonal() != null || !value.equals(address.getAddress())) {
         throw new AddressException();
+      }
       return value;
     } catch (AddressException error) {
       throw new IllegalStateException("notification email address is not configured or invalid");

@@ -1,14 +1,17 @@
 package com.seasonplan.monitoring.application;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seasonplan.monitoring.adapter.out.http.RestMetricSourceClient;
 import com.seasonplan.shared.http.TrustedJsonClient;
 import com.sun.net.httpserver.HttpServer;
-import java.net.*;
-import java.time.*;
-import java.util.*;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.time.Duration;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class MetricSourceClientTest {
@@ -40,9 +43,15 @@ class MetricSourceClientTest {
       var client = new RestMetricSourceClient(http);
       UUID plan = UUID.randomUUID();
       String valid =
-          "{\"contractVersion\":\"metrics-v1-proposed\",\"source\":\"sensor\",\"sourceVersion\":\"v1\",\"seasonPlanId\":\""
+          "{\"contractVersion\":\"metrics-v1-proposed\","
+              + "\"source\":\"sensor\",\"sourceVersion\":\"v1\","
+              + "\"seasonPlanId\":\""
               + plan
-              + "\",\"nextCursor\":\"next\",\"observations\":[{\"territory\":\"north\",\"source\":\"sensor\",\"eventId\":\"event-1\",\"sourceVersion\":\"v1\",\"metric\":\"temperature\",\"unit\":\"CELSIUS\",\"value\":20,\"observedAt\":\"2026-01-01T00:00:00Z\"}]}";
+              + "\",\"nextCursor\":\"next\","
+              + "\"observations\":[{\"territory\":\"north\",\"source\":\"sensor\","
+              + "\"eventId\":\"event-1\",\"sourceVersion\":\"v1\","
+              + "\"metric\":\"temperature\",\"unit\":\"CELSIUS\",\"value\":20,"
+              + "\"observedAt\":\"2026-01-01T00:00:00Z\"}]}";
       body.set(valid);
       var page = client.fetch(plan, "sensor", "a+b", 5);
       assertThat(page.observations()).hasSize(1);

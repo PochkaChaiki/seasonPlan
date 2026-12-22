@@ -7,10 +7,12 @@ import com.seasonplan.notification.application.port.NotificationInboxRepository;
 import java.util.List;
 import java.util.UUID;
 
+/** Coordinates notification inbox operations. */
 public final class NotificationInboxService implements NotificationInboxQueries {
   private final NotificationInboxRepository inbox;
   private final NotificationRecipientDirectory recipients;
 
+  /** Creates a notification inbox service from the supplied inbox and recipients. */
   public NotificationInboxService(
       NotificationInboxRepository inbox, NotificationRecipientDirectory recipients) {
     this.inbox = inbox;

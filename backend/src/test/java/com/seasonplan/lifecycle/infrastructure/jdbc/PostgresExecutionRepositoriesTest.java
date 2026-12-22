@@ -1,6 +1,7 @@
 package com.seasonplan.lifecycle.infrastructure.jdbc;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.audit.api.AuditAction;
 import com.seasonplan.audit.api.AuditLogEntry;
@@ -27,7 +28,12 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.*;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -202,7 +208,10 @@ class PostgresExecutionRepositoriesTest {
   void activeReportingCompletesAtomicallyAndRejectsStaleSourcesThroughHttp() throws Exception {
     UUID id = plan();
     jdbc.update(
-        "update season_plans set status='ACTIVE',target_climate_metrics='{\"temperature\":20}'::jsonb where id=?",
+        "update season_plans set "
+            + "status='ACTIVE',"
+            + "target_climate_metrics='{\"temperature\":20}'::jsonb where "
+            + "id=?",
         id);
     var seasons = new com.seasonplan.season.application.SeasonQueryService(planRepository);
     var mapper = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
@@ -442,7 +451,11 @@ class PostgresExecutionRepositoriesTest {
   void reportingDraftHistorySurvivesRestartAndRejectsMutation() {
     UUID plan = UUID.randomUUID();
     jdbc.update(
-        "insert into season_plans(id,season_type,status,natural_phenomenon_parameters,target_climate_metrics,created_by,updated_by) values (?,'SPRING','ACTIVE','{}','{}','test','test')",
+        "insert into "
+            + "season_plans(id,season_type,status,"
+            + "natural_phenomenon_parameters,target_climate_metrics,"
+            + "created_by,updated_by) values "
+            + "(?,'SPRING','ACTIVE','{}','{}','test','test')",
         plan);
     var snapshot =
         new com.seasonplan.reporting.domain.SeasonReport.Snapshot(
@@ -482,7 +495,12 @@ class PostgresExecutionRepositoriesTest {
     assertThatThrownBy(
             () ->
                 jdbc.update(
-                    "insert into season_report_versions(id,season_plan_id,version,title,status,season_type,payload) select ?,season_plan_id,2,title,status,season_type,jsonb_set(payload-'id','{version}','2'::jsonb) from season_report_versions where id=?",
+                    "insert into "
+                        + "season_report_versions(id,season_plan_id,version,title,status,"
+                        + "season_type,payload) select "
+                        + "?,season_plan_id,2,title,status,season_type,"
+                        + "jsonb_set(payload-'id','{version}','2'::jsonb) from "
+                        + "season_report_versions where id=?",
                     UUID.randomUUID(),
                     draft.id()))
         .isInstanceOf(org.springframework.dao.DataAccessException.class);
@@ -532,8 +550,9 @@ class PostgresExecutionRepositoriesTest {
     registry.add("spring.liquibase.user", postgres::getUsername);
     registry.add("spring.liquibase.password", postgres::getPassword);
     registry.add("seasonplan.incident-rules.version", () -> "test-v1");
-    for (var type : MagicIncident.Type.values())
+    for (var type : MagicIncident.Type.values()) {
       registry.add("seasonplan.incident-rules.severity." + type.name(), () -> "HIGH");
+    }
     registry.add("seasonplan.execution-rules.version", () -> "test-v1");
     registry.add("seasonplan.execution-rules.required-events", () -> "LAUNCH");
     for (String metric : List.of("temperature", "humidity", "pollen_density")) {
@@ -568,16 +587,19 @@ class PostgresExecutionRepositoriesTest {
 
   @Test
   void selfConfirmationPersistsTrustedActorAndReplayKeepsOriginalEvidence() throws Exception {
-    UUID plan = plan(), account = UUID.randomUUID();
+    UUID plan = plan();
+    UUID account = UUID.randomUUID();
     jdbc.update(
         "insert into users(id, username, display_name) values (?, ?, 'Participant')",
         account,
         "u" + account.toString().replace("-", ""));
     jdbc.update(
-        "insert into work_participant_accounts(participant_id, account_id) values ('linked-fairy', ?)",
+        "insert into work_participant_accounts(participant_id, "
+            + "account_id) values ('linked-fairy', ?)",
         account);
     jdbc.update(
-        "update season_plans set status = 'APPROVED', execution_rules = cast(? as jsonb) where id = ?",
+        "update season_plans set status = 'APPROVED', execution_rules "
+            + "= cast(? as jsonb) where id = ?",
         mapper.writeValueAsString(configuredRules.snapshot()),
         plan);
     var task =
@@ -621,7 +643,9 @@ class PostgresExecutionRepositoriesTest {
         .isEqualTo(confirmed.confirmedAt());
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from audit_log_entries where season_plan_id = ? and action = 'FAIRY_PARTICIPATION_CONFIRMED' and actor_id = ?",
+                "select count(*) from audit_log_entries where season_plan_id = "
+                    + "? and action = 'FAIRY_PARTICIPATION_CONFIRMED' and actor_id = "
+                    + "?",
                 Integer.class,
                 plan,
                 account.toString()))
@@ -629,7 +653,8 @@ class PostgresExecutionRepositoriesTest {
     assertThatThrownBy(
             () ->
                 jdbc.update(
-                    "update work_participation_confirmations set actor_id = 'forged' where assignment_id = ?",
+                    "update work_participation_confirmations set actor_id = "
+                        + "'forged' where assignment_id = ?",
                     assignment.id()))
         .isInstanceOf(org.springframework.dao.DataAccessException.class);
     jdbc.update("update season_plans set status = 'COMPLETED' where id = ?", plan);
@@ -646,7 +671,8 @@ class PostgresExecutionRepositoriesTest {
   void replacementPersistsHistoryAndRejectsChangedReplay() throws Exception {
     UUID plan = plan();
     jdbc.update(
-        "update season_plans set status = 'APPROVED', execution_rules = cast(? as jsonb) where id = ?",
+        "update season_plans set status = 'APPROVED', execution_rules "
+            + "= cast(? as jsonb) where id = ?",
         mapper.writeValueAsString(configuredRules.snapshot()),
         plan);
     String participant = "replacement-" + UUID.randomUUID();
@@ -656,7 +682,9 @@ class PostgresExecutionRepositoriesTest {
         "insert into work_participant_talents(participant_id, talent) values (?, 'water')",
         participant);
     jdbc.update(
-        "insert into work_participant_availability(participant_id, starts_at, ends_at) values (?, '2026-01-01 00:00', '2026-01-02 00:00')",
+        "insert into work_participant_availability(participant_id, "
+            + "starts_at, ends_at) values (?, '2026-01-01 00:00', "
+            + "'2026-01-02 00:00')",
         participant);
     assertThat(participants.get(participant).talents()).containsExactly("water");
     var task =
@@ -794,7 +822,8 @@ class PostgresExecutionRepositoriesTest {
   void executionRecordsRealFactsAndCompletionWithoutMandatoryNarrative() throws Exception {
     UUID plan = plan();
     jdbc.update(
-        "update season_plans set status = 'ACTIVE', execution_rules = cast(? as jsonb) where id = ?",
+        "update season_plans set status = 'ACTIVE', execution_rules = "
+            + "cast(? as jsonb) where id = ?",
         mapper.writeValueAsString(configuredRules.snapshot()),
         plan);
     var task =
@@ -829,7 +858,7 @@ class PostgresExecutionRepositoriesTest {
         new com.seasonplan.work.api.ExecutionRequest(
             UUID.randomUUID(), task.id(), com.seasonplan.work.api.ExecutionKind.COMPLETE, null);
     assertThatThrownBy(() -> execution.record(command, actor))
-        .isInstanceOf(DomainValidationException.class);
+        .isInstanceOf(com.seasonplan.identity.api.AccessDeniedForRoleException.class);
     var policy =
         new com.seasonplan.work.application.port.WorkExecutionPolicy() {
           public String version() {
@@ -952,7 +981,7 @@ class PostgresExecutionRepositoriesTest {
                     java.time.LocalDateTime.of(2026, 1, 1, 0, 0),
                     java.time.LocalDateTime.of(2026, 1, 2, 0, 0))));
     assertThatThrownBy(() -> provisioning.provision(facts, null, actor))
-        .isInstanceOf(DomainValidationException.class);
+        .isInstanceOf(com.seasonplan.identity.api.AccessDeniedForRoleException.class);
     var policy =
         new com.seasonplan.work.application.port.ParticipantProvisionPolicy() {
           public String version() {
@@ -973,7 +1002,41 @@ class PostgresExecutionRepositoriesTest {
     assertThat(participants.get(facts.id())).isEqualTo(facts);
     assertThat(participants.find("water", 100, 0)).contains(facts);
     assertThatThrownBy(() -> service.provision(facts, null, actor))
-        .isInstanceOf(org.springframework.dao.DataAccessException.class);
+        .isInstanceOf(com.seasonplan.work.api.ParticipantProvisionConflictException.class);
+  }
+
+  @Test
+  void participantRegistrationCannotClaimExistingAssignmentHistory() throws Exception {
+    String id = "legacy-registration-" + UUID.randomUUID();
+    proposedTask(id);
+    var coordinator =
+        new com.seasonplan.identity.api.CurrentActor(
+            UUID.randomUUID(),
+            "coordinator",
+            Set.of(com.seasonplan.identity.api.ActorRole.TALENT_COORDINATOR));
+    UUID accountId = UUID.randomUUID();
+    jdbc.update(
+        "insert into users(id, username, display_name) values (?, ?, 'Participant')",
+        accountId,
+        "u" + accountId.toString().replace("-", ""));
+    jdbc.update("insert into user_roles(user_id, role) values (?, 'FAIRY_PARTICIPANT')", accountId);
+    var facts =
+        new com.seasonplan.work.api.ParticipantFacts(
+            id,
+            "Participant",
+            Set.of("water"),
+            List.of(
+                new com.seasonplan.shared.domain.TimeWindow(
+                    java.time.LocalDateTime.of(2026, 1, 1, 0, 0),
+                    java.time.LocalDateTime.of(2026, 1, 2, 0, 0))));
+    assertThatThrownBy(() -> provisioning.provision(facts, accountId, coordinator))
+        .isInstanceOf(com.seasonplan.work.api.ParticipantProvisionConflictException.class);
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from work_participant_accounts where account_id = ?",
+                Integer.class,
+                accountId))
+        .isZero();
   }
 
   @Autowired com.seasonplan.work.api.WorkTaskQueries taskQueries;
@@ -1016,7 +1079,8 @@ class PostgresExecutionRepositoriesTest {
   private ParticipationFixture proposedTask(String participant) throws Exception {
     UUID plan = plan();
     jdbc.update(
-        "update season_plans set status = 'APPROVED', execution_rules = cast(? as jsonb) where id = ?",
+        "update season_plans set status = 'APPROVED', execution_rules "
+            + "= cast(? as jsonb) where id = ?",
         mapper.writeValueAsString(configuredRules.snapshot()),
         plan);
     var task =
@@ -1197,7 +1261,10 @@ class PostgresExecutionRepositoriesTest {
     assertThatThrownBy(
             () ->
                 jdbc.update(
-                    "insert into work_execution_participants(operation_id, assignment_id, task_id, participant_id, role, talent, confirmed_at) select ?, id, magic_task_id, fairy_id, role, talent, confirmed_at from fairy_assignments where id = ?",
+                    "insert into work_execution_participants(operation_id, "
+                        + "assignment_id, task_id, participant_id, role, talent, "
+                        + "confirmed_at) select ?, id, magic_task_id, fairy_id, role, "
+                        + "talent, confirmed_at from fairy_assignments where id = ?",
                     fact.request().operationId(),
                     fixture.assignmentId()))
         .isInstanceOf(org.springframework.dao.DataAccessException.class);
@@ -1236,7 +1303,8 @@ class PostgresExecutionRepositoriesTest {
     assertThatThrownBy(
             () ->
                 jdbc.update(
-                    "update ritual_start_operations set sanction_id = 'changed' where operation_id = ?",
+                    "update ritual_start_operations set sanction_id = 'changed' "
+                        + "where operation_id = ?",
                     request.operationId()))
         .isInstanceOf(org.springframework.dao.DataAccessException.class);
     assertThatThrownBy(
@@ -1257,7 +1325,12 @@ class PostgresExecutionRepositoriesTest {
                 ritualCommands.start(
                     new com.seasonplan.ritual.api.RitualCommands.Start(UUID.randomUUID(), id),
                     actor))
-        .isInstanceOf(com.seasonplan.ritual.api.RitualPolicyUnavailableException.class);
+        .isInstanceOf(DomainValidationException.class)
+        .satisfies(
+            failure ->
+                assertThat(((DomainValidationException) failure).fieldErrors())
+                    .containsEntry(
+                        "sanction", List.of("current unused Chief Keeper sanction required")));
   }
 
   @Test
@@ -1294,7 +1367,9 @@ class PostgresExecutionRepositoriesTest {
     UUID id = plan();
     jdbc.update("update season_plans set status = 'ACTIVE' where id = ?", id);
     jdbc.update(
-        "insert into season_plan_target_territories(id, season_plan_id, territory) values (gen_random_uuid(), ?, 'north')",
+        "insert into season_plan_target_territories(id, "
+            + "season_plan_id, territory) values (gen_random_uuid(), ?, "
+            + "'north')",
         id);
     var seasons = new com.seasonplan.season.application.SeasonQueryService(planRepository);
     com.seasonplan.monitoring.application.port.MetricAssessmentPolicy policy =
@@ -1435,7 +1510,9 @@ class PostgresExecutionRepositoriesTest {
     UUID id = plan();
     jdbc.update("update season_plans set status = 'ACTIVE' where id = ?", id);
     jdbc.update(
-        "insert into season_plan_target_territories(id, season_plan_id, territory) values (gen_random_uuid(), ?, 'north')",
+        "insert into season_plan_target_territories(id, "
+            + "season_plan_id, territory) values (gen_random_uuid(), ?, "
+            + "'north')",
         id);
     var seasons = new com.seasonplan.season.application.SeasonQueryService(planRepository);
     String foreignKey = UUID.randomUUID().toString();
@@ -1713,7 +1790,7 @@ class PostgresExecutionRepositoriesTest {
             "mitigation checked");
     assertThatThrownBy(() -> service.execute(resolve, actor))
         .isInstanceOf(DomainValidationException.class);
-    for (var status : List.of(CorrectionAction.Status.IN_PROGRESS, CorrectionAction.Status.DONE))
+    for (var status : List.of(CorrectionAction.Status.IN_PROGRESS, CorrectionAction.Status.DONE)) {
       service.execute(
           new com.seasonplan.response.api.ResponseCommands.Command(
               UUID.randomUUID(),
@@ -1731,6 +1808,7 @@ class PostgresExecutionRepositoriesTest {
               status,
               "actual progress"),
           actor);
+    }
     assertThat(service.execute(resolve, actor).incident().status())
         .isEqualTo(MagicIncident.Status.RESOLVED);
     var reopen =
@@ -1936,7 +2014,10 @@ class PostgresExecutionRepositoriesTest {
   private UUID plan() {
     UUID id = UUID.randomUUID();
     jdbc.update(
-        "insert into season_plans(id, season_type, status, natural_phenomenon_parameters, target_climate_metrics, created_by, updated_by) values (?, 'SPRING', 'DRAFT', '{}'::jsonb, '{}'::jsonb, 'test', 'test')",
+        "insert into season_plans(id, season_type, status, "
+            + "natural_phenomenon_parameters, target_climate_metrics, "
+            + "created_by, updated_by) values (?, 'SPRING', 'DRAFT', "
+            + "'{}'::jsonb, '{}'::jsonb, 'test', 'test')",
         id);
     return id;
   }
@@ -2029,10 +2110,10 @@ class PostgresExecutionRepositoriesTest {
     actions.save(action);
     var session = ritual(id, 1);
     rituals.save(session);
-    var taskFacts = workQueries.tasksForPlan(id);
+    final var taskFacts = workQueries.tasksForPlan(id);
     var assignmentFacts = workQueries.assignmentsForTask(task.id());
-    var incidentFacts = responseQueries.incidentsForPlan(id);
-    var ritualFacts = ritualQueries.forPlan(id);
+    final var incidentFacts = responseQueries.incidentsForPlan(id);
+    final var ritualFacts = ritualQueries.forPlan(id);
     assertThat(metricQueries.forPlan(id)).containsExactly(observed);
     assertThat(responseQueries.correctionsForPlan(id)).containsExactly(action);
     assertThat(assignmentFacts.get(0).confirmedAt())
@@ -2168,7 +2249,8 @@ class PostgresExecutionRepositoriesTest {
 
   @Test
   void databaseRejectsCrossPlanIncidentAndIncompleteCanonicalRows() {
-    UUID first = plan(), second = plan();
+    UUID first = plan();
+    UUID second = plan();
     MagicIncident incident = incident(first);
     incidents.save(incident);
     CorrectionAction wrong =
@@ -2184,7 +2266,9 @@ class PostgresExecutionRepositoriesTest {
     assertThatThrownBy(
             () ->
                 jdbc.update(
-                    "insert into climate_metrics(id, season_plan_id, metric_key, metric_value, unit, source, measured_at, canonical) values (?, ?, 'temperature', 1, 'CELSIUS', 'sensor', now(), true)",
+                    "insert into climate_metrics(id, season_plan_id, metric_key, "
+                        + "metric_value, unit, source, measured_at, canonical) values "
+                        + "(?, ?, 'temperature', 1, 'CELSIUS', 'sensor', now(), true)",
                     UUID.randomUUID(),
                     first))
         .isInstanceOf(RuntimeException.class);
@@ -2192,7 +2276,8 @@ class PostgresExecutionRepositoriesTest {
 
   @Test
   void legacyRowsRemainPresentAndBlockAffectedOperations() throws Exception {
-    UUID plan = plan(), id = UUID.randomUUID();
+    UUID plan = plan();
+    UUID id = UUID.randomUUID();
     jdbc.update(
         "update season_plans set execution_rules = cast(? as jsonb) where id = ?",
         mapper.writeValueAsString(configuredRules.snapshot()),
@@ -2200,7 +2285,9 @@ class PostgresExecutionRepositoriesTest {
     jdbc.execute("alter table magic_incidents disable trigger magic_incidents_require_canonical");
     try {
       jdbc.update(
-          "insert into magic_incidents(id, season_plan_id, severity, status, title, opened_by) values (?, ?, 'LOW', 'OPEN', 'historical', 'actor')",
+          "insert into magic_incidents(id, season_plan_id, severity, "
+              + "status, title, opened_by) values (?, ?, 'LOW', 'OPEN', "
+              + "'historical', 'actor')",
           id,
           plan);
     } finally {
@@ -2231,7 +2318,9 @@ class PostgresExecutionRepositoriesTest {
       throws Exception {
     UUID plan = plan();
     jdbc.update(
-        "update season_plans set status = 'ACTIVE', target_climate_metrics = '{\"temperature\":20}'::jsonb, execution_rules = cast(? as jsonb) where id = ?",
+        "update season_plans set status = 'ACTIVE', "
+            + "target_climate_metrics = '{\"temperature\":20}'::jsonb, "
+            + "execution_rules = cast(? as jsonb) where id = ?",
         mapper.writeValueAsString(configuredRules.snapshot()),
         plan);
     String key = UUID.randomUUID().toString();
@@ -2265,7 +2354,10 @@ class PostgresExecutionRepositoriesTest {
                 transactions.create(
                     () -> {
                       jdbc.update(
-                          "insert into season_plans(id, season_type, status, natural_phenomenon_parameters, target_climate_metrics, created_by, updated_by) values (?, 'SPRING', 'DRAFT', '{}'::jsonb, '{}'::jsonb, 'test', 'test')",
+                          "insert into season_plans(id, season_type, status, "
+                              + "natural_phenomenon_parameters, target_climate_metrics, "
+                              + "created_by, updated_by) values (?, 'SPRING', 'DRAFT', "
+                              + "'{}'::jsonb, '{}'::jsonb, 'test', 'test')",
                           id);
                       audit.append(id, AuditAction.SEASON_PLAN_CREATED, "actor", null);
                       throw new IllegalStateException("after audit");
@@ -2336,14 +2428,17 @@ class PostgresExecutionRepositoriesTest {
                         var report =
                             new com.seasonplan.season.api.SeasonLifecycle.ReportEvidence(
                                 UUID.randomUUID(), id, true, false);
-                        if (state.equals("RITUAL_READY"))
+                        if (state.equals("RITUAL_READY")) {
                           lifecycle.activate(
                               id,
                               new com.seasonplan.season.api.SeasonLifecycle.RitualEvidence(
                                   session.id(), id, true),
                               "actor");
-                        else if (state.equals("ACTIVE")) lifecycle.complete(id, report, "actor");
-                        else lifecycle.archive(id, report, "actor");
+                        } else if (state.equals("ACTIVE")) {
+                          lifecycle.complete(id, report, "actor");
+                        } else {
+                          lifecycle.archive(id, report, "actor");
+                        }
                         outbox.enqueue(
                             new NotificationOutbox.Event(
                                 event,
@@ -2397,14 +2492,17 @@ class PostgresExecutionRepositoriesTest {
               UUID.randomUUID(), id, true, false);
       assertThatThrownBy(
               () -> {
-                if (state.equals("RITUAL_READY"))
+                if (state.equals("RITUAL_READY")) {
                   owner.activate(
                       id,
                       new com.seasonplan.season.api.SeasonLifecycle.RitualEvidence(
                           UUID.randomUUID(), id, true),
                       "actor");
-                else if (state.equals("ACTIVE")) owner.complete(id, report, "actor");
-                else owner.archive(id, report, "actor");
+                } else if (state.equals("ACTIVE")) {
+                  owner.complete(id, report, "actor");
+                } else {
+                  owner.archive(id, report, "actor");
+                }
               })
           .hasMessage("owner audit failed");
       assertThat(planRepository.findById(id).orElseThrow().status().name()).isEqualTo(state);
@@ -2434,7 +2532,8 @@ class PostgresExecutionRepositoriesTest {
     assertThat(planRepository.findById(id).orElseThrow().status().name()).isEqualTo("ACTIVE");
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_outbox where season_plan_id = ? and event_type = 'CRITICAL_METRIC'",
+                "select count(*) from notification_outbox where season_plan_id "
+                    + "= ? and event_type = 'CRITICAL_METRIC'",
                 Integer.class,
                 id))
         .isEqualTo(1);
@@ -2442,7 +2541,8 @@ class PostgresExecutionRepositoriesTest {
 
   @Test
   void concurrentGlobalKeysAndRitualAttemptsHaveOnlyOneWinner() throws Exception {
-    UUID first = plan(), second = plan();
+    UUID first = plan();
+    UUID second = plan();
     String metricKey = UUID.randomUUID().toString();
     assertThat(
             race(
@@ -2489,7 +2589,8 @@ class PostgresExecutionRepositoriesTest {
               return false;
             }
           };
-      Future<Boolean> x = pool.submit(first), y = pool.submit(second);
+      Future<Boolean> x = pool.submit(first);
+      Future<Boolean> y = pool.submit(second);
       start.countDown();
       return (x.get(15, TimeUnit.SECONDS) ? 1 : 0) + (y.get(15, TimeUnit.SECONDS) ? 1 : 0);
     } finally {

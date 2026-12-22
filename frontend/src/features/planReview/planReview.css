@@ -1,0 +1,61 @@
+.review-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 62rem;
+  gap: 1rem;
+}
+
+.review-work :is(h2, p, ul, dl, dd) { margin: 0; }
+.review-work .card h2 { margin: 0; font-size: 1.15rem; }
+.review-work .card { padding: clamp(0.85rem, 2vw, 1.4rem); }
+.review-work .note { padding: 0.6rem 0.8rem; border-radius: 0.5rem; }
+
+.review-decision,
+.review-summary,
+.review-history,
+.review-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.review-actions { align-items: flex-start; }
+.review-actions > div { max-width: min(100%, 16rem); }
+.review-actions button:not(.primary), .review-condition-list button { min-height: 2.25rem; font-size: 0.875rem; }
+.review-work .review-help { margin-top: 0.25rem; color: var(--muted); font-size: 0.875rem; }
+.review-field-error { color: #8d291f; font-size: 0.875rem; }
+.review-field [aria-invalid='true'] { border-color: #9e3f36; }
+.review-field textarea { min-height: 3.75rem; }
+
+.review-conditions {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.review-conditions legend { padding: 0; margin-bottom: 0.55rem; font-weight: 650; }
+.review-condition-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.55rem 0.75rem;
+}
+
+.review-work .review-condition-list, .review-history ul { list-style: none; padding: 0; }
+.review-condition-list li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.4rem 0.8rem; }
+.review-condition-list li + li, .review-history li + li { border-top: 1px solid var(--line); margin-top: 0.4rem; padding-top: 0.4rem; }
+.review-condition-list li > div { flex: 1 1 12rem; min-width: 0; }
+.review-history time { display: block; color: var(--muted); font-size: 0.875rem; }
+
+.review-facts {
+  display: grid;
+  grid-template-columns: minmax(9rem, 0.36fr) minmax(0, 1fr);
+  gap: 0.45rem 0.75rem;
+}
+
+.review-facts dt { color: var(--muted); }
+.review-facts ul { padding-inline-start: 1.1rem; }
+@media (max-width: 34rem) {
+  .review-facts { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; }
+  .review-facts dd + dt { margin-top: 0.5rem; }
+}

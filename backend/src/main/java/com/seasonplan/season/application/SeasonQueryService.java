@@ -11,6 +11,7 @@ import java.util.UUID;
 public final class SeasonQueryService implements SeasonQueries {
   private final SeasonPlanRepository plans;
 
+  /** Creates a season query service with the supplied plans. */
   public SeasonQueryService(SeasonPlanRepository plans) {
     this.plans = plans;
   }

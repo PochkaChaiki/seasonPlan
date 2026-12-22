@@ -23,9 +23,9 @@ class PollenReservationDecimalTest {
     var command =
         mapper.readValue(
             """
-        {"operationId":"%s","planId":"%s","reservationId":"%s",
-         "requestedAmount":0.001,"reason":"exact demand"}
-        """
+            {"operationId":"%s","planId":"%s","reservationId":"%s",
+             "requestedAmount":0.001,"reason":"exact demand"}
+            """
                 .formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
             Amend.class);
     assertThat(mapper.valueToTree(command).get("requestedAmount").decimalValue())
@@ -37,9 +37,9 @@ class PollenReservationDecimalTest {
     var payload =
         mapper.readValue(
             """
-        {"kind":"REQUEST","planId":"%s","materialRevision":1,"clientKey":"%s",
-         "providerKey":"%s","amount":1.001,"actorId":"guardian"}
-        """
+            {"kind":"REQUEST","planId":"%s","materialRevision":1,"clientKey":"%s",
+             "providerKey":"%s","amount":1.001,"actorId":"guardian"}
+            """
                 .formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
             PollenIntent.Payload.class);
     assertThat(mapper.valueToTree(payload).get("amount").decimalValue())
@@ -103,9 +103,9 @@ class PollenReservationDecimalTest {
     var payload =
         mapper.readValue(
             """
-        {"kind":"REQUEST","planId":"%s","materialRevision":1,"clientKey":"%s",
-         "providerKey":"%s","amount":100,"actorId":"guardian"}
-        """
+            {"kind":"REQUEST","planId":"%s","materialRevision":1,"clientKey":"%s",
+             "providerKey":"%s","amount":100,"actorId":"guardian"}
+            """
                 .formatted(plan, key, UUID.randomUUID()),
             PollenIntent.Payload.class);
     payload.requireSameInput(

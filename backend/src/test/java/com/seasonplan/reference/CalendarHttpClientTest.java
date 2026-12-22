@@ -1,15 +1,22 @@
 package com.seasonplan.reference;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seasonplan.reference.adapter.out.http.RestNaturalCalendarClient;
 import com.seasonplan.reference.api.CalendarRequest;
 import com.seasonplan.shared.http.TrustedJsonClient;
 import com.sun.net.httpserver.HttpServer;
-import java.net.*;
-import java.time.*;
-import java.util.*;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class CalendarHttpClientTest {
@@ -42,9 +49,12 @@ class CalendarHttpClientTest {
           TrustedJsonClient.forLocalTest(uri, "test-key", Duration.ofSeconds(1), 4096, mapper);
       var client = new RestNaturalCalendarClient(transport, Clock.fixed(now, ZoneOffset.UTC));
       String valid =
-          "{\"contractVersion\":\"calendar-v1-proposed\",\"ruleVersion\":\"r1\",\"snapshotId\":\"s1\",\"request\":"
+          "{\"contractVersion\":\"calendar-v1-proposed\","
+              + "\"ruleVersion\":\"r1\",\"snapshotId\":\"s1\",\"request\":"
               + mapper.writeValueAsString(request)
-              + ",\"issuedAt\":\"2026-01-01T00:00:00Z\",\"validFrom\":\"2025-12-01T00:00:00Z\",\"validUntil\":\"2026-02-01T00:00:00Z\",\"findings\":[]}";
+              + ",\"issuedAt\":\"2026-01-01T00:00:00Z\","
+              + "\"validFrom\":\"2025-12-01T00:00:00Z\","
+              + "\"validUntil\":\"2026-02-01T00:00:00Z\",\"findings\":[]}";
       body.set(valid);
       assertThat(client.evaluate(request).ruleVersion()).isEqualTo("r1");
       body.set(valid.replace("north", "south"));
@@ -92,6 +102,7 @@ class CalendarHttpClientTest {
             Thread.sleep(1000);
             e.getResponseBody().write(new byte[10]);
           } catch (Exception ignored) {
+            // The timeout can close the response before the write completes.
           } finally {
             e.close();
           }

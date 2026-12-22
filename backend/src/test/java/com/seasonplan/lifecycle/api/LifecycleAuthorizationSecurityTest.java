@@ -1,9 +1,15 @@
 package com.seasonplan.lifecycle.api;
 
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.seasonplan.bootstrap.SecurityConfiguration;
@@ -47,6 +53,9 @@ class LifecycleAuthorizationSecurityTest {
   @MockBean SeasonPlanning plans;
   @MockBean PollenOperations pollen;
   @MockBean WorkPreparation tasks;
+  @MockBean com.seasonplan.workflows.adapter.in.web.PlanReadAccess readAccess;
+  @MockBean com.seasonplan.work.api.WorkTaskQueries taskQueries;
+
   private static final UUID ID = UUID.randomUUID();
 
   private LocalUserDetails principal(boolean admin, ActorRole... roles) {

@@ -18,7 +18,11 @@ import com.seasonplan.season.api.SeasonFacts;
 import com.seasonplan.season.api.SeasonQueries;
 import com.seasonplan.shared.application.NotFoundException;
 import java.time.Clock;
-import java.util.*;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
 
 /** Public production entry point; legacy numerical/sequence choices are not runtime defaults. */
 public final class SeasonReportingService implements SeasonReporting {
@@ -33,6 +37,7 @@ public final class SeasonReportingService implements SeasonReporting {
   private final ReportSequencingPolicy sequencing;
   private final SeasonReportExporter exporter;
 
+  /** Creates a season reporting service with its required collaborators. */
   public SeasonReportingService(
       SeasonReportService owner,
       SeasonReportRepository reports,
@@ -60,12 +65,15 @@ public final class SeasonReportingService implements SeasonReporting {
     ReportAccess.require(actor, () -> seasons.get(plan).createdBy());
   }
 
+  /** Generates the season report. */
   public SeasonReport generate(UUID plan, String title, CurrentActor actor) {
     return owner.generate(plan, title, actor, this::captureKpis);
   }
 
   private SeasonReport.KpiEvidence captureKpis(SeasonReport.Snapshot snapshot) {
-    if (!snapshot.blockers().isEmpty()) return null;
+    if (!snapshot.blockers().isEmpty()) {
+      return null;
+    }
     try {
       String version = kpi.version();
       return new SeasonReport.KpiEvidence(version, kpi.calculate(snapshot));
@@ -76,6 +84,7 @@ public final class SeasonReportingService implements SeasonReporting {
     }
   }
 
+  /** Returns the present. */
   public SeasonReport present(UUID plan, Presentation command, CurrentActor actor) {
     var role = LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.GENERATE_REPORT);
     return tx.execute(
@@ -114,6 +123,7 @@ public final class SeasonReportingService implements SeasonReporting {
         });
   }
 
+  /** Approves the season reporting. */
   public SeasonReport approve(UUID plan, UUID id, CurrentActor actor) {
     var role = LifecycleAccessPolicy.roleFor(actor, LifecyclePermission.APPROVE_REPORT);
     return tx.execute(
@@ -125,13 +135,15 @@ public final class SeasonReportingService implements SeasonReporting {
                   .orElseThrow(() -> new NotFoundException("draft report not found"));
           ReportPolicy.requireLatestDraft(id, draft);
           String version = sequencing.version();
-          if (version == null || version.isBlank())
+          if (version == null || version.isBlank()) {
             throw new com.seasonplan.reporting.api.ReportPolicyUnavailableException();
+          }
           sequencing.requireApproval(seasons.get(plan), draft, actor);
           return owner.approveAndComplete(plan, id, role, actor.username(), version);
         });
   }
 
+  /** Archives the season reporting. */
   public SeasonFacts archive(UUID plan, CurrentActor actor) {
     return owner.archive(
         plan,
@@ -139,11 +151,13 @@ public final class SeasonReportingService implements SeasonReporting {
         actor.username());
   }
 
+  /** Returns the history for season reporting. */
   public List<SeasonReport> history(UUID plan, CurrentActor actor) {
     read(plan, actor);
     return reports.history(plan);
   }
 
+  /** Returns the version identifier for season reporting. */
   public SeasonReport version(UUID plan, int version, CurrentActor actor) {
     return history(plan, actor).stream()
         .filter(r -> r.version() == version)
@@ -151,6 +165,7 @@ public final class SeasonReportingService implements SeasonReporting {
         .orElseThrow(() -> new NotFoundException("report version not found"));
   }
 
+  /** Returns the comparison for season reporting. */
   public List<SeasonReport> comparison(UUID plan, CurrentActor actor) {
     read(plan, actor);
     comparison.version();
@@ -160,13 +175,16 @@ public final class SeasonReportingService implements SeasonReporting {
             reports.approvedForSeasonType(seasons.get(plan).seasonType())));
   }
 
+  /** Returns the KPIs. */
   public SeasonReport.Kpis kpis(UUID plan, int version, CurrentActor actor) {
     var report = version(plan, version, actor);
-    if (report.kpiEvidence() == null)
+    if (report.kpiEvidence() == null) {
       throw new com.seasonplan.reporting.api.ReportPolicyUnavailableException();
+    }
     return report.kpiEvidence().values();
   }
 
+  /** Exports the season reporting in the requested format. */
   public Export export(UUID plan, int version, Format format, CurrentActor actor) {
     var report = version(plan, version, actor);
     ReportPolicy.requireApproved(Optional.of(report));

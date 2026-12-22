@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+/** In-memory implementation of fairy assignment repository for local use and tests. */
 public class InMemoryFairyAssignmentRepository implements FairyAssignmentRepository {
   private final Map<UUID, FairyAssignment> assignments = new ConcurrentHashMap<>();
 

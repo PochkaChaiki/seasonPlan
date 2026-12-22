@@ -12,6 +12,7 @@ import java.util.Objects;
 public final class CalendarValidationService implements NaturalCalendarValidation {
   private final NaturalCalendarClient client;
 
+  /** Creates a calendar validation service with the supplied client. */
   public CalendarValidationService(NaturalCalendarClient client) {
     this.client = Objects.requireNonNull(client);
   }

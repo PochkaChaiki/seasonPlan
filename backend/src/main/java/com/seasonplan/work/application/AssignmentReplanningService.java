@@ -1,16 +1,30 @@
 package com.seasonplan.work.application;
 
-import com.seasonplan.audit.api.*;
+import com.seasonplan.audit.api.AuditAction;
+import com.seasonplan.audit.api.AuditTrail;
 import com.seasonplan.identity.api.CurrentActor;
-import com.seasonplan.season.api.*;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.SeasonQueries;
 import com.seasonplan.shared.application.NotFoundException;
-import com.seasonplan.shared.domain.*;
-import com.seasonplan.work.api.*;
-import com.seasonplan.work.application.port.*;
-import com.seasonplan.work.domain.*;
+import com.seasonplan.shared.domain.ExecutionTime;
+import com.seasonplan.work.api.AssignmentReplanning;
+import com.seasonplan.work.api.ParticipantQueries;
+import com.seasonplan.work.api.ReplacementFacts;
+import com.seasonplan.work.api.ReplacementRequest;
+import com.seasonplan.work.application.port.AssignmentReplacementPolicy;
+import com.seasonplan.work.application.port.AssignmentReplacementRepository;
+import com.seasonplan.work.application.port.FairyAssignmentRepository;
+import com.seasonplan.work.application.port.MagicTaskRepository;
+import com.seasonplan.work.domain.AssignmentReplacementRules;
+import com.seasonplan.work.domain.AssignmentStatus;
+import com.seasonplan.work.domain.MagicTask;
+import com.seasonplan.work.domain.ParticipantRules;
+import com.seasonplan.work.domain.TaskPreparationPolicy;
 import java.time.Clock;
-import java.util.*;
+import java.util.List;
+import java.util.UUID;
 
+/** Coordinates assignment replanning operations. */
 public final class AssignmentReplanningService implements AssignmentReplanning {
   private final MagicTaskRepository tasks;
   private final FairyAssignmentRepository assignments;
@@ -23,6 +37,7 @@ public final class AssignmentReplanningService implements AssignmentReplanning {
   private final AssignmentReplacementPolicy policy;
   private final AssignmentConfirmationNotices notices;
 
+  /** Creates an assignment replanning service with its required collaborators. */
   public AssignmentReplanningService(
       MagicTaskRepository tasks,
       FairyAssignmentRepository assignments,

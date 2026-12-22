@@ -1,16 +1,29 @@
 package com.seasonplan.pollen.application;
 
-import com.seasonplan.audit.api.*;
-import com.seasonplan.identity.api.*;
-import com.seasonplan.pollen.api.*;
-import com.seasonplan.pollen.application.port.*;
-import com.seasonplan.pollen.domain.*;
-import com.seasonplan.season.api.*;
+import com.seasonplan.audit.api.AuditAction;
+import com.seasonplan.audit.api.AuditTrail;
+import com.seasonplan.identity.api.CurrentActor;
+import com.seasonplan.identity.api.LifecycleAccessPolicy;
+import com.seasonplan.identity.api.LifecyclePermission;
+import com.seasonplan.pollen.api.PollenPolicyUnavailableException;
+import com.seasonplan.pollen.api.PollenResources;
+import com.seasonplan.pollen.application.port.PollenAmendmentPolicy;
+import com.seasonplan.pollen.application.port.PollenDemandHistory;
+import com.seasonplan.pollen.application.port.PollenDemandPolicy;
+import com.seasonplan.pollen.application.port.PollenDemandReceipts;
+import com.seasonplan.pollen.domain.PollenCapacity;
+import com.seasonplan.pollen.domain.PollenIntentPolicy;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.SeasonQueries;
 import com.seasonplan.shared.domain.DomainValidationException;
 import com.seasonplan.shared.domain.ExecutionTime;
 import java.time.Clock;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
+/** Coordinates pollen resources operations. */
 public final class PollenResourcesService implements PollenResources {
   private final PollenService pollen;
   private final PollenDemandReceipts receipts;
@@ -22,6 +35,7 @@ public final class PollenResourcesService implements PollenResources {
   private final AuditTrail audit;
   private final Clock clock;
 
+  /** Creates a pollen resources service with its required collaborators. */
   public PollenResourcesService(
       PollenService pollen,
       PollenDemandReceipts receipts,
@@ -53,20 +67,24 @@ public final class PollenResourcesService implements PollenResources {
           var prior = receipts.find(command.operationId());
           if (prior.isPresent()) {
             var result = prior.get();
-            if (!result.command().equals(command) || !result.actorId().equals(actor.userId()))
+            if (!result.command().equals(command) || !result.actorId().equals(actor.userId())) {
               throw new DomainValidationException(
                   Map.of("operationId", List.of("Demand calculation replay conflicts")));
+            }
             return result;
           }
           PollenIntentPolicy.requireMutable(plan.status());
           if (plan.status() == com.seasonplan.season.domain.SeasonPlanStatus.DRAFT
-              || plan.status() == null)
+              || plan.status() == null) {
             throw new DomainValidationException(
                 Map.of("status", List.of("Demand calculation requires a submitted season")));
+          }
           PollenIntentPolicy.requireRevision(command.materialRevision(), plan.materialRevision());
           var input = new DemandInput(plan, history.archivedUsage());
           var estimate = demand.calculate(input, actor);
-          if (estimate == null) throw new PollenPolicyUnavailableException("pollen-demand-v1");
+          if (estimate == null) {
+            throw new PollenPolicyUnavailableException("pollen-demand-v1");
+          }
           var result =
               new Calculation(
                   command,

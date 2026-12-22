@@ -1,0 +1,201 @@
+.sp-date-control {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--text, #2e2b27);
+}
+
+.sp-date-control > legend {
+  max-inline-size: 100%;
+  margin-block-end: 0.5rem;
+  padding: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.sp-date-endpoints {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.8rem 1rem;
+  max-inline-size: 32rem;
+}
+
+.sp-date-endpoint-title {
+  margin-block-end: 0.35rem;
+  font-weight: 600;
+}
+
+.sp-date-parts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.35rem 0.65rem;
+}
+
+.sp-date-input {
+  display: grid;
+  gap: 0.18rem;
+  inline-size: min(100%, 8.2rem);
+  font-size: 0.875rem;
+}
+
+.sp-date-input + .sp-date-input {
+  inline-size: min(100%, 6rem);
+}
+
+.sp-date-input input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 2.45rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--line-strong, #b8ac9d);
+  border-radius: 0.5rem;
+  background: var(--panel, #fffdf9);
+  color: inherit;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-date-input input[aria-invalid="true"] {
+  border-color: #9e3f36;
+}
+
+.sp-date-hint {
+  color: var(--muted, #6f655a);
+  font-size: 0.75rem;
+}
+
+.sp-date-error {
+  margin: 0.35rem 0 0;
+  color: #8d291f;
+  font-size: 0.875rem;
+}
+
+.sp-date-control button {
+  box-sizing: border-box;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sp-date-control :is(input, button):focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid #285844;
+  outline-offset: 2px;
+}
+
+.sp-date-control .sp-date-trigger,
+.sp-date-calendar button {
+  min-block-size: 2.25rem;
+  padding: 0.25rem 0.65rem;
+  border: 1px solid var(--line, #d9d0c4);
+  border-radius: 0.5rem;
+  background: var(--panel, #fffdf9);
+  color: inherit;
+  font-size: 0.875rem;
+}
+
+.sp-date-control .sp-date-trigger {
+  margin-block-start: 0.45rem;
+  color: var(--accent, #385a4a);
+}
+
+.sp-date-control .sp-date-trigger:disabled,
+.sp-date-calendar button[aria-disabled="true"] {
+  color: var(--muted, #6f655a);
+  opacity: 0.65;
+  cursor: default;
+}
+
+.sp-date-calendar {
+  display: grid;
+  gap: 0.65rem;
+  box-sizing: border-box;
+  inline-size: min(100%, 22rem);
+  margin-block-start: 0.45rem;
+  padding: 0.65rem;
+  border: 1px solid var(--line, #d9d0c4);
+  border-radius: 0.7rem;
+  background: var(--panel, #fffdf9);
+  box-shadow: var(--shadow, 0 8px 18px #2e2b2714);
+}
+
+.sp-date-calendar-heading {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr) 2.25rem;
+  align-items: center;
+  gap: 0.3rem;
+  text-align: center;
+}
+
+.sp-date-calendar-heading strong {
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.sp-date-calendar-heading button {
+  padding: 0;
+  font-size: 1.15rem;
+}
+
+.sp-date-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.sp-date-targets button {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.sp-date-targets button[aria-pressed="true"] {
+  border-color: var(--accent, #385a4a);
+  background: var(--accent-soft, #e4efe8);
+}
+
+.sp-date-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.1rem;
+  margin-block: 0.1rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-date-week [role="columnheader"] {
+  align-self: center;
+  color: var(--muted, #6f655a);
+  font-size: 0.75rem;
+}
+
+.sp-date-week button {
+  inline-size: 100%;
+  padding: 0;
+  border-color: transparent;
+}
+
+.sp-date-week button[aria-current="date"] {
+  border-color: var(--accent, #385a4a);
+}
+
+.sp-date-week [aria-selected="true"] button {
+  background: var(--accent-soft, #e4efe8);
+}
+
+.sp-date-week [data-endpoint] button {
+  background: var(--accent, #385a4a);
+  color: #fff;
+  font-weight: 650;
+}
+
+.sp-date-calendar button:not([aria-disabled="true"]):hover {
+  border-color: var(--accent, #385a4a);
+}
+
+.sp-date-done {
+  justify-self: start;
+}
+EOF

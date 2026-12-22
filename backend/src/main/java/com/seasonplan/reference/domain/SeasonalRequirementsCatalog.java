@@ -13,6 +13,7 @@ public final class SeasonalRequirementsCatalog {
 
   private SeasonalRequirementsCatalog() {}
 
+  /** Returns the requirements. */
   public static Map<String, ExecutionRuleSnapshot.SeasonRequirements> requirements() {
     return Map.of(
         "SPRING",

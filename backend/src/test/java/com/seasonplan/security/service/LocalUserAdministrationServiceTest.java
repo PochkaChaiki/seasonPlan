@@ -1,8 +1,14 @@
 package com.seasonplan.security.service;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import com.seasonplan.identity.api.AccessDeniedForRoleException;
 import com.seasonplan.identity.api.ActorRole;
@@ -11,9 +17,12 @@ import com.seasonplan.identity.api.LocalUserAdministration.CreateUserCommand;
 import com.seasonplan.identity.api.LocalUserAdministration.CredentialChangeCommand;
 import com.seasonplan.identity.api.UserAdministrationException;
 import com.seasonplan.identity.application.LocalUserAdministrationService;
+import com.seasonplan.identity.application.port.AccountDeactivationAudit;
 import com.seasonplan.identity.application.port.AccountTransaction;
 import com.seasonplan.identity.application.port.PasswordHasher;
 import com.seasonplan.identity.application.port.UserAccountRepository;
+import com.seasonplan.identity.application.port.UserAccountRepository.AccountState;
+import com.seasonplan.shared.application.QueryPage;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -22,6 +31,7 @@ import org.junit.jupiter.api.Test;
 
 class LocalUserAdministrationServiceTest {
   private final UserAccountRepository accounts = mock(UserAccountRepository.class);
+  private final AccountDeactivationAudit audit = mock(AccountDeactivationAudit.class);
   private final PasswordHasher passwords = mock(PasswordHasher.class);
   private final AccountTransaction transaction =
       new AccountTransaction() {
@@ -30,7 +40,7 @@ class LocalUserAdministrationServiceTest {
         }
       };
   private final LocalUserAdministrationService service =
-      new LocalUserAdministrationService(accounts, passwords, transaction);
+      new LocalUserAdministrationService(accounts, passwords, transaction, audit);
   private final CurrentActor actor = new CurrentActor(UUID.randomUUID(), "user", Set.of());
 
   @Test
@@ -77,6 +87,31 @@ class LocalUserAdministrationServiceTest {
             eq(false),
             eq(Set.of(ActorRole.FAIRY_PLANNER)),
             eq("{bcrypt}encoded"));
+  }
+
+  @Test
+  void ordinaryActorsCannotListOrDeactivateAccountsEvenWithAdministratorUsername() {
+    var ordinary = new CurrentActor(UUID.randomUUID(), "admin", Set.of(ActorRole.CHIEF_GUARDIAN));
+    assertThatThrownBy(() -> service.listUsers(ordinary, new QueryPage.Request(1, 0)))
+        .isInstanceOf(AccessDeniedForRoleException.class);
+    assertThatThrownBy(() -> service.deactivateUser(ordinary, UUID.randomUUID()))
+        .isInstanceOf(AccessDeniedForRoleException.class);
+    verifyNoInteractions(accounts, audit);
+  }
+
+  @Test
+  void deactivationProtectsTheActorEvenIfTargetAdministratorFlagIsFalse() {
+    var admin = new CurrentActor(UUID.randomUUID(), "admin", Set.of(), true);
+    when(accounts.lockAccount(admin.userId()))
+        .thenReturn(Optional.of(new AccountState(true, false)));
+    assertThatThrownBy(() -> service.deactivateUser(admin, admin.userId()))
+        .isInstanceOfSatisfying(
+            UserAdministrationException.class,
+            error ->
+                org.assertj.core.api.Assertions.assertThat(error.kind())
+                    .isEqualTo(UserAdministrationException.Kind.ACCOUNT_PROTECTED));
+    verify(accounts, never()).deactivate(any());
+    verifyNoInteractions(audit);
   }
 
   @Test

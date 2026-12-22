@@ -23,11 +23,13 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+/** PostgreSQL implementation of the season plan repository contract. */
 @Repository
 public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
   private final JdbcTemplate jdbc;
   private final ObjectMapper objectMapper;
 
+  /** Creates a JDBC season plan repository from the supplied JDBC and object mapper. */
   public JdbcSeasonPlanRepository(JdbcTemplate jdbc, ObjectMapper objectMapper) {
     this.jdbc = jdbc;
     this.objectMapper =
@@ -53,16 +55,18 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
     var history = materialHistory(plan.id());
     var revision = plan.currentMaterialRevision();
     revision.requireConsistentWith(history.isEmpty() ? null : history.get(history.size() - 1));
-    if (history.isEmpty())
+    if (history.isEmpty()) {
       findById(plan.id())
           .ifPresent(
               current -> {
                 if (!current.materialSnapshot().equals(revision.material())
                     || !java.util.Objects.equals(
-                        current.executionRules(), revision.executionRules()))
+                        current.executionRules(), revision.executionRules())) {
                   throw new IllegalStateException(
                       "persisted material differs from the unrecorded baseline");
+                }
               });
+    }
     var stamp =
         !history.isEmpty()
                 && history.get(history.size() - 1).stamp().number() == plan.materialRevision()
@@ -72,18 +76,18 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
     int updated =
         jdbc.update(
             """
-                update season_plans
-                   set season_type = ?,
-                       status = ?,
-                       approval_comment = ?,
-                       approval_conditions = cast(? as jsonb),
-                       natural_phenomenon_parameters = cast(? as jsonb),
-                       target_climate_metrics = cast(? as jsonb),
-                       updated_by = ?,
-                       updated_at = ?, edit_version = ?,
-                       material_revision = ?, material_revision_actor = ?, material_revision_at = ?, material_revision_reason = ?
-                 where id = ?
-                """,
+            update season_plans
+               set season_type = ?,
+                   status = ?,
+                   approval_comment = ?,
+                   approval_conditions = cast(? as jsonb),
+                   natural_phenomenon_parameters = cast(? as jsonb),
+                   target_climate_metrics = cast(? as jsonb),
+                   updated_by = ?,
+                   updated_at = ?, edit_version = ?,
+                   material_revision = ?, material_revision_actor = ?, material_revision_at = ?, material_revision_reason = ?
+             where id = ?
+            """,
             plan.seasonType(),
             plan.status().name(),
             plan.approvalComment(),
@@ -101,11 +105,11 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
     if (updated == 0) {
       jdbc.update(
           """
-                    insert into season_plans (
-                        id, season_type, status, approval_comment, approval_conditions, natural_phenomenon_parameters,
-                        target_climate_metrics, created_by, updated_by, created_at, updated_at, edit_version, execution_rules, material_revision, material_revision_actor, material_revision_at, material_revision_reason
-                    ) values (?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), ?, ?, ?, ?, ?, cast(? as jsonb), ?, ?, ?, ?)
-                    """,
+          insert into season_plans (
+              id, season_type, status, approval_comment, approval_conditions, natural_phenomenon_parameters,
+              target_climate_metrics, created_by, updated_by, created_at, updated_at, edit_version, execution_rules, material_revision, material_revision_actor, material_revision_at, material_revision_reason
+          ) values (?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), ?, ?, ?, ?, ?, cast(? as jsonb), ?, ?, ?, ?)
+          """,
           plan.id(),
           plan.seasonType(),
           plan.status().name(),
@@ -130,7 +134,8 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
     jdbc.update("delete from season_plan_target_territories where season_plan_id = ?", plan.id());
     for (String territory : plan.targetTerritories()) {
       jdbc.update(
-          "insert into season_plan_target_territories (id, season_plan_id, territory) values (?, ?, ?)",
+          "insert into season_plan_target_territories (id, "
+              + "season_plan_id, territory) values (?, ?, ?)",
           UUID.randomUUID(),
           plan.id(),
           territory);
@@ -139,7 +144,8 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
     jdbc.update("delete from season_plan_time_windows where season_plan_id = ?", plan.id());
     for (TimeWindow window : plan.timeWindows()) {
       jdbc.update(
-          "insert into season_plan_time_windows (id, season_plan_id, starts_at, ends_at) values (?, ?, ?, ?)",
+          "insert into season_plan_time_windows (id, season_plan_id, "
+              + "starts_at, ends_at) values (?, ?, ?, ?)",
           UUID.randomUUID(),
           plan.id(),
           Timestamp.valueOf(window.start()),
@@ -149,21 +155,21 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
     for (ChecklistItem item : plan.readinessChecklist()) {
       jdbc.update(
           """
-                    insert into readiness_checklist_items (id, season_plan_id, item_key, complete, completed_by, completed_at)
-                    values (?, ?, ?, ?, ?, ?)
-                    on conflict (season_plan_id, item_key) do update
-                       set complete = excluded.complete,
-                           completed_by = case
-                               when readiness_checklist_items.complete then readiness_checklist_items.completed_by
-                               when excluded.complete then excluded.completed_by
-                               else null
-                           end,
-                           completed_at = case
-                               when readiness_checklist_items.complete then readiness_checklist_items.completed_at
-                               when excluded.complete then excluded.completed_at
-                               else null
-                           end
-                    """,
+          insert into readiness_checklist_items (id, season_plan_id, item_key, complete, completed_by, completed_at)
+          values (?, ?, ?, ?, ?, ?)
+          on conflict (season_plan_id, item_key) do update
+             set complete = excluded.complete,
+                 completed_by = case
+                     when readiness_checklist_items.complete then readiness_checklist_items.completed_by
+                     when excluded.complete then excluded.completed_by
+                     else null
+                 end,
+                 completed_at = case
+                     when readiness_checklist_items.complete then readiness_checklist_items.completed_at
+                     when excluded.complete then excluded.completed_at
+                     else null
+                 end
+          """,
           UUID.randomUUID(),
           plan.id(),
           item.key(),
@@ -173,7 +179,9 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
     }
 
     jdbc.update(
-        "insert into season_plan_material_revisions(season_plan_id, material_revision, snapshot) values (?, ?, cast(? as jsonb)) on conflict do nothing",
+        "insert into season_plan_material_revisions(season_plan_id, "
+            + "material_revision, snapshot) values (?, ?, cast(? as jsonb)) "
+            + "on conflict do nothing",
         plan.id(),
         plan.materialRevision(),
         JdbcJson.write(objectMapper, revision));
@@ -194,18 +202,21 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
     SeasonPlan plan = plans.get(0);
     plan.setTargetTerritories(
         jdbc.queryForList(
-            "select territory from season_plan_target_territories where season_plan_id = ? order by territory",
+            "select territory from season_plan_target_territories where "
+                + "season_plan_id = ? order by territory",
             String.class,
             id));
     plan.setTimeWindows(
         jdbc.query(
-            "select starts_at, ends_at from season_plan_time_windows where season_plan_id = ? order by starts_at",
+            "select starts_at, ends_at from season_plan_time_windows "
+                + "where season_plan_id = ? order by starts_at",
             (rs, rowNum) ->
                 new TimeWindow(toLocalDateTime(rs, "starts_at"), toLocalDateTime(rs, "ends_at")),
             id));
     plan.setReadinessChecklist(
         jdbc.query(
-            "select item_key, complete from readiness_checklist_items where season_plan_id = ? order by item_key",
+            "select item_key, complete from readiness_checklist_items "
+                + "where season_plan_id = ? order by item_key",
             (rs, rowNum) -> new ChecklistItem(rs.getString("item_key"), rs.getBoolean("complete")),
             id));
     var history = materialHistory(id);
@@ -220,9 +231,10 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
                           postgresProjection(window.start()), postgresProjection(window.end())))
               .sorted(order)
               .toList();
-      if (!plan.timeWindows().stream().sorted(order).toList().equals(projected))
+      if (!plan.timeWindows().stream().sorted(order).toList().equals(projected)) {
         throw new IllegalStateException(
             "material window projection differs from immutable revision history");
+      }
       plan.setTimeWindows(exact);
       plan.setSchedule(history.get(history.size() - 1).material().schedule());
     }
@@ -246,7 +258,8 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
   public List<MaterialRevision> materialHistory(UUID id) {
     return List.copyOf(
         jdbc.query(
-            "select snapshot from season_plan_material_revisions where season_plan_id = ? order by material_revision",
+            "select snapshot from season_plan_material_revisions where "
+                + "season_plan_id = ? order by material_revision",
             (rs, row) -> {
               try {
                 return objectMapper.readValue(rs.getString("snapshot"), MaterialRevision.class);
@@ -261,9 +274,9 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
   public void recordAcceptance(PlanningAcceptance value) {
     jdbc.update(
         """
-                insert into season_planning_acceptance(season_plan_id,material_revision,edit_version,stage,calendar_receipt_id,
-                    conflict_policy_version,schedule_provenance,actor_id,accepted_at) values(?,?,?,?,?,?,?,?,?)
-                """,
+        insert into season_planning_acceptance(season_plan_id,material_revision,edit_version,stage,calendar_receipt_id,
+            conflict_policy_version,schedule_provenance,actor_id,accepted_at) values(?,?,?,?,?,?,?,?,?)
+        """,
         value.planId(),
         value.materialRevision(),
         value.editVersion(),
@@ -279,7 +292,9 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
   public Optional<PlanningAcceptance> approvedAcceptance(UUID id, long revision) {
     return jdbc
         .query(
-            "select * from season_planning_acceptance where season_plan_id=? and material_revision=? and stage='APPROVED'",
+            "select * from season_planning_acceptance where "
+                + "season_plan_id=? and material_revision=? and "
+                + "stage='APPROVED'",
             (rs, n) ->
                 new PlanningAcceptance(
                     id,
@@ -301,9 +316,9 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
   public void recordReadiness(ReadinessEvidence value) {
     jdbc.update(
         """
-                insert into season_readiness_evidence(season_plan_id,material_revision,edit_version,actor_id,recorded_at,calendar_receipt_id,payload)
-                values(?,?,?,?,?,?,cast(? as jsonb))
-                """,
+        insert into season_readiness_evidence(season_plan_id,material_revision,edit_version,actor_id,recorded_at,calendar_receipt_id,payload)
+        values(?,?,?,?,?,?,cast(? as jsonb))
+        """,
         value.planId(),
         value.materialRevision(),
         value.editVersion(),
@@ -316,8 +331,9 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
   private SeasonPlan mapPlan(ResultSet rs, int rowNum) throws SQLException {
     var history = materialHistory(rs.getObject("id", UUID.class));
     if (!history.isEmpty()
-        && history.get(history.size() - 1).stamp().number() != rs.getLong("material_revision"))
+        && history.get(history.size() - 1).stamp().number() != rs.getLong("material_revision")) {
       throw new IllegalStateException("current material revision differs from history");
+    }
     var stamp =
         history.isEmpty()
             ? new MaterialRevisionStamp(

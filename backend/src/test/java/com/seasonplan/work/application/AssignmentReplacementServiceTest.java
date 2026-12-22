@@ -1,12 +1,16 @@
 package com.seasonplan.work.application;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.seasonplan.identity.api.*;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActor;
 import com.seasonplan.shared.domain.DomainValidationException;
-import com.seasonplan.work.api.*;
-import com.seasonplan.work.application.port.*;
-import java.util.*;
+import com.seasonplan.work.api.ParticipantFacts;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class AssignmentReplacementServiceTest {

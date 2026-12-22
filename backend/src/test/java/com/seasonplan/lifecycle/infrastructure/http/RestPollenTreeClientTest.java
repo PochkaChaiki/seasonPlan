@@ -1,8 +1,15 @@
 package com.seasonplan.lifecycle.infrastructure.http;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
-import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withResourceNotFound;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.seasonplan.pollen.adapter.out.http.RestPollenTreeClient;
 import com.seasonplan.pollen.api.PollenTreeUnavailableException;
@@ -60,8 +67,8 @@ class RestPollenTreeClientTest {
             content()
                 .json(
                     """
-                        {"seasonPlanId":"%s","requestId":"%s","requestedAmount":1500,"actorId":"guardian"}
-                        """
+                    {"seasonPlanId":"%s","requestId":"%s","requestedAmount":1500,"actorId":"guardian"}
+                    """
                         .formatted(PLAN, REQUEST)))
         .andRespond(
             withStatus(HttpStatus.CREATED)
@@ -529,8 +536,8 @@ class RestPollenTreeClientTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(
                     """
-                        {"contractVersion":"%s","code":"INSUFFICIENT_CAPACITY"}
-                        """
+                    {"contractVersion":"%s","code":"INSUFFICIENT_CAPACITY"}
+                    """
                         .formatted(version)));
     assertThatThrownBy(() -> tree.requestReservation(PLAN, REQUEST, 20, "actor"))
         .isInstanceOfSatisfying(
@@ -664,11 +671,12 @@ class RestPollenTreeClientTest {
   }
 
   private String reservation(String state, String confirmed) {
-    return """
-                {"id":"%s","seasonPlanId":"%s","requestId":"%s","requestedAmount":1500,
-                 "confirmedAmount":%s,"status":"%s","comment":"ok","confirmedBy":"guardian"}
-                """
-        .formatted(ID, PLAN, REQUEST, confirmed, state)
+    String json =
+        """
+        {"id":"%s","seasonPlanId":"%s","requestId":"%s","requestedAmount":1500,
+         "confirmedAmount":%s,"status":"%s","comment":"ok","confirmedBy":"guardian"}
+        """;
+    return json.formatted(ID, PLAN, REQUEST, confirmed, state)
         .replace("\"ok\"", state.equals("PENDING") || state.equals("DRAFT") ? "null" : "\"ok\"")
         .replace(
             "\"guardian\"",
@@ -676,10 +684,11 @@ class RestPollenTreeClientTest {
   }
 
   private String usage(String actual, UUID event) {
-    return """
-                {"seasonPlanId":"%s","reservationId":"%s","confirmedGrams":1200,"actualGrams":%s,
-                 "version":"v%s","clientEventId":%s}
-                """
-        .formatted(PLAN, ID, actual, actual, event == null ? "null" : "\"" + event + "\"");
+    String json =
+        """
+        {"seasonPlanId":"%s","reservationId":"%s","confirmedGrams":1200,"actualGrams":%s,
+         "version":"v%s","clientEventId":%s}
+        """;
+    return json.formatted(PLAN, ID, actual, actual, event == null ? "null" : "\"" + event + "\"");
   }
 }

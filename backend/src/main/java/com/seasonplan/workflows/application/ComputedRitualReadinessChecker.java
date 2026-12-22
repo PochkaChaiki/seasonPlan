@@ -11,7 +11,10 @@ import com.seasonplan.season.api.SeasonQueries;
 import com.seasonplan.season.api.SeasonReadiness;
 import com.seasonplan.shared.application.LegacyExecutionMetadataException;
 import com.seasonplan.work.api.WorkQueries;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 /** Collect current facts, then ask the ritual domain for a readiness decision. */
 public final class ComputedRitualReadinessChecker
@@ -28,6 +31,7 @@ public final class ComputedRitualReadinessChecker
 
   private record Current(Readiness ritual, Assessment season) {}
 
+  /** Initializes the computed ritual readiness checker and validates its inputs. */
   public ComputedRitualReadinessChecker(
       SeasonQueries seasons,
       WorkQueries work,
@@ -43,6 +47,7 @@ public final class ComputedRitualReadinessChecker
         id -> new SeasonCalendarStatus.Assessment(null, List.of()));
   }
 
+  /** Initializes the computed ritual readiness checker and validates its inputs. */
   public ComputedRitualReadinessChecker(
       SeasonQueries seasons,
       WorkQueries work,
@@ -53,6 +58,7 @@ public final class ComputedRitualReadinessChecker
     this(seasons, work, pollen, response, evaluation, calendar, id -> List.of());
   }
 
+  /** Initializes the computed ritual readiness checker and validates its inputs. */
   public ComputedRitualReadinessChecker(
       SeasonQueries seasons,
       WorkQueries work,
@@ -105,8 +111,9 @@ public final class ComputedRitualReadinessChecker
       currentIncidents = response.incidentsForPlan(id);
     } catch (RuntimeException ex) {
       for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
-        if (cause instanceof LegacyExecutionMetadataException)
+        if (cause instanceof LegacyExecutionMetadataException) {
           evaluation.legacyRecordsUnavailable();
+        }
       }
       throw ex;
     }

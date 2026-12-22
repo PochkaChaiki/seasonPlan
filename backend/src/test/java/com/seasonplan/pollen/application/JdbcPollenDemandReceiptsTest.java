@@ -1,19 +1,27 @@
 package com.seasonplan.pollen.application;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.seasonplan.pollen.adapter.out.persistence.JdbcPollenDemandReceipts;
-import com.seasonplan.pollen.api.PollenResources.*;
+import com.seasonplan.pollen.api.PollenResources.Calculate;
+import com.seasonplan.pollen.api.PollenResources.Calculation;
+import com.seasonplan.pollen.api.PollenResources.DemandInput;
+import com.seasonplan.pollen.api.PollenResources.Estimate;
 import com.seasonplan.season.api.SeasonFacts;
 import com.seasonplan.season.domain.SeasonPlanStatus;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.time.Instant;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;

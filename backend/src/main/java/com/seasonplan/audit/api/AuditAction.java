@@ -1,5 +1,6 @@
 package com.seasonplan.audit.api;
 
+/** Actions that can be recorded in the audit trail. */
 public enum AuditAction {
   SEASON_PLAN_CREATED,
   SEASON_PLAN_UPDATED,
@@ -45,5 +46,6 @@ public enum AuditAction {
   POLLEN_DEMAND_CALCULATED,
   POLLEN_RESERVATION_AMENDED,
   POLLEN_CAPACITY_DEFICIT,
-  POLLEN_CONSUMPTION_RECORDED
+  POLLEN_CONSUMPTION_RECORDED,
+  USER_ACCOUNT_DEACTIVATED
 }

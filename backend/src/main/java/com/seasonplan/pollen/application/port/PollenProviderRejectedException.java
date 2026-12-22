@@ -10,6 +10,7 @@ import java.util.Map;
 public final class PollenProviderRejectedException extends DomainValidationException {
   private final boolean capacityDeficit;
 
+  /** Creates a pollen provider rejected exception with the supplied errors. */
   public PollenProviderRejectedException(Map<String, List<String>> errors) {
     this(errors, false);
   }
@@ -20,11 +21,13 @@ public final class PollenProviderRejectedException extends DomainValidationExcep
     this.capacityDeficit = capacityDeficit;
   }
 
+  /** Returns the insufficient capacity. */
   public static PollenProviderRejectedException insufficientCapacity(String field) {
     return new PollenProviderRejectedException(
         Map.of(field, List.of("insufficient Pollen Tree capacity")), true);
   }
 
+  /** Reports whether the pollen provider rejected exception is capacity deficit. */
   public boolean capacityDeficit() {
     return capacityDeficit;
   }

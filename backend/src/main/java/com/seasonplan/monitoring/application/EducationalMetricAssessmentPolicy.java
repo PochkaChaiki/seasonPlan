@@ -14,8 +14,10 @@ import java.util.UUID;
 public final class EducationalMetricAssessmentPolicy implements MetricAssessmentPolicy {
   public static final String VERSION = "educational-metric-assessment-v1";
 
+  /** Rejects operations when metric assessment is unavailable. */
   public void requireAvailable() {}
 
+  /** Evaluates the supplied facts for metric assessment. */
   public Assessment evaluate(
       SeasonFacts plan,
       Observation observation,

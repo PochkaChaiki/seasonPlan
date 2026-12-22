@@ -10,13 +10,16 @@ import java.util.UUID;
 public final class RestMetricSourceClient implements MetricSourceClient {
   private final TrustedJsonClient http;
 
+  /** Creates a REST metric source client with the supplied HTTP. */
   public RestMetricSourceClient(TrustedJsonClient http) {
     this.http = http;
   }
 
+  /** Fetches the metric source. */
   public Page fetch(UUID plan, String source, String cursor, int limit) {
-    if (limit < 1 || limit > 500 || cursor == null || cursor.length() > 512)
+    if (limit < 1 || limit > 500 || cursor == null || cursor.length() > 512) {
       throw new IllegalArgumentException("invalid source bounds");
+    }
     var page =
         http.get(
             "/api/v1/observations?seasonPlanId="
@@ -33,8 +36,11 @@ public final class RestMetricSourceClient implements MetricSourceClient {
         || page.observations().size() > limit
         || page.observations().stream()
             .anyMatch(
-                o -> !source.equals(o.source()) || !page.sourceVersion().equals(o.sourceVersion())))
+                o ->
+                    !source.equals(o.source())
+                        || !page.sourceVersion().equals(o.sourceVersion()))) {
       throw new IllegalArgumentException("wrong metric source scope");
+    }
     return page;
   }
 }

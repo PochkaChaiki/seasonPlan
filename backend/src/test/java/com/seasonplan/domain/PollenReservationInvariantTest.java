@@ -1,8 +1,11 @@
 package com.seasonplan.domain;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.seasonplan.pollen.domain.*;
+import com.seasonplan.pollen.domain.PollenReservation;
+import com.seasonplan.pollen.domain.PollenReservationStatus;
 import com.seasonplan.shared.domain.DomainValidationException;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -20,7 +23,7 @@ class PollenReservationInvariantTest {
   }
 
   @Test
-  void rejectionRequiresAReasonAndDecisionMaker() {
+  void rejectionRequiresReasonAndDecisionMaker() {
     var reservation = pending();
     assertThatThrownBy(() -> reservation.reject(" ", "guardian"))
         .isInstanceOf(DomainValidationException.class);
@@ -45,7 +48,7 @@ class PollenReservationInvariantTest {
   }
 
   @Test
-  void rejectedDecisionCannotBecomeAConfirmation() {
+  void rejectedDecisionCannotBecomeConfirmation() {
     var reservation = pending();
     reservation.reject("not available", "guardian");
     assertThatCode(() -> reservation.reject("not available", "guardian"))

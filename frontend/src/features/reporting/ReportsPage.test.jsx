@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -68,20 +68,39 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('ReportsPage', () => {
-  it('loads version details, source identifiers, blockers and unavailable policies without calculated KPIs', async () => {
+  it('puts actions and blockers before a closed, readable source disclosure', async () => {
     history = [{ ...draft, blockers: ['completed-tasks', 'pollen-totals'] }];
     const { container } = renderPage();
     expect(await screen.findByRole('heading', { name: 'Итоги' })).toBeInTheDocument();
     expect(screen.getByText('Не все обязательные задачи завершены.')).toBeInTheDocument();
     expect(screen.getByText('Нет итоговых данных по пыльце.')).toBeInTheDocument();
-    expect(screen.getByText(/task-1/)).toBeInTheDocument();
-    expect(screen.getByText(/metric-1/)).toBeInTheDocument();
-    expect(screen.getByText(/catalog-7/)).toBeInTheDocument();
+    const evidence = screen.getByText('Данные отчёта').closest('details');
+    const approve = screen.getByRole('button', { name: 'Утвердить отчёт и завершить сезон' });
+    expect(evidence).not.toHaveAttribute('open');
+    expect(approve.compareDocumentPosition(evidence) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(approve).toHaveAccessibleDescription(/Не все обязательные задачи завершены/);
+    expect(screen.getByLabelText('Версия отчёта').selectedOptions[0]).toHaveTextContent(/^Версия 1 — Черновик$/);
+    const user = userEvent.setup();
+    await user.click(screen.getByText('Данные отчёта'));
+    const tasks = within(evidence).getByText('Задачи и участие');
+    await user.click(tasks);
+    expect(within(tasks.closest('details')).getByRole('cell', { name: 'Цветение' })).toBeVisible();
+    expect(container).not.toHaveTextContent(/task-1|metric-1|catalog-7|plan-1|2027-01-01T/);
+    expect(container.querySelector('pre')).toBeNull();
+    await user.click(within(evidence).getByText('Природные явления'));
+    expect(within(evidence).getByText(snapshot.phenomena.bloom)).toBeVisible();
     expect(container.querySelector('img')).toBeNull();
-    expect(await screen.findByText('KPI недоступны: политика расчёта не утверждена.')).toBeInTheDocument();
-    expect(await screen.findByText('Сравнение недоступно: политика сравнения не утверждена.')).toBeInTheDocument();
+    expect(await screen.findByText('Показатели пока недоступны.')).toBeInTheDocument();
+    expect(await screen.findByText('Сравнение пока недоступно.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Утвердить отчёт и завершить сезон' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Скачать PDF' })).not.toBeInTheDocument();
+  });
+
+  it('shows blockers to an authorized planner without offering approval', async () => {
+    history = [{ ...draft, blockers: ['critical-incidents'] }];
+    renderPage(planner);
+    expect(await screen.findByText('Закройте открытые критические инциденты.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Утвердить отчёт и завершить сезон' })).not.toBeInTheDocument();
   });
 
   it('reads report versions in bounded pages and downloads the full snapshot only for a selected version', async () => {
@@ -89,10 +108,10 @@ describe('ReportsPage', () => {
     renderPage();
     const user = userEvent.setup();
     expect(await screen.findByRole('heading', { name: 'Итоги 21' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Версия 1 — DRAFT — Итоги 1' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Версия 1 — Черновик' })).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => url.endsWith('/versions/1'))).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Загрузить предыдущие версии' }));
-    await screen.findByRole('option', { name: 'Версия 1 — DRAFT — Итоги 1' });
+    await screen.findByRole('option', { name: 'Версия 1 — Черновик' });
     expect(fetchMock.mock.calls.some(([url]) => url.endsWith('/reports/page?limit=20&offset=20'))).toBe(true);
     await user.selectOptions(screen.getByLabelText('Версия отчёта'), '1');
     expect(await screen.findByRole('heading', { name: 'Итоги 1' })).toBeInTheDocument();
@@ -104,12 +123,12 @@ describe('ReportsPage', () => {
     renderPage();
     await screen.findByRole('heading', { name: 'Итоги' });
     await user.click(screen.getByRole('button', { name: 'Утвердить отчёт и завершить сезон' }));
-    expect(await screen.findByText('Состояние плана: COMPLETED')).toBeInTheDocument();
-    expect(screen.getByText('Состояние отчёта: APPROVED')).toBeInTheDocument();
+    expect(await screen.findByText('Завершён')).toBeInTheDocument();
+    expect(screen.getByText('Утверждён')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Скачать HTML' })).toBeEnabled();
     expect(fetchMock.mock.calls.some(([url]) => url.endsWith('/archive'))).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Архивировать сезон' }));
-    expect(await screen.findByText('Состояние плана: ARCHIVED')).toBeInTheDocument();
+    expect(await screen.findByText('В архиве')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Сформировать новую версию' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Создать версию представления' })).not.toBeInTheDocument();
   });
@@ -118,6 +137,7 @@ describe('ReportsPage', () => {
     const user = userEvent.setup();
     renderPage(planner);
     await screen.findByRole('heading', { name: 'Итоги' });
+    await user.click(screen.getByText('Новая версия отчёта'));
     await user.type(screen.getByLabelText('Название новой версии'), 'Новый итог');
     await user.click(screen.getByRole('button', { name: 'Создать версию представления' }));
     expect(await screen.findByRole('heading', { name: 'Новый итог' })).toBeInTheDocument();
@@ -137,6 +157,7 @@ describe('ReportsPage', () => {
     await user.selectOptions(screen.getByLabelText('Версия отчёта'), '1');
     await screen.findByRole('heading', { name: 'Итоги' });
     expect(screen.getByRole('button', { name: 'Утвердить отчёт и завершить сезон' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Утвердить отчёт и завершить сезон' })).toHaveAccessibleDescription('Выберите последнюю версию отчёта.');
     expect(fetchMock.mock.calls.some(([url]) => url.endsWith('/versions/1'))).toBe(true);
   });
 
@@ -146,10 +167,10 @@ describe('ReportsPage', () => {
     const { container } = renderPage();
     await screen.findByRole('heading', { name: 'Итоги' });
     await user.click(screen.getByRole('button', { name: 'Утвердить отчёт и завершить сезон' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('source data changed <b>regenerate</b>');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Исходные данные изменились. Сформируйте новую версию.');
     expect(container.querySelector('b')).toBeNull();
-    expect(screen.getByText('Состояние плана: ACTIVE')).toBeInTheDocument();
-    expect(screen.getByText('Состояние отчёта: DRAFT')).toBeInTheDocument();
+    expect(screen.getByText('Активен')).toBeInTheDocument();
+    expect(screen.getByText('Черновик')).toBeInTheDocument();
   });
 
   it('does not infer COMPLETED when the post-approval state refresh fails', async () => {
@@ -164,7 +185,7 @@ describe('ReportsPage', () => {
     await screen.findByRole('heading', { name: 'Итоги' });
     await user.click(screen.getByRole('button', { name: 'Утвердить отчёт и завершить сезон' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось обновить состояние');
-    expect(screen.queryByText('Состояние плана: COMPLETED')).not.toBeInTheDocument();
+    expect(screen.queryByText('Завершён')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Архивировать сезон' })).not.toBeInTheDocument();
   });
 
@@ -215,8 +236,8 @@ describe('ReportsPage', () => {
     await screen.findByRole('heading', { name: 'Итоги' });
     const options = screen.getByLabelText('Версия отчёта').querySelectorAll('option');
     expect(options).toHaveLength(1);
-    expect(options[0]).toHaveTextContent('APPROVED');
-    expect(screen.getByText('Состояние отчёта: APPROVED')).toBeInTheDocument();
+    expect(options[0]).toHaveTextContent('Утверждён');
+    expect(screen.getByText('Утверждён')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Утвердить отчёт и завершить сезон' })).not.toBeInTheDocument();
   });
 
@@ -228,9 +249,9 @@ describe('ReportsPage', () => {
     renderPage();
     await screen.findByRole('heading', { name: 'Итоги' });
     await user.click(screen.getByRole('button', { name: 'Архивировать сезон' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('critical incident blocks archival');
-    expect(screen.getByText('Состояние плана: COMPLETED')).toBeInTheDocument();
-    expect(screen.getByText('Состояние отчёта: APPROVED')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Закройте критические инциденты перед архивированием.');
+    expect(screen.getByText('Завершён')).toBeInTheDocument();
+    expect(screen.getByText('Утверждён')).toBeInTheDocument();
   });
 
   it('shows policy rejection on approval and does not fabricate completion', async () => {
@@ -239,8 +260,8 @@ describe('ReportsPage', () => {
     renderPage();
     await screen.findByRole('heading', { name: 'Итоги' });
     await user.click(screen.getByRole('button', { name: 'Утвердить отчёт и завершить сезон' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('политика отчётности не утверждена');
-    expect(screen.getByText('Состояние плана: ACTIVE')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Операция пока недоступна');
+    expect(screen.getByText('Активен')).toBeInTheDocument();
   });
 
   it('shows download failures without opening or embedding server HTML', async () => {
@@ -264,7 +285,7 @@ describe('ReportsPage', () => {
     view.rerender(<MemoryRouter><ReportsPage currentActor={planner} id="plan-1" /></MemoryRouter>);
     expect(await screen.findByRole('heading', { name: 'Новый сеанс' })).toBeInTheDocument();
     await act(async () => { resolveOld(Response.json({ ...plan, status: 'ARCHIVED' })); });
-    expect(screen.getByText('Состояние плана: ACTIVE')).toBeInTheDocument();
+    expect(screen.getByText('Активен')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Новый сеанс' })).toBeInTheDocument();
   });
 
@@ -272,7 +293,11 @@ describe('ReportsPage', () => {
     fail = (path) => path.endsWith('/kpis') ? Response.json({ meanDeviation: 91, roleKpis: [] })
       : path.endsWith('/comparison') ? Response.json([{ ...draft, id: 'historical-report', title: 'Прошлый сезон', status: 'APPROVED' }]) : null;
     renderPage();
-    expect(await screen.findByText(/"meanDeviation": 91/)).toBeInTheDocument();
-    expect(await screen.findByText(/Прошлый сезон/)).toBeInTheDocument();
+    expect(await screen.findByText('91')).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByText('Итоговые показатели'));
+    expect(screen.getByRole('row', { name: 'Среднее отклонение 91' })).toBeVisible();
+    await user.click(screen.getByText('Сравнение сезонов'));
+    expect(await screen.findByText('Прошлый сезон')).toBeVisible();
   });
 });

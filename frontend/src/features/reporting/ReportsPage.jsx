@@ -1,16 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import AppShell from '../../components/AppShell.jsx';
+import { PlanWorkspaceContext } from '../../components/PlanWorkspaceContext.js';
+import { formatDateTime } from '../../components/dateTime/dateTime.js';
 import { reportingApi } from './reportingApi.js';
 import ReportError from './ReportError.jsx';
-
-const blockerLabels = {
-  'ritual-success': 'Нет успешного завершённого ритуала или ритуал ещё идёт.',
-  'completed-tasks': 'Не все обязательные задачи завершены.',
-  'completed-corrections': 'Не все корректирующие действия завершены.',
-  'critical-incidents': 'Есть открытые критические инциденты.',
-  'climate-metrics': 'Итоговые климатические метрики неполны.',
-  'pollen-totals': 'Нет итоговых данных по пыльце.'
-};
+import { ReportComparison, ReportKpis, ReportSnapshot } from './ReportEvidence.jsx';
+import { blockerLabel, reportStatusLabel } from './reportLabels.js';
+import './reports.css';
 
 function canonicalVersions(history) {
   const versions = new Map();
@@ -18,36 +15,6 @@ function canonicalVersions(history) {
     if (!versions.has(report.version) || report.status === 'APPROVED') versions.set(report.version, report);
   }
   return [...versions.values()].sort((a, b) => b.version - a.version);
-}
-
-function SnapshotView({ report }) {
-  const snapshot = report.snapshot;
-  const sources = [
-    ['Территории', snapshot.territories], ['Природные явления', snapshot.phenomena],
-    ['Целевые метрики', snapshot.targets], ['Задачи и участие', snapshot.tasks],
-    ['Метрики и отклонения', snapshot.metrics], ['Инциденты', snapshot.incidents],
-    ['Корректирующие действия', snapshot.actions], ['Ритуалы', snapshot.rituals],
-    ['Расход пыльцы', snapshot.pollen]
-  ];
-  return <section className="card" aria-label="Источники отчёта">
-    <h2>Сохранённый снимок источников</h2>
-    <p>План: {report.seasonPlanId}. Отчёт: {report.id}.</p>
-    <p>Тип сезона: {snapshot.seasonType}. Версия каталога: {snapshot.catalogVersion}. Ревизия данных: {snapshot.materialRevision}.</p>
-    {sources.map(([label, value]) => <details key={label} open>
-      <summary>{label}</summary>
-      <pre style={{ overflowX: 'auto' }}>{value == null ? 'Нет данных' : JSON.stringify(value, null, 2)}</pre>
-    </details>)}
-  </section>;
-}
-
-function PolicyResult({ title, result, children }) {
-  return <section className="card" aria-label={title}>
-    <h2>{title}</h2>
-    {!result && <p role="status">Загрузка…</p>}
-    {result?.error?.code === 'REPORT_POLICY_UNAVAILABLE'
-      ? <p>{title === 'KPI' ? 'KPI недоступны: политика расчёта не утверждена.' : 'Сравнение недоступно: политика сравнения не утверждена.'}</p>
-      : result?.error ? <ReportError error={result.error} /> : result && children}
-  </section>;
 }
 
 export default function ReportsPage({ currentActor = null, id: providedId }) {
@@ -64,6 +31,7 @@ export default function ReportsPage({ currentActor = null, id: providedId }) {
 }
 
 function ReportsContent({ id, currentActor }) {
+  const workspace = useContext(PlanWorkspaceContext);
   const [plan, setPlan] = useState(null);
   const [versions, setVersions] = useState([]);
   const [nextOffset, setNextOffset] = useState(null);
@@ -82,8 +50,11 @@ function ReportsContent({ id, currentActor }) {
   const ownsPlan = [currentActor.id, currentActor.userId, currentActor.username].filter(Boolean).includes(plan?.createdBy);
   const mutable = !!plan && ['ACTIVE', 'COMPLETED'].includes(plan.status) && (chief || ownsPlan);
   const latest = versions[0];
-  const canApprove = mutable && chief && report?.status === 'DRAFT'
-    && report.version === latest?.version && report.blockers.length === 0;
+  const blockers = [...new Set((report?.blockers ?? []).map(blockerLabel))];
+  const approvalReasons = !mutable ? [plan ? 'Сначала активируйте сезон.' : 'Обновите состояние сезона.']
+    : report?.version !== latest?.version ? ['Выберите последнюю версию отчёта.'] : [];
+  const showApproval = chief && report?.status === 'DRAFT' && plan?.status !== 'ARCHIVED';
+  const reportWarnings = showApproval ? [...approvalReasons, ...blockers] : blockers;
   const canArchive = chief && plan?.status === 'COMPLETED' && latest?.status === 'APPROVED';
 
   useEffect(() => {
@@ -93,7 +64,6 @@ function ReportsContent({ id, currentActor }) {
 
   useEffect(() => {
     let active = true;
-    setLoading(true); setError(null); setPlan(null); setReport(null); setVersions([]); setNextOffset(null); setSelectedVersion('');
     Promise.all([reportingApi.getPlan(id), reportingApi.historyPage(id)])
       .then(([nextPlan, page]) => {
         if (!active) return;
@@ -108,7 +78,6 @@ function ReportsContent({ id, currentActor }) {
 
   useEffect(() => {
     let active = true;
-    setReport(null); setKpis(null);
     if (selectedVersion) {
       reportingApi.version(id, selectedVersion)
         .then((value) => { if (active) setReport(value); })
@@ -122,12 +91,22 @@ function ReportsContent({ id, currentActor }) {
 
   useEffect(() => {
     let active = true;
-    setComparison(null);
     reportingApi.comparison(id)
       .then((value) => { if (active) setComparison({ value }); })
       .catch((reason) => { if (active) setComparison({ error: reason }); });
     return () => { active = false; };
   }, [id, reload, detailReload]);
+
+  function reloadReports() {
+    setLoading(true); setError(null); setPlan(null); setReport(null); setVersions([]); setNextOffset(null);
+    setSelectedVersion(''); setKpis(null); setComparison(null);
+    setReload((value) => value + 1);
+  }
+
+  function selectVersion(version) {
+    if (version === selectedVersion) return;
+    setError(null); setSelectedVersion(version); setReport(null); setKpis(null);
+  }
 
   async function loadOlder() {
     if (busy || nextOffset === null) return;
@@ -157,6 +136,7 @@ function ReportsContent({ id, currentActor }) {
       setPlan(nextPlan); setVersions(nextVersions); setNextOffset(page.hasMore ? page.items.length : null);
       const resultInPage = !archive && nextVersions.some((entry) => entry.version === result.version);
       setSelectedVersion(resultInPage ? String(result.version) : nextVersions[0]?.version.toString() ?? '');
+      setReport(null); setKpis(null); setComparison(null);
       setDetailReload((value) => value + 1);
     } catch (reason) {
       if (mounted.current) {
@@ -177,66 +157,75 @@ function ReportsContent({ id, currentActor }) {
     finally { if (mounted.current) setBusy(false); }
   }
 
-  return <main className="page-shell">
-    <header className="site-header"><div><h1>Итоговые отчёты сезона</h1><p>План: {id}</p></div>
-      <Link to={`/season-plans/${encodeURIComponent(id)}/audit-log`}>Журнал аудита сезона</Link>
-    </header>
-    {plan && <p>Состояние плана: {plan.status}</p>}
-    {loading && <p role="status">Загрузка отчётов…</p>}
-    <ReportError error={error} />
-    {error && <button type="button" disabled={busy || loading} onClick={() => setReload((value) => value + 1)}>Повторить загрузку</button>}
-    {!loading && plan && <section className="card">
-      <h2>Версии отчёта</h2>
-      {versions.length ? <label className="field">Версия отчёта
-        <select value={selectedVersion} disabled={busy} onChange={(event) => { setError(null); setSelectedVersion(event.target.value); }}>
-          {versions.map((value) => <option key={value.version} value={value.version}>Версия {value.version} — {value.status} — {value.title}</option>)}
-        </select>
-      </label> : <p>Отчётов пока нет.</p>}
-      {nextOffset !== null && <button type="button" disabled={busy} onClick={loadOlder}>Загрузить предыдущие версии</button>}
-      {selectedVersion && !report && <p role="status">Загрузка версии…</p>}
-    </section>}
-    {report && <>
-      <section className="card">
-        <h2>{report.title}</h2>
-        <p>Версия: {report.version}</p><p>Состояние отчёта: {report.status}</p>
-        <p>Создан: {report.createdAt}. Автор: {report.createdBy}.</p>
-        {report.status === 'APPROVED' && <p>Утвердил: {report.approvedBy}. Дата: {report.approvedAt}.</p>}
-        <p>Сохранённая версия доступна только для чтения. Изменение представления создаёт новую версию, не меняет этот снимок и не обновляет источники.</p>
-        <h3>Причины блокировки утверждения</h3>
-        {report.blockers.length ? <ul>{report.blockers.map((blocker) => <li key={blocker}>{blockerLabels[blocker] ?? blocker}</li>)}</ul>
-          : <p>В снимке нет причин блокировки. Актуальность источников и возможность утверждения проверяет сервер.</p>}
-        {chief && report.status === 'DRAFT' && plan?.status !== 'ARCHIVED' && <button type="button" disabled={busy || !canApprove}
-          onClick={() => runCommand(() => reportingApi.approve(id, report.id))}>Утвердить отчёт и завершить сезон</button>}
-        {report.status === 'APPROVED' && <div className="button-row">
-          <button type="button" disabled={busy} onClick={() => download('HTML')}>Скачать HTML</button>
-          <button type="button" disabled={busy} onClick={() => download('PDF')}>Скачать PDF</button>
+  const titleError = error?.errors?.title ? 'Проверьте название отчёта.' : '';
+  const titleHint = titleError || (!title.trim() ? 'Введите название новой версии.' : '');
+  return <AppShell title="Итоговые отчёты сезона" plan={plan}>
+    <div className="reports-workspace">
+      {loading && <p role="status">Загрузка отчётов…</p>}
+      <ReportError error={error} />
+      {error && <button className="report-retry" type="button" disabled={busy || loading}
+        onClick={reloadReports}>Повторить загрузку</button>}
+      {!workspace && <Link to={`/season-plans/${encodeURIComponent(id)}/audit-log`}>Журнал аудита сезона</Link>}
+      {!loading && plan && <div className="report-version-bar">
+        {versions.length ? <label className="report-version">Версия отчёта
+          <select value={selectedVersion} disabled={busy} onChange={(event) => selectVersion(event.target.value)}>
+            {versions.map((value) => <option key={value.version} value={value.version}>
+              Версия {value.version} — {reportStatusLabel(value.status)}
+            </option>)}
+          </select>
+        </label> : <p>Отчётов пока нет.</p>}
+        {nextOffset !== null && <button type="button" disabled={busy} onClick={loadOlder}>Загрузить предыдущие версии</button>}
+        {selectedVersion && !report && !error && <p role="status">Загрузка версии…</p>}
+      </div>}
+      {(report || canArchive) && <section className="card report-current" aria-label="Выбранная версия и действия">
+        {report && <>
+          <div className="report-state"><span className={`pill ${report.status === 'APPROVED' ? 'accent' : ''}`}>
+            {reportStatusLabel(report.status)}
+          </span><span>Версия {report.version}</span></div>
+          <h2 className="report-title">{report.title}</h2>
+          {reportWarnings.length > 0 && <ul id="report-approval-help" className="report-blockers">
+            {reportWarnings.map((reason) => <li key={reason}>{reason}</li>)}
+          </ul>}
+          {showApproval && <button type="button" className="primary" disabled={busy || reportWarnings.length > 0}
+            aria-describedby={reportWarnings.length ? 'report-approval-help' : undefined}
+            onClick={() => runCommand(() => reportingApi.approve(id, report.id))}>Утвердить отчёт и завершить сезон</button>}
+          {report.status === 'APPROVED' && <div className="button-row">
+            <button type="button" className="primary" disabled={busy} onClick={() => download('PDF')}>Скачать PDF</button>
+            <button type="button" disabled={busy} onClick={() => download('HTML')}>Скачать HTML</button>
+          </div>}
+        </>}
+        {canArchive && <div className="report-archive">
+          <button type="button" disabled={busy} onClick={() => runCommand(() => reportingApi.archive(id), true)}>Архивировать сезон</button>
         </div>}
-      </section>
-      <SnapshotView report={report} />
-      <PolicyResult title="KPI" result={kpis}>
-        {kpis?.value && <><p>Только значения сервера. Версия политики: {report.kpiEvidence?.policyVersion ?? 'не указана'}.</p>
-          <pre style={{ overflowX: 'auto' }}>{JSON.stringify(kpis.value, null, 2)}</pre></>}
-      </PolicyResult>
-    </>}
-    {mutable && <section className="card"><h2>Новая версия отчёта</h2>
-      <form onSubmit={(event) => { event.preventDefault(); if (title.trim()) runCommand(() => reportingApi.generate(id, title.trim())); }}>
-        <label className="field">Название новой версии<input required value={title} disabled={busy} onChange={(event) => setTitle(event.target.value)} /></label>
-        <div className="button-row">
-          <button type="submit" disabled={busy || !title.trim()}>Сформировать новую версию</button>
-          <button type="button" disabled={busy || !title.trim() || !report}
-            onClick={() => runCommand(() => reportingApi.present(id, report.id, title.trim()))}>Создать версию представления</button>
-        </div>
-      </form>
-    </section>}
-    {canArchive && <section className="card"><h2>Архивирование</h2>
-      <p>Отдельная команда после завершения сезона. Архив доступен только для чтения.</p>
-      <button type="button" disabled={busy} onClick={() => runCommand(() => reportingApi.archive(id), true)}>Архивировать сезон</button>
-    </section>}
-    {plan && <PolicyResult title="Сравнение сезонов" result={comparison}>
-      {comparison?.value && (comparison.value.length ? <ul>{comparison.value.map((value) => <li key={`${value.seasonPlanId}:${value.id}`}>
-        {value.title} — план {value.seasonPlanId}, версия {value.version}, {value.status}, каталог {value.snapshot.catalogVersion}, утверждён {value.approvedAt}
-      </li>)}</ul> : <p>Сервер не выбрал сезоны для сравнения.</p>)}
-    </PolicyResult>}
-    {busy && <p role="status">Выполнение операции…</p>}
-  </main>;
+        {report && <p className="report-meta">
+          Создан: <time dateTime={report.createdAt}>{formatDateTime(report.createdAt)}</time>
+          {report.approvedAt && <> · Утверждение: <time dateTime={report.approvedAt}>{formatDateTime(report.approvedAt)}</time></>}
+        </p>}
+      </section>}
+      {mutable && <details className="report-disclosure" open={!selectedVersion || undefined}>
+        <summary>Новая версия отчёта</summary>
+        <form className="report-new-version" onSubmit={(event) => {
+          event.preventDefault();
+          if (title.trim()) runCommand(() => reportingApi.generate(id, title.trim()));
+        }}>
+          <label className="field" htmlFor="report-title">Название новой версии</label>
+          <input id="report-title" required value={title} disabled={busy} aria-invalid={Boolean(titleError) || undefined}
+            aria-describedby={titleHint ? 'report-title-hint' : undefined}
+            onChange={(event) => { if (titleError) setError(null); setTitle(event.target.value); }} />
+          {titleHint && <p className={titleError ? 'report-validation' : 'report-meta'} id="report-title-hint">{titleHint}</p>}
+          <div className="button-row">
+            <button type="submit" className="primary" disabled={busy || !title.trim()}>Сформировать новую версию</button>
+            {report && <button type="button" disabled={busy || !title.trim()}
+              onClick={() => runCommand(() => reportingApi.present(id, report.id, title.trim()))}>Создать версию представления</button>}
+          </div>
+        </form>
+      </details>}
+      {busy && <p role="status">Выполнение операции…</p>}
+      {report && <>
+        <ReportSnapshot key={report.version} snapshot={report.snapshot} />
+        <ReportKpis result={kpis} />
+      </>}
+      {plan && <ReportComparison result={comparison} />}
+    </div>
+  </AppShell>;
 }

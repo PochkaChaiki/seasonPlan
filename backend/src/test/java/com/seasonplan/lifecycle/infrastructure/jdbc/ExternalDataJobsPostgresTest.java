@@ -1,13 +1,22 @@
 package com.seasonplan.lifecycle.infrastructure.jdbc;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.seasonplan.audit.api.AuditTrail;
 import com.seasonplan.notification.api.NotificationOutbox;
-import com.seasonplan.season.api.*;
-import java.time.*;
-import java.util.*;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.SeasonFacts;
+import com.seasonplan.season.api.SeasonQueries;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -16,7 +25,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.*;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -62,7 +72,11 @@ class ExternalDataJobsPostgresTest {
   private UUID plan() {
     UUID id = UUID.randomUUID();
     jdbc.update(
-        "insert into season_plans(id,season_type,status,natural_phenomenon_parameters,target_climate_metrics,created_by,updated_by) values (?,'SPRING','ACTIVE','{}'::jsonb,'{}'::jsonb,'test','test')",
+        "insert into "
+            + "season_plans(id,season_type,status,"
+            + "natural_phenomenon_parameters,target_climate_metrics,"
+            + "created_by,updated_by) values "
+            + "(?,'SPRING','ACTIVE','{}'::jsonb,'{}'::jsonb,'test','test')",
         id);
     return id;
   }

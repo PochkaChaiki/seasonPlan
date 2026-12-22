@@ -2,16 +2,23 @@ package com.seasonplan.reporting.adapter.out.export;
 
 import com.seasonplan.reporting.application.port.SeasonReportExporter;
 import com.seasonplan.reporting.domain.SeasonReport;
-import java.io.*;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import org.apache.pdfbox.pdmodel.*;
-import org.apache.pdfbox.pdmodel.font.*;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDType0Font;
 
 /** Renders stored approved facts only. No policy formula or live query is hidden in export. */
 public final class SnapshotReportExporter implements SeasonReportExporter {
+  /** Renders the snapshot report exporter. */
   public byte[] render(SeasonReport report, String format) {
-    if (report.status() != SeasonReport.Status.APPROVED)
+    if (report.status() != SeasonReport.Status.APPROVED) {
       throw new IllegalArgumentException("approved report required");
+    }
     var lines =
         new java.util.ArrayList<>(
             java.util.List.of(
@@ -30,7 +37,7 @@ public final class SnapshotReportExporter implements SeasonReportExporter {
     if (report.kpiEvidence() != null) {
       var kpis = report.kpiEvidence();
       lines.add("KPI policy " + kpis.policyVersion());
-      for (var value : kpis.values().roleKpis())
+      for (var value : kpis.values().roleKpis()) {
         lines.add(
             "Role KPI "
                 + value.role()
@@ -40,15 +47,21 @@ public final class SnapshotReportExporter implements SeasonReportExporter {
                 + value.value().toPlainString()
                 + " "
                 + value.unit());
+      }
     }
     if ("html".equals(format)) {
       StringBuilder html =
           new StringBuilder(
-              "<!doctype html><html><head><meta charset=\"UTF-8\"><title>Season report</title></head><body>");
-      for (String line : lines) html.append("<p>").append(escape(line)).append("</p>");
+              "<!doctype html><html><head><meta "
+                  + "charset=\"UTF-8\"><title>Season report</title></head><body>");
+      for (String line : lines) {
+        html.append("<p>").append(escape(line)).append("</p>");
+      }
       return html.append("</body></html>").toString().getBytes(StandardCharsets.UTF_8);
     }
-    if (!"pdf".equals(format)) throw new IllegalArgumentException("unsupported report format");
+    if (!"pdf".equals(format)) {
+      throw new IllegalArgumentException("unsupported report format");
+    }
     try (PDDocument doc = new PDDocument();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
       // PDFBox redistributes Liberation Sans under its bundled font license. Embed it from
@@ -57,7 +70,9 @@ public final class SnapshotReportExporter implements SeasonReportExporter {
       try (InputStream resource =
           SnapshotReportExporter.class.getResourceAsStream(
               "/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf")) {
-        if (resource == null) throw new IllegalStateException("bundled report font unavailable");
+        if (resource == null) {
+          throw new IllegalStateException("bundled report font unavailable");
+        }
         font = PDType0Font.load(doc, resource, true);
       }
       java.util.List<String> wrapped = new java.util.ArrayList<>();

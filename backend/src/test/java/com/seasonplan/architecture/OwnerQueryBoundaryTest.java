@@ -2,8 +2,11 @@ package com.seasonplan.architecture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.*;
-import java.util.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
@@ -19,18 +22,22 @@ class OwnerQueryBoundaryTest {
     var declarations = Pattern.compile("(?:interface|class)\\s+(\\w*Repository)\\b");
     for (Path file : files) {
       var matcher = declarations.matcher(Files.readString(file));
-      while (matcher.find())
+      while (matcher.find()) {
         repositoryOwners.put(matcher.group(1), root.relativize(file).getName(0).toString());
+      }
     }
     for (Path file : files) {
       String owner = root.relativize(file).getName(0).toString();
-      if (owner.equals("bootstrap")) continue;
+      if (owner.equals("bootstrap")) {
+        continue;
+      }
       String source = Files.readString(file);
       for (var repository : repositoryOwners.entrySet()) {
-        if (!repository.getValue().equals(owner))
+        if (!repository.getValue().equals(owner)) {
           assertThat(Pattern.compile("\\b" + repository.getKey() + "\\b").matcher(source).find())
               .as(file + " references foreign " + repository.getKey())
               .isFalse();
+        }
       }
     }
   }

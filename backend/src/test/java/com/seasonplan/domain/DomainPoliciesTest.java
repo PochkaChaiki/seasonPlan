@@ -1,20 +1,38 @@
 package com.seasonplan.domain;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.identity.api.UserAdministrationException;
 import com.seasonplan.identity.domain.AccountAdministrationPolicy;
 import com.seasonplan.monitoring.domain.ClimateMetric;
-import com.seasonplan.pollen.domain.*;
+import com.seasonplan.pollen.domain.PollenConsumptionPolicy;
+import com.seasonplan.pollen.domain.PollenReservation;
+import com.seasonplan.pollen.domain.PollenUsage;
 import com.seasonplan.reference.api.MetricDefinition;
 import com.seasonplan.reference.domain.ExecutionRuleSnapshot;
 import com.seasonplan.ritual.domain.RitualReadinessPolicy;
-import com.seasonplan.season.domain.*;
-import com.seasonplan.shared.domain.*;
-import com.seasonplan.work.domain.*;
+import com.seasonplan.season.domain.ChecklistItem;
+import com.seasonplan.season.domain.SeasonPlan;
+import com.seasonplan.season.domain.SeasonPlanPolicy;
+import com.seasonplan.season.domain.SeasonPlanStatus;
+import com.seasonplan.shared.domain.DomainValidationException;
+import com.seasonplan.shared.domain.TimeWindow;
+import com.seasonplan.work.domain.AssignmentStatus;
+import com.seasonplan.work.domain.FairyAssignment;
+import com.seasonplan.work.domain.MagicTask;
+import com.seasonplan.work.domain.MagicTaskStatus;
+import com.seasonplan.work.domain.TaskPreparationPolicy;
 import java.math.BigDecimal;
-import java.time.*;
-import java.util.*;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /** Domain decisions execute without Spring, repositories, HTTP, clocks or mocks. */
@@ -54,7 +72,8 @@ class DomainPoliciesTest {
 
   @Test
   void assignedTaskCannotCompleteWithoutTimestampedCompatibleEvidence() {
-    MagicTask task = task(MagicTaskStatus.READY), completed = task(MagicTaskStatus.COMPLETED);
+    MagicTask task = task(MagicTaskStatus.READY);
+    MagicTask completed = task(MagicTaskStatus.COMPLETED);
     var legacy =
         new FairyAssignment(
             UUID.randomUUID(), task.id(), "fairy", "LEAD", "WATER", AssignmentStatus.CONFIRMED);
@@ -150,7 +169,8 @@ class DomainPoliciesTest {
             () -> AccountAdministrationPolicy.requireCurrentPassword("password", "hash", false))
         .isInstanceOf(UserAdministrationException.class);
     var definition = ClimateMetric.definitionFor("temperature", "CELSIUS");
-    UUID id = UUID.randomUUID(), plan = UUID.randomUUID();
+    UUID id = UUID.randomUUID();
+    UUID plan = UUID.randomUUID();
     var metric =
         new ClimateMetric(
             id,
@@ -307,8 +327,11 @@ class DomainPoliciesTest {
 
   private static void assertEligibility(
       org.assertj.core.api.ThrowableAssert.ThrowingCallable operation, boolean allowed) {
-    if (allowed) assertThatCode(operation).doesNotThrowAnyException();
-    else assertThatThrownBy(operation).isInstanceOf(DomainValidationException.class);
+    if (allowed) {
+      assertThatCode(operation).doesNotThrowAnyException();
+    } else {
+      assertThatThrownBy(operation).isInstanceOf(DomainValidationException.class);
+    }
   }
 
   @Test

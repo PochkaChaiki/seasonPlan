@@ -10,6 +10,7 @@ import java.util.UUID;
 public final class PollenResourceEvidenceSource implements ResourceEvidenceSource {
   private final PollenOperations pollen;
 
+  /** Creates a pollen resource evidence source with the supplied pollen. */
   public PollenResourceEvidenceSource(PollenOperations pollen) {
     this.pollen = pollen;
   }

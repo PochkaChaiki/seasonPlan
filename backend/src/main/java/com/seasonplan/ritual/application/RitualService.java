@@ -31,6 +31,7 @@ public class RitualService {
   private final Clock clock;
   private final com.seasonplan.season.api.EmergencyRestrictions emergency;
 
+  /** Creates a ritual service with its required collaborators. */
   public RitualService(
       SeasonQueries seasons,
       SeasonLifecycle lifecycle,
@@ -52,6 +53,7 @@ public class RitualService {
         com.seasonplan.season.api.EmergencyRestrictions.unconfigured());
   }
 
+  /** Creates a ritual service with its required collaborators. */
   public RitualService(
       SeasonQueries seasons,
       SeasonLifecycle lifecycle,
@@ -73,6 +75,7 @@ public class RitualService {
     this.clock = clock;
   }
 
+  /** Starts the ritual. */
   public RitualSession start(UUID planId, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.START_RITUAL);
     return transactions.execute(
@@ -102,6 +105,7 @@ public class RitualService {
         });
   }
 
+  /** Records the event. */
   public RitualSession recordEvent(
       UUID id, String type, String payload, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.RECORD_RITUAL_EVENT);
@@ -132,6 +136,7 @@ public class RitualService {
         });
   }
 
+  /** Finishes the ritual. */
   public RitualSession finish(
       UUID id, String failureCode, String failureMessage, ActorRole role, String actorId) {
     return finishAuthorized(
@@ -143,6 +148,7 @@ public class RitualService {
         (plan, session) -> "LEGACY_EDUCATIONAL_COMPLETION");
   }
 
+  /** Finishes the authorized. */
   public RitualSession finishAuthorized(
       UUID id,
       String failureCode,
@@ -159,8 +165,9 @@ public class RitualService {
           SeasonFacts plan = seasons.get(session.seasonPlanId());
           RitualPolicy.requireFinishable(plan.status(), failureCode);
           String policyVersion = authority.apply(plan, session);
-          if (policyVersion == null || policyVersion.isBlank())
+          if (policyVersion == null || policyVersion.isBlank()) {
             throw new IllegalArgumentException("completion evidence version required");
+          }
           var check =
               RitualPolicy.needsReadiness(failureCode) ? readiness.inspect(plan.id()) : null;
           boolean critical =

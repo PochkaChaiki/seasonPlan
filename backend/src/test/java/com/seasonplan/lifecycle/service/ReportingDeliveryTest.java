@@ -1,6 +1,7 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -214,9 +215,11 @@ class ReportingDeliveryTest {
           .contains("Обязательнаяработа:Проверитьклимат<безопасно>")
           .contains(title.replaceAll("\\s+", ""))
           .doesNotContain("[U+");
-      for (var page : pdf.getPages())
-        for (var name : page.getResources().getFontNames())
+      for (var page : pdf.getPages()) {
+        for (var name : page.getResources().getFontNames()) {
           assertThat(page.getResources().getFont(name).isEmbedded()).isTrue();
+        }
+      }
     }
   }
 

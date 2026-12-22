@@ -23,22 +23,23 @@ for (const pendingReservation of [false, true]) {
       const api = await installSyntheticApi(participant, 'FAIRY_PARTICIPANT', {
         status: 'APPROVED', prerequisites: 'eligible', assignmentState, pendingReservation
       });
+      const initialRead = page.waitForResponse(response => response.url().endsWith(`/api${planPath}/readiness`));
       await page.goto(`${planPath}/preparation`);
+      expect((await (await initialRead).json()).errors).toHaveProperty(`assignment:${taskId}`);
       const ready = page.getByRole('button', { name: 'Подтвердить готовность', exact: true });
-      const blocker = page.getByRole('alert').filter({ hasText: `assignment:${taskId}` });
-      await expect(blocker.getByText(`assignment:${taskId}`, { exact: true })).toBeVisible();
-      // This is the actual server message, not a clearer invented translation.
-      await expect(blocker).toContainText('readiness requirement is not satisfied');
+      const blocker = page.getByText('Для каждой задачи подтвердите назначение исполнителя с нужным талантом.', { exact: true });
+      await expect(blocker).toBeVisible();
+      await expect(ready).toHaveAccessibleDescription(/подтвердите назначение исполнителя/);
       await expect(ready).toBeDisabled();
       expect(coordinator.writes).toEqual([]);
 
       await participant.goto(`${planPath}/tasks`);
       const row = participant.getByRole('row').filter({ hasText: 'Подготовить северную поляну' });
-      await expect(row).toContainText('PROPOSED');
-      await row.getByRole('button', { name: `Подтвердить моё участие ${assignmentId}`, exact: true }).click();
+      await expect(row).toContainText('Предложено');
+      await row.getByRole('button', { name: 'Подтвердить моё участие', exact: true }).click();
       await expect(participant.getByRole('status')).toHaveText('Участие подтверждено');
-      await expect(row).toContainText('CONFIRMED');
-      await expect(row).toContainText('Подтверждено: 2027-03-01T12:00:00Z');
+      await expect(row).toContainText('Подтверждено');
+      await expect(row).toContainText('Подтверждено: 01.03.2027, 12:00 (UTC)');
       expect(api.writes).toEqual([{ path: `/tasks/${taskId}/assignments/${assignmentId}/confirm`,
         body: null, csrf: 'synthetic-csrf' }]);
       // The coordinator must explicitly reread; isolated UI state is not pushed.
@@ -51,7 +52,7 @@ for (const pendingReservation of [false, true]) {
       await expect(blocker).toHaveCount(0);
       if (pendingReservation) {
         expect(result).toEqual({ ready: false, errors: { 'pollen-confirmed': ['readiness requirement is not satisfied'] } });
-        await expect(page.getByRole('alert')).toContainText('pollen-confirmed');
+        await expect(page.getByText('Резерв пыльцы для текущего плана не подтверждён.', { exact: true })).toBeVisible();
         await expect(ready).toBeDisabled();
       } else {
         expect(result).toEqual({ ready: true, errors: {} });
@@ -72,22 +73,25 @@ test('UR-03 ordinary, error and blocked preparation states have distinct painted
   await installSyntheticApi(page, 'TALENT_COORDINATOR', {
     status: 'APPROVED', prerequisites: 'eligible', assignmentState
   });
+  let reject = true;
+  await page.route(`**/api${planPath}/readiness`, route => reject
+    ? route.fulfill({ status: 503, json: { message: 'Не удалось прочитать готовность.' } }) : route.fallback());
   await page.goto(`${planPath}/preparation`);
-  const ordinary = page.getByText('Статус плана: APPROVED', { exact: true });
-  const error = page.getByRole('alert').filter({ hasText: `assignment:${taskId}` });
-  const blocked = page.getByText('Переход заблокирован до подтверждения всех условий сервером.', { exact: true });
+  const ordinary = page.getByText('Статус плана: Утверждён', { exact: true });
+  const error = page.getByRole('alert');
+  const blocked = page.getByRole('button', { name: 'Подтвердить готовность', exact: true });
   for (const locator of [ordinary, error, blocked]) await expect(locator).toBeVisible();
   const paints = await Promise.all([ordinary, error, blocked].map(locator => locator.evaluate(paint)));
   expect(paints[0]).not.toEqual(paints[1]);
   expect(paints[0]).not.toEqual(paints[2]);
   expect(paints[1]).not.toEqual(paints[2]);
-  const ready = page.getByRole('button', { name: 'Подтвердить готовность', exact: true });
+  const ready = blocked;
   await expect(ready).toBeDisabled();
   const disabledPaint = await ready.evaluate(paint);
+  reject = false;
   assignmentState.confirmed = true;
   await page.getByRole('button', { name: 'Проверить готовность', exact: true }).click();
   await expect(ready).toBeEnabled();
-  await expect(blocked).toHaveCount(0);
   await expect(error).toHaveCount(0);
   expect(await ready.evaluate(paint)).not.toEqual(disabledPaint);
 });
@@ -112,23 +116,15 @@ for (const [actualGrams, thresholds] of [[79.999, []], [80, ['80']], [100, ['80'
     }
     await page.goto(`${planPath}/pollen`);
     const usage = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Фактический расход', exact: true }) });
-    await expect(usage.getByText(`Расход: ${actualGrams} / 100 г · synthetic-v1`, { exact: true })).toBeVisible();
+    const ordinary = usage.getByText(`Расход: ${String(actualGrams).replace('.', ',')} / 100 г`, { exact: true });
+    await expect(ordinary).toBeVisible();
     // Notification messages cannot prove that the pollen page derives an indicator.
     // No invented server percentage/indicator fields are supplied by the fixture.
-    const ordinary = usage.getByText(`Расход: ${actualGrams} / 100 г · synthetic-v1`, { exact: true });
-    if (!thresholds.length) {
-      await expect(usage.getByText(/80\s*%|100\s*%|свыше|превыш/i)).toHaveCount(0);
-      await expect(usage.getByRole('alert')).toHaveCount(0);
-    }
-    for (const threshold of thresholds) {
-      const label = threshold === 'OVER_100' ? /свыше\s*100\s*%|превыш|OVER_100/i : new RegExp(`${threshold}\\s*%`);
-      const indicator = usage.getByText(label).first();
-      await expect.soft(indicator, `Usage-derived ${threshold} indicator must be visible outside the inbox`).toBeVisible({ timeout: 1500 });
-      if (await indicator.count() === 1) {
-        expect(await indicator.evaluate(paint), 'Threshold indicator must differ visually from ordinary usage text')
-          .not.toEqual(await ordinary.evaluate(paint));
-      }
-    }
+    const label = { 80: 'Израсходовано не менее 80%', 100: 'Резерв исчерпан', OVER_100: 'Резерв превышен' };
+    const indicator = usage.getByRole('status');
+    await expect(indicator).toHaveText(label[thresholds.at(-1)] ?? 'Резерв расходуется');
+    expect(await indicator.evaluate(paint), 'Usage indicator must differ visually from ordinary text')
+      .not.toEqual(await ordinary.evaluate(paint));
     expect(api.writes).toEqual([]);
     expect(api.fixtures.plan.id).toBe(planId);
   });

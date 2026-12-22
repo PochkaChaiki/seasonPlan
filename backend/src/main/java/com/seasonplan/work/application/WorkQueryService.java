@@ -13,6 +13,7 @@ public final class WorkQueryService implements WorkQueries {
   private final MagicTaskRepository tasks;
   private final FairyAssignmentRepository assignments;
 
+  /** Creates a work query service from the supplied tasks and assignments. */
   public WorkQueryService(MagicTaskRepository tasks, FairyAssignmentRepository assignments) {
     this.tasks = tasks;
     this.assignments = assignments;

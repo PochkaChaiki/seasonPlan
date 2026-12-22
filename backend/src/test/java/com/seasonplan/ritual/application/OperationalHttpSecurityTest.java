@@ -1,18 +1,38 @@
 package com.seasonplan.ritual.application;
 
-import static org.mockito.Mockito.*;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.argThat;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.seasonplan.bootstrap.SecurityConfiguration;
-import com.seasonplan.identity.adapter.out.spring.*;
-import com.seasonplan.monitoring.api.*;
-import com.seasonplan.pollen.api.*;
-import com.seasonplan.response.api.*;
-import com.seasonplan.ritual.api.*;
-import com.seasonplan.workflows.adapter.in.web.*;
-import java.util.*;
+import com.seasonplan.identity.adapter.out.spring.LocalUserDetails;
+import com.seasonplan.identity.adapter.out.spring.SecurityCurrentActorProvider;
+import com.seasonplan.monitoring.api.MetricIngestion;
+import com.seasonplan.pollen.api.PollenOperations;
+import com.seasonplan.pollen.api.PollenPolicyUnavailableException;
+import com.seasonplan.pollen.api.PollenResources;
+import com.seasonplan.response.api.ResponseCommands;
+import com.seasonplan.ritual.api.RitualCommands;
+import com.seasonplan.ritual.api.RitualQueries;
+import com.seasonplan.workflows.adapter.in.web.MetricController;
+import com.seasonplan.workflows.adapter.in.web.PollenExecutionController;
+import com.seasonplan.workflows.adapter.in.web.PollenResourceController;
+import com.seasonplan.workflows.adapter.in.web.ReferenceController;
+import com.seasonplan.workflows.adapter.in.web.ReportingController;
+import com.seasonplan.workflows.adapter.in.web.ResponseController;
+import com.seasonplan.workflows.adapter.in.web.RitualController;
+import com.seasonplan.workflows.adapter.in.web.SeasonControlController;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -51,6 +71,8 @@ class OperationalHttpSecurityTest {
   @MockBean com.seasonplan.reference.api.ReferenceData references;
   @MockBean RitualCommands ritual;
   @MockBean RitualQueries rituals;
+  @MockBean com.seasonplan.workflows.adapter.in.web.PlanReadAccess readAccess;
+
   @MockBean MetricIngestion metrics;
   @MockBean ResponseCommands response;
   @MockBean PollenOperations pollen;
@@ -127,8 +149,9 @@ class OperationalHttpSecurityTest {
                 .content(body))
         .andExpect(status().isForbidden());
     verify(ritual).start(any(), argThat(a -> a.userId().equals(principal.userId())));
-    for (String route : List.of("measurements", "response-history", "pollen-usage"))
+    for (String route : List.of("measurements", "response-history", "pollen-usage")) {
       mvc.perform(get("/season-plans/{id}/" + route, plan)).andExpect(status().isUnauthorized());
+    }
   }
 
   @Test
@@ -148,7 +171,9 @@ class OperationalHttpSecurityTest {
 
   @Test
   void resourceAndSeasonControlRoutesUseSessionAuthorityAndFailClosed() throws Exception {
-    UUID plan = UUID.randomUUID(), operation = UUID.randomUUID(), token = UUID.randomUUID();
+    UUID plan = UUID.randomUUID();
+    UUID operation = UUID.randomUUID();
+    UUID token = UUID.randomUUID();
     var principal =
         new LocalUserDetails(
             UUID.randomUUID(), "operator", "Operator", "hash", true, false, Set.of());

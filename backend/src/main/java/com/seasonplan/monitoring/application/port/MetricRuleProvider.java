@@ -6,13 +6,16 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.UUID;
 
+/** Supplies metric rule to callers. */
 public interface MetricRuleProvider {
+  /** Metric rule for metric rule provider. */
   public record MetricRule(
       BigDecimal target,
       BigDecimal tolerance,
       String version,
       String owner,
       Duration responseTime) {
+    /** Initializes the metric rule and validates its inputs. */
     public MetricRule {
       ClimateMetric.score(target, target, tolerance);
       if (version == null
@@ -27,5 +30,6 @@ public interface MetricRuleProvider {
     }
   }
 
+  /** Resolves the metric rule for the supplied metric. */
   MetricRule forMetric(UUID planId, MetricDefinition metric);
 }

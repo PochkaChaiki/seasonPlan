@@ -2,7 +2,8 @@ package com.seasonplan.architecture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
 class SeasonQueryBoundaryTest {
@@ -13,7 +14,9 @@ class SeasonQueryBoundaryTest {
     try (var files = Files.walk(root)) {
       for (Path file : files.filter(p -> p.toString().endsWith(".java")).toList()) {
         String module = root.relativize(file).getName(0).toString();
-        if (module.equals("season") || module.equals("bootstrap")) continue;
+        if (module.equals("season") || module.equals("bootstrap")) {
+          continue;
+        }
         assertThat(Files.readString(file))
             .as(file.toString())
             .doesNotContain(

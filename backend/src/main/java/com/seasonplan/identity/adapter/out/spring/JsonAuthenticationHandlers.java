@@ -8,9 +8,11 @@ import org.springframework.http.MediaType;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 
+/** Model for JSON authentication handlers. */
 public final class JsonAuthenticationHandlers {
   private JsonAuthenticationHandlers() {}
 
+  /** Returns the success. */
   public static AuthenticationSuccessHandler success(ObjectMapper mapper) {
     return (request, response, authentication) -> {
       LocalUserDetails user = (LocalUserDetails) authentication.getPrincipal();
@@ -32,6 +34,7 @@ public final class JsonAuthenticationHandlers {
     };
   }
 
+  /** Returns the failure. */
   public static AuthenticationFailureHandler failure(ObjectMapper mapper) {
     return (request, response, exception) ->
         write(
@@ -41,6 +44,7 @@ public final class JsonAuthenticationHandlers {
             Map.of("code", "INVALID_CREDENTIALS", "message", "Invalid credentials"));
   }
 
+  /** Writes the response. */
   public static void write(
       HttpServletResponse response, int status, ObjectMapper mapper, Object value)
       throws IOException {

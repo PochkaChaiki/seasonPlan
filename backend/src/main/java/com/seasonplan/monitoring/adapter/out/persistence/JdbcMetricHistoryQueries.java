@@ -17,13 +17,14 @@ import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/** PostgreSQL implementation of the metric history queries contract. */
 @Repository
 public class JdbcMetricHistoryQueries implements MetricHistoryQueries {
   private static final String COLUMNS =
       """
-            select m.*, e.territory, e.source_version, e.received_at as evidence_received_at,
-                   e.actor_id, e.target_revision, e.rule_version, e.policy_version
-            """;
+      select m.*, e.territory, e.source_version, e.received_at as evidence_received_at,
+             e.actor_id, e.target_revision, e.rule_version, e.policy_version
+      """;
   private static final String CATALOG_KEYS =
       Arrays.stream(MetricDefinition.values())
           .map(MetricDefinition::key)
@@ -31,6 +32,7 @@ public class JdbcMetricHistoryQueries implements MetricHistoryQueries {
 
   private final JdbcTemplate jdbc;
 
+  /** Creates JDBC metric history queries with the supplied JDBC. */
   public JdbcMetricHistoryQueries(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
   }
@@ -38,14 +40,12 @@ public class JdbcMetricHistoryQueries implements MetricHistoryQueries {
   @Override
   public QueryPage<Item> history(UUID planId, Filter filter, QueryPage.Request page) {
     ExecutionJdbcSupport.requireCanonical(jdbc, "climate_metrics", "season_plan_id", planId);
-    var query =
-        new JdbcPage(
-            COLUMNS
-                + """
-                from climate_metrics m left join measurement_evidence e on e.metric_id = m.id
-                where m.canonical and m.season_plan_id = ?
-                """,
-            planId);
+    String historySql =
+        """
+        from climate_metrics m left join measurement_evidence e on e.metric_id = m.id
+        where m.canonical and m.season_plan_id = ?
+        """;
+    var query = new JdbcPage(COLUMNS + historySql, planId);
     query.filter("m.metric_key = ?", filter.metric() == null ? null : filter.metric().key());
     query.filter("e.territory = ?", filter.territory());
     query.filter(
@@ -57,22 +57,18 @@ public class JdbcMetricHistoryQueries implements MetricHistoryQueries {
   @Override
   public List<Item> latestByMetric(UUID planId) {
     ExecutionJdbcSupport.requireCanonical(jdbc, "climate_metrics", "season_plan_id", planId);
-    return List.copyOf(
-        jdbc.query(
-            COLUMNS
-                + """
-                from unnest(string_to_array(?, ',')) as key(value)
-                cross join lateral (
-                    select * from climate_metrics
-                     where canonical and season_plan_id = ? and metric_key = key.value
-                     order by measured_at desc, id desc limit 1
-                ) m
-                left join measurement_evidence e on e.metric_id = m.id
-                order by m.metric_key
-                """,
-            this::item,
-            CATALOG_KEYS,
-            planId));
+    String latestSql =
+        """
+        from unnest(string_to_array(?, ',')) as key(value)
+        cross join lateral (
+            select * from climate_metrics
+             where canonical and season_plan_id = ? and metric_key = key.value
+             order by measured_at desc, id desc limit 1
+        ) m
+        left join measurement_evidence e on e.metric_id = m.id
+        order by m.metric_key
+        """;
+    return List.copyOf(jdbc.query(COLUMNS + latestSql, this::item, CATALOG_KEYS, planId));
   }
 
   private Item item(ResultSet rs, int row) throws SQLException {

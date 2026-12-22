@@ -1,23 +1,32 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.seasonplan.monitoring.application.MetricQueryService;
 import com.seasonplan.response.application.ResponseQueryService;
 import com.seasonplan.ritual.application.RitualQueryService;
 import com.seasonplan.ritual.domain.RitualSession;
 import com.seasonplan.work.application.WorkQueryService;
-import com.seasonplan.work.application.port.*;
-import com.seasonplan.work.domain.*;
+import com.seasonplan.work.application.port.FairyAssignmentRepository;
+import com.seasonplan.work.application.port.MagicTaskRepository;
+import com.seasonplan.work.domain.AssignmentStatus;
+import com.seasonplan.work.domain.FairyAssignment;
+import com.seasonplan.work.domain.MagicTask;
+import com.seasonplan.work.domain.MagicTaskStatus;
 import java.time.Instant;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class OwnerQueryServiceTest {
   @Test
   void workQueriesDetachMutableTasksAssignmentsAndRepositoryLists() {
-    UUID plan = UUID.randomUUID(), taskId = UUID.randomUUID();
+    UUID plan = UUID.randomUUID();
+    UUID taskId = UUID.randomUUID();
     var task =
         new MagicTask("title", "description", "talent", null, MagicTaskStatus.READY, "WEATHER");
     task.setId(taskId);
@@ -35,8 +44,8 @@ class OwnerQueryServiceTest {
     when(tasks.findBySeasonPlanId(plan)).thenReturn(taskRows);
     when(assignments.findByMagicTaskId(taskId)).thenReturn(assignmentRows);
     var queries = new WorkQueryService(tasks, assignments);
-    var facts = queries.tasksForPlan(plan);
-    var attached = queries.assignmentsForTask(taskId);
+    final var facts = queries.tasksForPlan(plan);
+    final var attached = queries.assignmentsForTask(taskId);
     task.updateFrom(new MagicTask("changed", "", "other", null, MagicTaskStatus.TODO, "POLLEN"));
     when(assignment.role()).thenReturn("OTHER");
     taskRows.clear();
@@ -86,9 +95,9 @@ class OwnerQueryServiceTest {
     when(actionPort.forPlan(f.plan.id())).thenReturn(actionRows);
     when(metricPort.forPlan(f.plan.id())).thenReturn(metricRows);
     var response = new ResponseQueryService(incidentPort, actionPort);
-    var incidents = response.incidentsForPlan(f.plan.id());
-    var actions = response.correctionsForPlan(f.plan.id());
-    var metrics = new MetricQueryService(metricPort).forPlan(f.plan.id());
+    final var incidents = response.incidentsForPlan(f.plan.id());
+    final var actions = response.correctionsForPlan(f.plan.id());
+    final var metrics = new MetricQueryService(metricPort).forPlan(f.plan.id());
     incidentRows.clear();
     actionRows.clear();
     metricRows.clear();
@@ -124,7 +133,7 @@ class OwnerQueryServiceTest {
             null,
             null);
     f.sessions.put(session.id(), session);
-    var result = new RitualQueryService(f.ritualPort).forPlan(f.plan.id());
+    final var result = new RitualQueryService(f.ritualPort).forPlan(f.plan.id());
     participants.clear();
     events.clear();
     f.sessions.clear();
@@ -147,7 +156,9 @@ class OwnerQueryServiceTest {
             com.seasonplan.response.domain.MagicIncident.class,
             com.seasonplan.response.domain.CorrectionAction.class,
             RitualSession.class,
-            com.seasonplan.monitoring.domain.ClimateMetric.class)) assertImmutableValue(type);
+            com.seasonplan.monitoring.domain.ClimateMetric.class)) {
+      assertImmutableValue(type);
+    }
   }
 
   private void assertImmutableValue(Class<?> type) {
@@ -159,13 +170,17 @@ class OwnerQueryServiceTest {
                 Instant.class,
                 java.time.LocalDateTime.class,
                 java.math.BigDecimal.class)
-            .contains(type)) return;
+            .contains(type)) {
+      return;
+    }
     assertThat(type.isRecord()).as(type.getName()).isTrue();
     for (var component : type.getRecordComponents()) {
       if (component.getType() == List.class) {
         var generic = (java.lang.reflect.ParameterizedType) component.getGenericType();
         assertImmutableValue((Class<?>) generic.getActualTypeArguments()[0]);
-      } else assertImmutableValue(component.getType());
+      } else {
+        assertImmutableValue(component.getType());
+      }
     }
   }
 }

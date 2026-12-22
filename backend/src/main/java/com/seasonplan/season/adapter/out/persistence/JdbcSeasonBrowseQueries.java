@@ -19,17 +19,19 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/** PostgreSQL implementation of the season browse queries contract. */
 @Repository
 public class JdbcSeasonBrowseQueries implements SeasonBrowseQueries {
   private static final String SUMMARY =
       """
-            select id, season_type, status, created_by, updated_by, created_at, updated_at, material_revision
-              from season_plans s
-            """;
+      select id, season_type, status, created_by, updated_by, created_at, updated_at, material_revision
+        from season_plans s
+      """;
 
   private final JdbcTemplate jdbc;
   private final ObjectMapper mapper;
 
+  /** Creates JDBC season browse queries from the supplied JDBC and mapper. */
   public JdbcSeasonBrowseQueries(JdbcTemplate jdbc, ObjectMapper mapper) {
     this.jdbc = jdbc;
     this.mapper = mapper;
@@ -68,13 +70,18 @@ public class JdbcSeasonBrowseQueries implements SeasonBrowseQueries {
     }
     query.filter("status = ?", filter.status() == null ? null : filter.status().name());
     query.filter(
-        "exists (select 1 from season_plan_target_territories t where t.season_plan_id = s.id and lower(trim(t.territory)) = lower(?))",
+        "exists (select 1 from season_plan_target_territories t where "
+            + "t.season_plan_id = s.id and lower(trim(t.territory)) = "
+            + "lower(?))",
         filter.territory());
     query.filter("created_by = ?", filter.user());
     if (filter.q() != null) {
       var term = literalContains(filter.q());
       query.filter(
-          "(s.id::text like lower(?) escape '!' or lower(season_type) like lower(?) escape '!' or exists (select 1 from season_plan_target_territories t where t.season_plan_id = s.id and lower(t.territory) like lower(?) escape '!'))",
+          "(s.id::text like lower(?) escape '!' or lower(season_type) "
+              + "like lower(?) escape '!' or exists (select 1 from "
+              + "season_plan_target_territories t where t.season_plan_id = "
+              + "s.id and lower(t.territory) like lower(?) escape '!'))",
           term,
           term,
           term);

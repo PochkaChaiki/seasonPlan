@@ -29,11 +29,13 @@ public final class ConfiguredExecutionRules {
             : new EducationalSeasonalCatalogPolicy());
   }
 
+  /** Creates configured execution rules from the supplied environment and catalog. */
   public ConfiguredExecutionRules(Environment environment, SeasonalCatalogPolicy catalog) {
     this.environment = environment;
     this.catalog = catalog;
   }
 
+  /** Returns the snapshot for execution. */
   public ExecutionRuleSnapshot snapshot() {
     try {
       String version = required("version");
@@ -51,28 +53,33 @@ public final class ConfiguredExecutionRules {
                 required(prefix + "owner"),
                 Long.parseLong(required(prefix + "response-seconds"))));
       }
-      if (catalog == null) throw new ReferenceUnavailableException("seasonal-catalog");
+      if (catalog == null) {
+        throw new ReferenceUnavailableException("seasonal-catalog");
+      }
       var configured = catalog.current();
       var snapshot =
           new ExecutionRuleSnapshot(
               version, metrics, events, configured.seasons(), configured.version());
       if (environment.acceptsProfiles(Profiles.of("prod"))
-          && !snapshot.hasApprovedSeasonalCatalog())
+          && !snapshot.hasApprovedSeasonalCatalog()) {
         throw new ReferenceUnavailableException("seasonal-catalog");
+      }
       return snapshot;
     } catch (ReferenceUnavailableException error) {
       throw error;
     } catch (RuntimeException ex) {
       throw new IllegalStateException(
-          "Complete valid versioned seasonplan.execution-rules configuration is required before creating a plan",
+          "Complete valid versioned seasonplan.execution-rules configuration "
+              + "is required before creating a plan",
           ex);
     }
   }
 
   private String required(String key) {
     String value = environment.getProperty(PREFIX + key);
-    if (value == null || value.isBlank())
+    if (value == null || value.isBlank()) {
       throw new IllegalArgumentException("missing " + PREFIX + key);
+    }
     return value.trim();
   }
 }

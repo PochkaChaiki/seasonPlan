@@ -26,8 +26,9 @@ final class PlanEditPrecondition extends RuntimeException {
     }
     if (values.size() == 1) {
       String value = values.get(0).trim();
-      if (TOKEN.matcher(value).matches())
+      if (TOKEN.matcher(value).matches()) {
         return UUID.fromString(value.substring(1, value.length() - 1));
+      }
     }
     throw new PlanEditPrecondition(
         HttpStatus.BAD_REQUEST,

@@ -1,14 +1,23 @@
 package com.seasonplan.work.application;
 
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import com.seasonplan.audit.api.AuditTrail;
 import com.seasonplan.notification.api.NotificationOutbox;
-import com.seasonplan.season.api.*;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.SeasonFacts;
+import com.seasonplan.season.api.SeasonQueries;
 import com.seasonplan.work.adapter.in.scheduling.TaskDeadlineScheduler;
-import com.seasonplan.work.application.port.*;
-import java.time.*;
-import java.util.*;
+import com.seasonplan.work.application.port.MagicTaskRepository;
+import com.seasonplan.work.application.port.TaskDeadlineJobs;
+import java.time.Clock;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class TaskDeadlineJobTest {

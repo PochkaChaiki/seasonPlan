@@ -50,6 +50,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -94,8 +95,9 @@ class PostgresLifecyclePersistenceTest {
     registry.add("spring.liquibase.user", postgres::getUsername);
     registry.add("spring.liquibase.password", postgres::getPassword);
     registry.add("seasonplan.incident-rules.version", () -> "test-v1");
-    for (var type : com.seasonplan.response.domain.MagicIncident.Type.values())
+    for (var type : com.seasonplan.response.domain.MagicIncident.Type.values()) {
       registry.add("seasonplan.incident-rules.severity." + type.name(), () -> "HIGH");
+    }
     registry.add("seasonplan.execution-rules.version", () -> "test-v1");
     registry.add("seasonplan.execution-rules.required-events", () -> "LAUNCH_VALIDATED");
     for (String metric : java.util.List.of("temperature", "humidity", "pollen_density")) {
@@ -200,19 +202,22 @@ class PostgresLifecyclePersistenceTest {
     assertThat(seasonPlanService.get(plan.id()).approvalComment()).isEqualTo("decision");
     assertThat(
             jdbc.queryForObject(
-                "select comment from audit_log_entries where season_plan_id=? and action='SEASON_PLAN_RETURNED'",
+                "select comment from audit_log_entries where season_plan_id=? "
+                    + "and action='SEASON_PLAN_RETURNED'",
                 String.class,
                 plan.id()))
         .contains("decision", reservation.id().toString(), "operation=");
     assertThat(
             jdbc.queryForList(
-                "select actor_id from audit_log_entries where season_plan_id=? and action='SEASON_PLAN_RETURNED'",
+                "select actor_id from audit_log_entries where season_plan_id=? "
+                    + "and action='SEASON_PLAN_RETURNED'",
                 String.class,
                 plan.id()))
         .containsExactly("pollen-1");
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_outbox where season_plan_id=? and event_type='SEASON_PLAN_RETURNED'",
+                "select count(*) from notification_outbox where "
+                    + "season_plan_id=? and event_type='SEASON_PLAN_RETURNED'",
                 Integer.class,
                 plan.id()))
         .isEqualTo(1);
@@ -232,11 +237,22 @@ class PostgresLifecyclePersistenceTest {
     assertThat(seasonPlanService.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.SUBMITTED);
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from audit_log_entries where season_plan_id=? and action='SEASON_PLAN_RETURNED'",
+                "select count(*) from audit_log_entries where season_plan_id=? "
+                    + "and action='SEASON_PLAN_RETURNED'",
                 Integer.class,
                 plan.id()))
         .isZero();
     seasonPlanService.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "chief");
+    assertThatThrownBy(
+            () ->
+                seasonPlanService.approve(plan.id(), "approved", ActorRole.CHIEF_GUARDIAN, "chief"))
+        .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+    assertThat(seasonPlanService.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.VERIFIED);
+    var renewed =
+        pollenService.requestReservation(
+            plan.id(), UUID.randomUUID(), 200, ActorRole.POLLEN_GUARDIAN, "pollen-1");
+    pollenService.confirmReservation(
+        renewed.id(), 200, "confirmed", ActorRole.POLLEN_GUARDIAN, "pollen-1");
     assertThat(
             seasonPlanService
                 .approve(plan.id(), "approved", ActorRole.CHIEF_GUARDIAN, "chief")
@@ -267,13 +283,16 @@ class PostgresLifecyclePersistenceTest {
     assertThat(seasonPlanService.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.SUBMITTED);
     assertThat(
             jdbc.queryForObject(
-                "select state from pollen_operations where season_plan_id=? and payload->>'kind'='REJECT'",
+                "select state from pollen_operations where season_plan_id=? "
+                    + "and payload->>'kind'='REJECT'",
                 String.class,
                 plan.id()))
         .isEqualTo("RECEIVED");
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from audit_log_entries where season_plan_id=? and action in ('SEASON_PLAN_RETURNED','POLLEN_RESERVATION_REJECTED')",
+                "select count(*) from audit_log_entries where season_plan_id=? "
+                    + "and action in "
+                    + "('SEASON_PLAN_RETURNED','POLLEN_RESERVATION_REJECTED')",
                 Integer.class,
                 plan.id()))
         .isZero();
@@ -296,13 +315,15 @@ class PostgresLifecyclePersistenceTest {
     assertThat(seasonPlanService.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.VERIFIED);
     assertThat(
             jdbc.queryForList(
-                "select comment from audit_log_entries where season_plan_id=? and action='SEASON_PLAN_RETURNED'",
+                "select comment from audit_log_entries where season_plan_id=? "
+                    + "and action='SEASON_PLAN_RETURNED'",
                 String.class,
                 plan.id()))
         .containsExactly("explicit return");
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_outbox where season_plan_id=? and event_type='SEASON_PLAN_RETURNED'",
+                "select count(*) from notification_outbox where "
+                    + "season_plan_id=? and event_type='SEASON_PLAN_RETURNED'",
                 Integer.class,
                 plan.id()))
         .isEqualTo(1);
@@ -430,9 +451,10 @@ class PostgresLifecyclePersistenceTest {
           ActorRole.TALENT_COORDINATOR,
           "coordinator");
     }
-    for (var item : approved.readinessChecklist())
+    for (var item : approved.readinessChecklist()) {
       seasonPlanService.completeItem(
           plan.id(), item.key(), ActorRole.TALENT_COORDINATOR, "coordinator");
+    }
     seasonPlanService.completeItem(plan.id(), "proof", ActorRole.TALENT_COORDINATOR, "coordinator");
     assertThat(seasonPlanService.calculateChecklist(plan.id())).containsOnlyKeys("proof");
     assertThatThrownBy(
@@ -497,7 +519,8 @@ class PostgresLifecyclePersistenceTest {
         .contains("locally-verified-receipt", "test-calibration-v1");
     assertThat(
             jdbc.queryForList(
-                "select actor_id from audit_log_entries where season_plan_id=? and action='APPROVAL_CONDITION_SATISFIED'",
+                "select actor_id from audit_log_entries where season_plan_id=? "
+                    + "and action='APPROVAL_CONDITION_SATISFIED'",
                 String.class,
                 plan.id()))
         .containsExactly(owner.toString());
@@ -528,7 +551,7 @@ class PostgresLifecyclePersistenceTest {
   }
 
   @Test
-  void selfConfirmationRejectsNewlyProvisionedIneligibleParticipant() {
+  void selfConfirmationRejectsLegacyAssignmentWhenLinkedParticipantIsUnavailable() {
     var plan = approvedSchedulingPlan();
     var task =
         magicTaskService.createTask(
@@ -537,7 +560,7 @@ class PostgresLifecyclePersistenceTest {
             ActorRole.TALENT_COORDINATOR,
             "coordinator");
     String participant = "self-" + UUID.randomUUID();
-    var proposed =
+    final var proposed =
         magicTaskService.assignFairy(
             task.id(),
             participant,
@@ -547,19 +570,24 @@ class PostgresLifecyclePersistenceTest {
             ActorRole.TALENT_COORDINATOR,
             "coordinator");
     UUID account = insertNotificationUser(ActorRole.FAIRY_PARTICIPANT, true);
-    new com.seasonplan.work.adapter.out.persistence.JdbcParticipantProvisionRepository(jdbc)
-        .insert(
-            new com.seasonplan.work.api.ParticipantFacts(
-                participant, "Unavailable", java.util.Set.of(task.requiredTalent()), List.of()),
-            account,
-            "fixture",
-            Instant.now(),
-            "v1");
+    // Seed historical directory facts; new registrations cannot claim legacy assignments.
+    jdbc.update(
+        "insert into work_participants (id, display_name) values (?, 'Unavailable')", participant);
+    jdbc.update(
+        "insert into work_participant_talents (participant_id, talent) values (?, ?)",
+        participant,
+        task.requiredTalent());
+    jdbc.update(
+        "insert into work_participant_accounts (participant_id, account_id) values (?, ?)",
+        participant,
+        account);
     var actor =
         new com.seasonplan.identity.api.CurrentActor(
             account, "participant", java.util.Set.of(ActorRole.FAIRY_PARTICIPANT));
     assertThatThrownBy(() -> assignmentParticipation.confirm(task.id(), proposed.id(), actor))
-        .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+        .isInstanceOfSatisfying(
+            com.seasonplan.shared.domain.DomainValidationException.class,
+            error -> assertThat(error.fieldErrors()).containsOnlyKeys("availability"));
     assertThat(magicTaskService.assignmentsForTask(task.id()).get(0).status())
         .isEqualTo(AssignmentStatus.PROPOSED);
   }
@@ -567,7 +595,7 @@ class PostgresLifecyclePersistenceTest {
   @Autowired private com.seasonplan.work.api.AssignmentParticipation assignmentParticipation;
 
   @Test
-  void chiefSanctionIsDurableAndDoesNotStartARitual() throws Exception {
+  void chiefSanctionIsDurableAndDoesNotStartRitual() throws Exception {
     var plan = approvedSchedulingPlan();
     UUID chief = insertNotificationUser(ActorRole.CHIEF_GUARDIAN, true);
     UUID coordinator = insertNotificationUser(ActorRole.TALENT_COORDINATOR, true);
@@ -595,7 +623,8 @@ class PostgresLifecyclePersistenceTest {
     assertThat(rituals.forPlan(plan.id())).isEmpty();
     assertThat(
             jdbc.queryForList(
-                "select actor_id from audit_log_entries where season_plan_id=? and action='RITUAL_LAUNCH_SANCTIONED'",
+                "select actor_id from audit_log_entries where season_plan_id=? "
+                    + "and action='RITUAL_LAUNCH_SANCTIONED'",
                 String.class,
                 plan.id()))
         .containsExactly(chief.toString());
@@ -611,14 +640,14 @@ class PostgresLifecyclePersistenceTest {
     var second =
         seasonPlanService.createDraft(otherDraft, ActorRole.FAIRY_PLANNER, owner.toString());
     jdbc.update(
-        "update season_plans set updated_at = '2025-01-01Z' where id in (?, ?)",
+        "update season_plans set created_at = '2025-01-01Z' where id in (?, ?)",
         first.id(),
         second.id());
     var ids =
         java.util.stream.Stream.of(first.id().toString(), second.id().toString())
             .sorted(java.util.Comparator.reverseOrder())
             .toList();
-    String territory = draft.targetTerritories().get(0);
+    final String territory = draft.targetTerritories().get(0);
     var session = sessionUser(owner, ActorRole.FAIRY_PLANNER);
     mvc.perform(get("/season-plans/search")).andExpect(status().isUnauthorized());
     mvc.perform(get("/season-plans/search").with(sessionUser(disabled, ActorRole.FAIRY_PLANNER)))
@@ -673,30 +702,30 @@ class PostgresLifecyclePersistenceTest {
     UUID owner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
     var plan =
         seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, owner.toString());
-    var session = sessionUser(owner, ActorRole.FAIRY_PLANNER);
+    final var session = sessionUser(owner, ActorRole.FAIRY_PLANNER);
     jdbc.update(
         """
-                insert into magic_tasks (id,season_plan_id,title,required_talent,starts_at,ends_at,status,category,created_by,updated_by)
-                select md5(? || ':task:' || n)::uuid,?, 'Task ' || n, 'water', '2000-01-01Z', '2000-01-02Z',
-                    case when n = 1002 then 'COMPLETED' else 'TODO' end, 'WATER', 'fixture', 'fixture'
-                  from generate_series(1,1002) n
-                """,
+        insert into magic_tasks (id,season_plan_id,title,required_talent,starts_at,ends_at,status,category,created_by,updated_by)
+        select md5(? || ':task:' || n)::uuid,?, 'Task ' || n, 'water', '2000-01-01Z', '2000-01-02Z',
+            case when n = 1002 then 'COMPLETED' else 'TODO' end, 'WATER', 'fixture', 'fixture'
+          from generate_series(1,1002) n
+        """,
         plan.id().toString(),
         plan.id());
     jdbc.update(
         """
-                insert into fairy_assignments(id,magic_task_id,fairy_id,role,talent,status,created_by,updated_by)
-                values (?,md5(? || ':task:1001')::uuid,'local-participant','role','water','PROPOSED','fixture','fixture')
-                """,
+        insert into fairy_assignments(id,magic_task_id,fairy_id,role,talent,status,created_by,updated_by)
+        values (?,md5(? || ':task:1001')::uuid,'local-participant','role','water','PROPOSED','fixture','fixture')
+        """,
         UUID.randomUUID(),
         plan.id().toString());
     jdbc.update(
         """
-                insert into climate_metrics(id,season_plan_id,metric_key,metric_value,unit,source,source_event_id,target_value,tolerance,measured_at,canonical)
-                select md5(? || ':metric:' || n)::uuid, ?, 'temperature', n, 'CELSIUS', 'fixture', ? || ':' || n,
-                       10, 2, '2025-01-01 00:00:00+00'::timestamptz + n * interval '1 second', true
-                from generate_series(1,1002) n
-                """,
+        insert into climate_metrics(id,season_plan_id,metric_key,metric_value,unit,source,source_event_id,target_value,tolerance,measured_at,canonical)
+        select md5(? || ':metric:' || n)::uuid, ?, 'temperature', n, 'CELSIUS', 'fixture', ? || ':' || n,
+               10, 2, '2025-01-01 00:00:00+00'::timestamptz + n * interval '1 second', true
+        from generate_series(1,1002) n
+        """,
         plan.id().toString(),
         plan.id(),
         plan.id().toString());
@@ -706,18 +735,18 @@ class PostgresLifecyclePersistenceTest {
           UUID observed = UUID.randomUUID();
           jdbc.update(
               """
-                    insert into climate_metrics(id,season_plan_id,metric_key,metric_value,unit,source,source_event_id,target_value,tolerance,
-                        measured_at,canonical,assessment_score,assessment_deviating,assessment_critical)
-                    values (?,?,'humidity',35,'PERCENT','fixture',?,40,2,'2025-02-01Z',true,2.5,true,false)
-                    """,
+              insert into climate_metrics(id,season_plan_id,metric_key,metric_value,unit,source,source_event_id,target_value,tolerance,
+                  measured_at,canonical,assessment_score,assessment_deviating,assessment_critical)
+              values (?,?,'humidity',35,'PERCENT','fixture',?,40,2,'2025-02-01Z',true,2.5,true,false)
+              """,
               observed,
               plan.id(),
               observed.toString());
           jdbc.update(
               """
-                    insert into measurement_evidence(metric_id,territory,source_version,received_at,actor_id,target_revision,rule_version,policy_version)
-                    values (?,?,'fixture-v1','2025-02-02Z',?,?,'fixture-rule','fixture-assessment')
-                    """,
+              insert into measurement_evidence(metric_id,territory,source_version,received_at,actor_id,target_revision,rule_version,policy_version)
+              values (?,?,'fixture-v1','2025-02-02Z',?,?,'fixture-rule','fixture-assessment')
+              """,
               observed,
               plan.targetTerritories().get(0),
               owner.toString(),
@@ -773,9 +802,9 @@ class PostgresLifecyclePersistenceTest {
     var incidentId = UUID.randomUUID();
     jdbc.update(
         """
-                insert into magic_incidents(id,season_plan_id,incident_type,severity,status,cause,consequences,opened_by,canonical)
-                values (?,?,'CLIMATE','CRITICAL','OPEN','fixture','fixture','fixture',true)
-                """,
+        insert into magic_incidents(id,season_plan_id,incident_type,severity,status,cause,consequences,opened_by,canonical)
+        values (?,?,'CLIMATE','CRITICAL','OPEN','fixture','fixture','fixture',true)
+        """,
         incidentId,
         plan.id());
     mvc.perform(
@@ -787,9 +816,9 @@ class PostgresLifecyclePersistenceTest {
         .andExpect(jsonPath("$.items[0].id").value(incidentId.toString()));
     jdbc.update(
         """
-                insert into pollen_operations(id,season_plan_id,material_revision,payload,state,created_at)
-                values (?,?,?,jsonb_build_object('kind','REQUEST','planId',?::text,'materialRevision',?::bigint,'amount',900),'UNKNOWN',now())
-                """,
+        insert into pollen_operations(id,season_plan_id,material_revision,payload,state,created_at)
+        values (?,?,?,jsonb_build_object('kind','REQUEST','planId',?::text,'materialRevision',?::bigint,'amount',900),'UNKNOWN',now())
+        """,
         UUID.randomUUID(),
         plan.id(),
         plan.materialRevision(),
@@ -878,6 +907,11 @@ class PostgresLifecyclePersistenceTest {
         .andExpect(jsonPath("$.items[0].metric.value").value(13.5))
         .andExpect(jsonPath("$.items[0].assessment.score").value(0));
     mvc.perform(get("/season-plans/{id}/dashboard", plan.id()).with(session))
+        .andExpect(status().isForbidden());
+    UUID chief = insertNotificationUser(ActorRole.CHIEF_GUARDIAN, true);
+    mvc.perform(
+            get("/season-plans/{id}/dashboard", plan.id())
+                .with(sessionUser(chief, ActorRole.CHIEF_GUARDIAN)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.latestMetrics.length()").value(1))
         .andExpect(
@@ -903,10 +937,10 @@ class PostgresLifecyclePersistenceTest {
             () ->
                 jdbc.update(
                     """
-                insert into climate_metrics(id,season_plan_id,metric_key,metric_value,unit,source,source_event_id,
-                                            target_value,tolerance,measured_at,canonical)
-                values (?,?,'migration_index',1,'PERCENT','fixture',?,0,1,now(),true)
-                """,
+                    insert into climate_metrics(id,season_plan_id,metric_key,metric_value,unit,source,source_event_id,
+                                                target_value,tolerance,measured_at,canonical)
+                    values (?,?,'migration_index',1,'PERCENT','fixture',?,0,1,now(),true)
+                    """,
                     UUID.randomUUID(),
                     plan.id(),
                     UUID.randomUUID().toString()))
@@ -916,10 +950,10 @@ class PostgresLifecyclePersistenceTest {
             () ->
                 jdbc.update(
                     """
-                insert into climate_metrics(id,season_plan_id,metric_key,metric_value,unit,source,source_event_id,
-                                            target_value,tolerance,measured_at,canonical)
-                values (?,?,'migration_index',1,'INDEX','fixture',?,0,1,now(),true)
-                """,
+                    insert into climate_metrics(id,season_plan_id,metric_key,metric_value,unit,source,source_event_id,
+                                                target_value,tolerance,measured_at,canonical)
+                    values (?,?,'migration_index',1,'INDEX','fixture',?,0,1,now(),true)
+                    """,
                     UUID.randomUUID(),
                     plan.id(),
                     UUID.randomUUID().toString()))
@@ -954,6 +988,11 @@ class PostgresLifecyclePersistenceTest {
     mvc.perform(
             get("/season-plans/{id}/dashboard", plan.id())
                 .with(sessionUser(guardian, ActorRole.POLLEN_GUARDIAN)))
+        .andExpect(status().isForbidden());
+    UUID chief = insertNotificationUser(ActorRole.CHIEF_GUARDIAN, true);
+    mvc.perform(
+            get("/season-plans/{id}/dashboard", plan.id())
+                .with(sessionUser(chief, ActorRole.CHIEF_GUARDIAN)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.pollen.materialRevision").value(1))
         .andExpect(jsonPath("$.pollen.reservation.receipt.id").value(reservation.id().toString()))
@@ -1039,10 +1078,13 @@ class PostgresLifecyclePersistenceTest {
         .andExpect(status().isForbidden());
     var reports = reportStore.history(plan.id());
     assertThat(reports).hasSize(2);
-    if (!suffix.isEmpty()) assertThat(reports.get(1).snapshot()).isEqualTo(source.snapshot());
+    if (!suffix.isEmpty()) {
+      assertThat(reports.get(1).snapshot()).isEqualTo(source.snapshot());
+    }
     assertThat(
             jdbc.queryForList(
-                "select actor_id from audit_log_entries where season_plan_id = ? and action = 'SEASON_REPORT_GENERATED'",
+                "select actor_id from audit_log_entries where season_plan_id = "
+                    + "? and action = 'SEASON_REPORT_GENERATED'",
                 String.class,
                 plan.id()))
         .containsExactly(username);
@@ -1083,7 +1125,7 @@ class PostgresLifecyclePersistenceTest {
     var plan =
         seasonPlanService.createDraft(
             uniquePlanDraft(), ActorRole.FAIRY_PLANNER, planner.toString());
-    var chiefSession = sessionUser(chief, ActorRole.CHIEF_GUARDIAN);
+    final var chiefSession = sessionUser(chief, ActorRole.CHIEF_GUARDIAN);
     var reportStore = new JdbcSeasonReportRepository(jdbc, objectMapper);
     var snapshot =
         new SeasonReport.Snapshot(
@@ -1224,24 +1266,30 @@ class PostgresLifecyclePersistenceTest {
     UUID planner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
     UUID chief = insertNotificationUser(ActorRole.CHIEF_GUARDIAN, true);
     UUID secondChief = insertNotificationUser(ActorRole.CHIEF_GUARDIAN, true);
-    UUID disabled = insertNotificationUser(ActorRole.CHIEF_GUARDIAN, false);
+    final UUID disabled = insertNotificationUser(ActorRole.CHIEF_GUARDIAN, false);
     SeasonPlan plan =
         seasonPlanService.createDraft(
             uniquePlanDraft(), ActorRole.FAIRY_PLANNER, planner.toString());
     seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, planner.toString());
-    deliveryWorker.deliverPending();
-    for (UUID recipient : java.util.List.of(chief, secondChief)) {
-      assertThat(notificationInbox.findLatestByRecipient(recipient))
-          .anyMatch(
-              item ->
-                  plan.id().equals(item.seasonPlanId())
-                      && "SEASON_PLAN_SUBMITTED".equals(item.eventType()));
-    }
+    org.awaitility.Awaitility.await()
+        .atMost(java.time.Duration.ofSeconds(30))
+        .untilAsserted(
+            () -> {
+              deliveryWorker.deliverPending();
+              for (UUID recipient : java.util.List.of(chief, secondChief)) {
+                assertThat(notificationInbox.findLatestByRecipient(recipient))
+                    .anyMatch(
+                        item ->
+                            plan.id().equals(item.seasonPlanId())
+                                && "SEASON_PLAN_SUBMITTED".equals(item.eventType()));
+              }
+            });
     assertThat(notificationInbox.findLatestByRecipient(planner)).isEmpty();
     assertThat(notificationInbox.findLatestByRecipient(disabled)).isEmpty();
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_inbox where season_plan_id = ? and recipient = 'CHIEF_GUARDIAN'",
+                "select count(*) from notification_inbox where season_plan_id "
+                    + "= ? and recipient = 'CHIEF_GUARDIAN'",
                 Integer.class,
                 plan.id()))
         .isZero();
@@ -1358,7 +1406,9 @@ class PostgresLifecyclePersistenceTest {
         "coordinator");
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_outbox where season_plan_id=? and event_type='ASSIGNMENT_CONFIRMATION_REQUESTED'",
+                "select count(*) from notification_outbox where "
+                    + "season_plan_id=? and "
+                    + "event_type='ASSIGNMENT_CONFIRMATION_REQUESTED'",
                 Integer.class,
                 plan.id()))
         .isEqualTo(1);
@@ -1407,7 +1457,8 @@ class PostgresLifecyclePersistenceTest {
         .containsExactly(key);
     assertThat(
             jdbc.queryForObject(
-                "select attempts from notification_recipient_resolutions where event_id=? and intent=?",
+                "select attempts from notification_recipient_resolutions where "
+                    + "event_id=? and intent=?",
                 Integer.class,
                 key,
                 ActorRole.MAGIC_ANOMALY_CONTROLLER.name()))
@@ -1428,7 +1479,8 @@ class PostgresLifecyclePersistenceTest {
     pollAt(now.plusSeconds(86400), notificationGateway);
     assertThat(
             jdbc.queryForObject(
-                "select status from notification_recipient_resolutions where event_id=? and intent=?",
+                "select status from notification_recipient_resolutions where "
+                    + "event_id=? and intent=?",
                 String.class,
                 key,
                 "old-group@example.invalid"))
@@ -1463,7 +1515,8 @@ class PostgresLifecyclePersistenceTest {
     assertThat(seasonPlanService.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.DRAFT);
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from audit_log_entries where season_plan_id = ? and action = 'SEASON_PLAN_SUBMITTED'",
+                "select count(*) from audit_log_entries where season_plan_id = "
+                    + "? and action = 'SEASON_PLAN_SUBMITTED'",
                 Integer.class,
                 plan.id()))
         .isZero();
@@ -1489,7 +1542,8 @@ class PostgresLifecyclePersistenceTest {
   private UUID insertNotificationUser(ActorRole role, boolean enabled) {
     UUID id = UUID.randomUUID();
     jdbc.update(
-        "insert into users (id, username, display_name, enabled) values (?, ?, 'Notification Test', ?)",
+        "insert into users (id, username, display_name, enabled) "
+            + "values (?, ?, 'Notification Test', ?)",
         id,
         id.toString(),
         enabled);
@@ -1504,8 +1558,7 @@ class PostgresLifecyclePersistenceTest {
 
   private static org.springframework.test.web.servlet.request.RequestPostProcessor sessionUser(
       UUID userId, String username, ActorRole role) {
-    return org.springframework.security.test.web.servlet.request
-        .SecurityMockMvcRequestPostProcessors.user(
+    return SecurityMockMvcRequestPostProcessors.user(
         new com.seasonplan.identity.adapter.out.spring.LocalUserDetails(
             userId, username, "Test User", "{noop}unused", true, java.util.Set.of(role)));
   }
@@ -1682,13 +1735,15 @@ class PostgresLifecyclePersistenceTest {
         .isEqualTo("SUBMITTED");
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from audit_log_entries where season_plan_id = ? and action = 'SEASON_PLAN_VERIFIED'",
+                "select count(*) from audit_log_entries where season_plan_id = "
+                    + "? and action = 'SEASON_PLAN_VERIFIED'",
                 Integer.class,
                 plan.id()))
         .isZero();
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_outbox where season_plan_id = ? and event_type <> 'SEASON_PLAN_SUBMITTED'",
+                "select count(*) from notification_outbox where season_plan_id "
+                    + "= ? and event_type <> 'SEASON_PLAN_SUBMITTED'",
                 Integer.class,
                 plan.id()))
         .isZero();
@@ -1699,31 +1754,36 @@ class PostgresLifecyclePersistenceTest {
         .isEqualTo("VERIFIED");
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from audit_log_entries where season_plan_id = ? and action = 'SEASON_PLAN_VERIFIED'",
+                "select count(*) from audit_log_entries where season_plan_id = "
+                    + "? and action = 'SEASON_PLAN_VERIFIED'",
                 Integer.class,
                 plan.id()))
         .isEqualTo(1);
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_outbox where season_plan_id = ? and event_type = 'SEASON_PLAN_VERIFIED'",
+                "select count(*) from notification_outbox where season_plan_id "
+                    + "= ? and event_type = 'SEASON_PLAN_VERIFIED'",
                 Integer.class,
                 plan.id()))
         .isEqualTo(1);
     assertThat(
             jdbc.queryForObject(
-                "select event_type from notification_outbox where season_plan_id = ? and event_type = 'SEASON_PLAN_VERIFIED'",
+                "select event_type from notification_outbox where "
+                    + "season_plan_id = ? and event_type = 'SEASON_PLAN_VERIFIED'",
                 String.class,
                 plan.id()))
         .isEqualTo("SEASON_PLAN_VERIFIED");
     assertThat(
             jdbc.queryForObject(
-                "select recipients::text from notification_outbox where season_plan_id = ? and event_type = 'SEASON_PLAN_VERIFIED'",
+                "select recipients::text from notification_outbox where "
+                    + "season_plan_id = ? and event_type = 'SEASON_PLAN_VERIFIED'",
                 String.class,
                 plan.id()))
         .contains("planner-1");
     assertThat(
             jdbc.queryForObject(
-                "select channels::text from notification_outbox where season_plan_id = ? and event_type = 'SEASON_PLAN_VERIFIED'",
+                "select channels::text from notification_outbox where "
+                    + "season_plan_id = ? and event_type = 'SEASON_PLAN_VERIFIED'",
                 String.class,
                 plan.id()))
         .contains("IN_APP", "EMAIL");
@@ -1748,7 +1808,9 @@ class PostgresLifecyclePersistenceTest {
       String event = prefix + String.format("-%03d", i);
       var occurred = time.plusSeconds(i / 2);
       fixtureInboxItem(plan.id(), owner, event, occurred, "message-" + i);
-      if (i == 0) fixtureInboxItem(plan.id(), other, event + "-other", occurred, "other");
+      if (i == 0) {
+        fixtureInboxItem(plan.id(), other, event + "-other", occurred, "other");
+      }
     }
     var own = notificationInbox.findLatestByRecipient(owner);
     assertThat(own).hasSize(50);
@@ -1767,13 +1829,18 @@ class PostgresLifecyclePersistenceTest {
       UUID planId, UUID user, String eventId, java.time.Instant occurred, String message) {
     var timestamp = java.sql.Timestamp.from(occurred);
     jdbc.update(
-        "insert into notification_outbox (event_id, season_plan_id, event_type, recipients, channels, message, occurred_at) values (?, ?, 'TEST', '[]'::jsonb, '[\"IN_APP\"]'::jsonb, ?, ?)",
+        "insert into notification_outbox (event_id, season_plan_id, "
+            + "event_type, recipients, channels, message, occurred_at) "
+            + "values (?, ?, 'TEST', '[]'::jsonb, '[\"IN_APP\"]'::jsonb, ?, "
+            + "?)",
         eventId,
         planId,
         message,
         timestamp);
     jdbc.update(
-        "insert into notification_user_deliveries (event_id, recipient, channel, next_attempt_at, expires_at) values (?, ?, 'IN_APP', ?, ?)",
+        "insert into notification_user_deliveries (event_id, "
+            + "recipient, channel, next_attempt_at, expires_at) values (?, "
+            + "?, 'IN_APP', ?, ?)",
         eventId,
         user,
         timestamp,
@@ -1808,32 +1875,43 @@ class PostgresLifecyclePersistenceTest {
         .isEqualTo("VERIFIED");
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_inbox i join notification_outbox o on o.event_id = i.event_id where o.season_plan_id = ? and o.event_type = 'SEASON_PLAN_VERIFIED'",
+                "select count(*) from notification_inbox i join "
+                    + "notification_outbox o on o.event_id = i.event_id where "
+                    + "o.season_plan_id = ? and o.event_type = 'SEASON_PLAN_VERIFIED'",
                 Integer.class,
                 plan.id()))
         .isEqualTo(1);
     assertThat(
             jdbc.queryForObject(
-                "select attempts from notification_user_deliveries d join notification_outbox o on o.event_id = d.event_id where o.season_plan_id = ? and o.event_type = 'SEASON_PLAN_VERIFIED' and d.channel = 'EMAIL'",
+                "select attempts from notification_user_deliveries d join "
+                    + "notification_outbox o on o.event_id = d.event_id where "
+                    + "o.season_plan_id = ? and o.event_type = "
+                    + "'SEASON_PLAN_VERIFIED' and d.channel = 'EMAIL'",
                 Integer.class,
                 plan.id()))
         .isEqualTo(1);
     assertThat(
             jdbc.queryForObject(
-                "select status from notification_user_deliveries d join notification_outbox o on o.event_id = d.event_id where o.season_plan_id = ? and o.event_type = 'SEASON_PLAN_VERIFIED' and d.channel = 'IN_APP'",
+                "select status from notification_user_deliveries d join "
+                    + "notification_outbox o on o.event_id = d.event_id where "
+                    + "o.season_plan_id = ? and o.event_type = "
+                    + "'SEASON_PLAN_VERIFIED' and d.channel = 'IN_APP'",
                 String.class,
                 plan.id()))
         .isEqualTo("DELIVERED");
     deliveryWorker.deliverPending();
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_inbox i join notification_outbox o on o.event_id = i.event_id where o.season_plan_id = ? and o.event_type = 'SEASON_PLAN_VERIFIED'",
+                "select count(*) from notification_inbox i join "
+                    + "notification_outbox o on o.event_id = i.event_id where "
+                    + "o.season_plan_id = ? and o.event_type = 'SEASON_PLAN_VERIFIED'",
                 Integer.class,
                 plan.id()))
         .isEqualTo(1);
     String eventId =
         jdbc.queryForObject(
-            "select event_id from notification_outbox where season_plan_id = ? and event_type = 'SEASON_PLAN_VERIFIED'",
+            "select event_id from notification_outbox where season_plan_id "
+                + "= ? and event_type = 'SEASON_PLAN_VERIFIED'",
             String.class,
             plan.id());
     var duplicate =
@@ -1890,7 +1968,8 @@ class PostgresLifecyclePersistenceTest {
         .isEqualTo(2);
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_outbox where season_plan_id = ? and event_type <> 'SEASON_PLAN_SUBMITTED'",
+                "select count(*) from notification_outbox where season_plan_id "
+                    + "= ? and event_type <> 'SEASON_PLAN_SUBMITTED'",
                 Integer.class,
                 plan.id()))
         .isZero();
@@ -1919,13 +1998,15 @@ class PostgresLifecyclePersistenceTest {
         .isEqualTo("SUBMITTED");
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from audit_log_entries where season_plan_id = ? and action = 'SEASON_PLAN_VERIFIED'",
+                "select count(*) from audit_log_entries where season_plan_id = "
+                    + "? and action = 'SEASON_PLAN_VERIFIED'",
                 Integer.class,
                 plan.id()))
         .isZero();
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_outbox where season_plan_id = ? and event_type <> 'SEASON_PLAN_SUBMITTED'",
+                "select count(*) from notification_outbox where season_plan_id "
+                    + "= ? and event_type <> 'SEASON_PLAN_SUBMITTED'",
                 Integer.class,
                 plan.id()))
         .isZero();
@@ -1958,13 +2039,15 @@ class PostgresLifecyclePersistenceTest {
         .isEqualTo("SUBMITTED");
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from audit_log_entries where season_plan_id = ? and action = 'SEASON_PLAN_VERIFIED'",
+                "select count(*) from audit_log_entries where season_plan_id = "
+                    + "? and action = 'SEASON_PLAN_VERIFIED'",
                 Integer.class,
                 plan.id()))
         .isZero();
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_outbox where season_plan_id = ? and event_type <> 'SEASON_PLAN_SUBMITTED'",
+                "select count(*) from notification_outbox where season_plan_id "
+                    + "= ? and event_type <> 'SEASON_PLAN_SUBMITTED'",
                 Integer.class,
                 plan.id()))
         .isZero();
@@ -2032,7 +2115,8 @@ class PostgresLifecyclePersistenceTest {
     seasonPlanService.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "guardian-1");
     String eventId =
         jdbc.queryForObject(
-            "select event_id from notification_outbox where season_plan_id = ? and event_type = 'SEASON_PLAN_VERIFIED'",
+            "select event_id from notification_outbox where season_plan_id "
+                + "= ? and event_type = 'SEASON_PLAN_VERIFIED'",
             String.class,
             plan.id());
     var event =
@@ -2055,7 +2139,8 @@ class PostgresLifecyclePersistenceTest {
         .isEqualTo(2);
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_recipient_resolutions where event_id = ? and intent = 'other'",
+                "select count(*) from notification_recipient_resolutions where "
+                    + "event_id = ? and intent = 'other'",
                 Integer.class,
                 eventId))
         .isZero();
@@ -2072,7 +2157,9 @@ class PostgresLifecyclePersistenceTest {
     deliveryWorker.deliverPending();
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_user_deliveries d join notification_outbox o on o.event_id = d.event_id where o.season_plan_id = ? and o.event_type = 'SEASON_PLAN_VERIFIED'",
+                "select count(*) from notification_user_deliveries d join "
+                    + "notification_outbox o on o.event_id = d.event_id where "
+                    + "o.season_plan_id = ? and o.event_type = 'SEASON_PLAN_VERIFIED'",
                 Integer.class,
                 plan.id()))
         .isEqualTo(2);
@@ -2102,8 +2189,9 @@ class PostgresLifecyclePersistenceTest {
               Object result = invocation.callRealMethod();
               if (Thread.currentThread().getName().equals("checklist-reader")) {
                 read.countDown();
-                if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
                   throw new IllegalStateException("test gate timed out");
+                }
               }
               return result;
             })
@@ -2111,7 +2199,7 @@ class PostgresLifecyclePersistenceTest {
         .findById(org.mockito.ArgumentMatchers.eq(plan.id()));
     var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
     try {
-      var checklist =
+      final var checklist =
           executor.submit(
               () -> {
                 Thread.currentThread().setName("checklist-reader");
@@ -2144,13 +2232,15 @@ class PostgresLifecyclePersistenceTest {
           .anyMatch(item -> item.key().equals("calendar-reviewed") && item.complete());
       assertThat(
               jdbc.queryForObject(
-                  "select count(*) from audit_log_entries where season_plan_id = ? and action = 'SEASON_PLAN_APPROVED'",
+                  "select count(*) from audit_log_entries where season_plan_id = "
+                      + "? and action = 'SEASON_PLAN_APPROVED'",
                   Integer.class,
                   plan.id()))
           .isEqualTo(1);
       assertThat(
               jdbc.queryForObject(
-                  "select count(*) from notification_outbox where season_plan_id = ? and event_type = 'SEASON_PLAN_APPROVED'",
+                  "select count(*) from notification_outbox where season_plan_id "
+                      + "= ? and event_type = 'SEASON_PLAN_APPROVED'",
                   Integer.class,
                   plan.id()))
           .isEqualTo(1);
@@ -2199,7 +2289,8 @@ class PostgresLifecyclePersistenceTest {
         .isEmpty();
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from audit_log_entries where season_plan_id = ? and action = 'SEASON_PLAN_APPROVED'",
+                "select count(*) from audit_log_entries where season_plan_id = "
+                    + "? and action = 'SEASON_PLAN_APPROVED'",
                 Integer.class,
                 plan.id()))
         .isZero();
@@ -2241,15 +2332,18 @@ class PostgresLifecyclePersistenceTest {
         .isZero();
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from audit_log_entries where season_plan_id = ? and action like 'POLLEN_RESERVATION_%'",
+                "select count(*) from audit_log_entries where season_plan_id = "
+                    + "? and action like 'POLLEN_RESERVATION_%'",
                 Integer.class, plan.id()))
         .isEqualTo(1);
   }
 
   private void decide(UUID id, boolean confirm) {
-    if (confirm)
+    if (confirm) {
       pollenService.confirmReservation(id, 100, "decision", ActorRole.POLLEN_GUARDIAN, "pollen-1");
-    else pollenService.rejectReservation(id, "decision", ActorRole.POLLEN_GUARDIAN, "pollen-1");
+    } else {
+      pollenService.rejectReservation(id, "decision", ActorRole.POLLEN_GUARDIAN, "pollen-1");
+    }
   }
 
   @Test
@@ -2464,7 +2558,7 @@ class PostgresLifecyclePersistenceTest {
           ActorRole.TALENT_COORDINATOR,
           "coordinator");
     }
-    MagicTask optional =
+    final MagicTask optional =
         magicTaskService.createTask(
             plan.id(),
             new MagicTask(
@@ -2480,6 +2574,31 @@ class PostgresLifecyclePersistenceTest {
         plan.id(), "calendar-reviewed", ActorRole.TALENT_COORDINATOR, "coordinator");
     seasonPlanService.completeItem(
         plan.id(), "roles-reviewed", ActorRole.TALENT_COORDINATOR, "coordinator");
+    magicTaskService.assignFairy(
+        optional.id(),
+        "preparation-worker",
+        "WATER_KEEPER",
+        base.requiredTalent(),
+        AssignmentStatus.CONFIRMED,
+        ActorRole.TALENT_COORDINATOR,
+        "coordinator");
+    assertThatThrownBy(
+            () ->
+                seasonPlanService.markRitualReady(
+                    plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator"))
+        .isInstanceOf(com.seasonplan.shared.domain.DomainValidationException.class);
+    assertThat(seasonPlanService.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.APPROVED);
+    magicTaskService.updateTask(
+        optional.id(),
+        new MagicTask(
+            base.title(),
+            base.description(),
+            base.requiredTalent(),
+            base.timeWindow(),
+            com.seasonplan.work.domain.MagicTaskStatus.READY,
+            "WATER"),
+        ActorRole.TALENT_COORDINATOR,
+        "coordinator");
     seasonPlanService.markRitualReady(plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
     var session = ritualService.start(plan.id(), ActorRole.TALENT_COORDINATOR, "coordinator");
     ritualService.recordEvent(
@@ -2492,7 +2611,7 @@ class PostgresLifecyclePersistenceTest {
         .isEqualTo(SeasonPlanStatus.ACTIVE);
     var stored = rituals.find(session.id()).orElseThrow();
     assertThat(stored.participants())
-        .hasSize(2)
+        .hasSize(3)
         .allMatch(participant -> participant.confirmedAt() != null);
     assertThat(stored.events())
         .extracting(com.seasonplan.ritual.domain.RitualSession.Event::type)
@@ -2518,12 +2637,13 @@ class PostgresLifecyclePersistenceTest {
     assertThat(corrections.forPlan(plan.id())).hasSize(1);
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_outbox where season_plan_id = ? and event_type = 'CRITICAL_METRIC'",
+                "select count(*) from notification_outbox where season_plan_id "
+                    + "= ? and event_type = 'CRITICAL_METRIC'",
                 Integer.class,
                 plan.id()))
         .isEqualTo(1);
     assertThat(magicTaskService.get(optional.id()).status())
-        .isEqualTo(com.seasonplan.work.domain.MagicTaskStatus.TODO);
+        .isEqualTo(com.seasonplan.work.domain.MagicTaskStatus.READY);
     magicTaskService.assignFairy(
         optional.id(),
         "optional-worker",
@@ -2559,7 +2679,8 @@ class PostgresLifecyclePersistenceTest {
         .isEqualTo(com.seasonplan.work.domain.MagicTaskStatus.COMPLETED);
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from audit_log_entries where season_plan_id = ? and action = 'EMERGENCY_OPERATION_AUTHORIZED'",
+                "select count(*) from audit_log_entries where season_plan_id = "
+                    + "? and action = 'EMERGENCY_OPERATION_AUTHORIZED'",
                 Integer.class,
                 plan.id()))
         .isZero();
@@ -2621,7 +2742,7 @@ class PostgresLifecyclePersistenceTest {
     var release = new java.util.concurrent.CountDownLatch(1);
     var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
     try {
-      var lock =
+      final var lock =
           pool.submit(
               () ->
                   commandTransaction.execute(
@@ -2629,8 +2750,9 @@ class PostgresLifecyclePersistenceTest {
                       () -> {
                         held.countDown();
                         try {
-                          if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                          if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS)) {
                             throw new IllegalStateException("timeout");
+                          }
                         } catch (InterruptedException ex) {
                           Thread.currentThread().interrupt();
                           throw new IllegalStateException(ex);
@@ -2693,7 +2815,8 @@ class PostgresLifecyclePersistenceTest {
         .isZero();
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from audit_log_entries where season_plan_id = ? and action = 'MAGIC_TASK_CREATED'",
+                "select count(*) from audit_log_entries where season_plan_id = "
+                    + "? and action = 'MAGIC_TASK_CREATED'",
                 Integer.class,
                 draft.id()))
         .isZero();
@@ -2788,7 +2911,8 @@ class PostgresLifecyclePersistenceTest {
     assertThatThrownBy(
             () ->
                 jdbc.update(
-                    "update season_readiness_evidence set actor_id='tampered' where season_plan_id=?",
+                    "update season_readiness_evidence set actor_id='tampered' "
+                        + "where season_plan_id=?",
                     approved.id()))
         .rootCause()
         .hasMessageContaining("material revision history is append-only");
@@ -2816,7 +2940,8 @@ class PostgresLifecyclePersistenceTest {
         .isEqualTo(1);
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from readiness_checklist_items where season_plan_id = ? and complete = true",
+                "select count(*) from readiness_checklist_items where "
+                    + "season_plan_id = ? and complete = true",
                 Integer.class,
                 approved.id()))
         .isEqualTo(2);
@@ -2950,7 +3075,7 @@ class PostgresLifecyclePersistenceTest {
     var started = new java.util.concurrent.CountDownLatch(1);
     var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
     try {
-      var holder =
+      final var holder =
           pool.submit(
               () -> {
                 try (var connection = jdbc.getDataSource().getConnection()) {
@@ -2962,8 +3087,9 @@ class PostgresLifecyclePersistenceTest {
                     statement.execute();
                   }
                   acquired.countDown();
-                  if (!release.await(15, java.util.concurrent.TimeUnit.SECONDS))
+                  if (!release.await(15, java.util.concurrent.TimeUnit.SECONDS)) {
                     throw new IllegalStateException("scope lock timeout");
+                  }
                   connection.commit();
                 }
                 return null;
@@ -3010,8 +3136,9 @@ class PostgresLifecyclePersistenceTest {
     org.mockito.Mockito.doAnswer(
             invocation -> {
               var entry = (AuditLogEntry) invocation.getArgument(0);
-              if (entry.action().name().equals("SEASON_OPERATIONAL_DECISION"))
+              if (entry.action().name().equals("SEASON_OPERATIONAL_DECISION")) {
                 throw new IllegalStateException("critical condition audit failed");
+              }
               return invocation.callRealMethod();
             })
         .when(target)
@@ -3048,7 +3175,8 @@ class PostgresLifecyclePersistenceTest {
     assertThat(incidents.forPlan(plan.id())).isEmpty();
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from audit_log_entries where season_plan_id = ? and action = 'SEASON_OPERATIONAL_DECISION'",
+                "select count(*) from audit_log_entries where season_plan_id = "
+                    + "? and action = 'SEASON_OPERATIONAL_DECISION'",
                 Integer.class,
                 plan.id()))
         .isZero();
@@ -3084,8 +3212,12 @@ class PostgresLifecyclePersistenceTest {
     org.mockito.Mockito.doAnswer(
             invocation -> {
               Object result = invocation.callRealMethod();
-              if (((AuditLogEntry) invocation.getArgument(0)).action().name().equals(failingAction))
+              if (((AuditLogEntry) invocation.getArgument(0))
+                  .action()
+                  .name()
+                  .equals(failingAction)) {
                 throw new IllegalStateException("metric response audit failed");
+              }
               return result;
             })
         .when(target)
@@ -3119,7 +3251,8 @@ class PostgresLifecyclePersistenceTest {
     assertThat(auditRepository.entriesFor(plan.id())).hasSize(previousAudit + 4);
     assertThat(
             jdbc.queryForObject(
-                "select count(*) from notification_outbox where season_plan_id = ? and event_type = 'CRITICAL_METRIC'",
+                "select count(*) from notification_outbox where season_plan_id "
+                    + "= ? and event_type = 'CRITICAL_METRIC'",
                 Integer.class,
                 plan.id()))
         .isEqualTo(1);
@@ -3158,10 +3291,10 @@ class PostgresLifecyclePersistenceTest {
   private Map<String, Object> checklistRow(UUID seasonPlanId, String itemKey) {
     return jdbc.queryForMap(
         """
-                select id, completed_by, completed_at
-                  from readiness_checklist_items
-                 where season_plan_id = ? and item_key = ?
-                """,
+        select id, completed_by, completed_at
+          from readiness_checklist_items
+         where season_plan_id = ? and item_key = ?
+        """,
         seasonPlanId,
         itemKey);
   }

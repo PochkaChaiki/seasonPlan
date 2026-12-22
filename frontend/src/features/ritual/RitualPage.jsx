@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import AppShell from '../../components/AppShell.jsx';
+import { formatDateTime } from '../../components/dateTime/dateTime.js';
+import { roleNames, seasonLinks } from '../seasonDirectory/seasonNavigation.js';
 import { completeRitualIntent, readRitualIntent, ritualApi, ritualIntent } from './ritualApi.js';
+import { calendarRenewalAction, checklistLabels, eventNames, participantRoles, readinessBlock, readableText, recordedText, ritualError, sanctionRequired } from './ritualDisplay.js';
 
-function errorText(error) {
-  return [error.code, error.message, ...Object.entries(error.errors ?? {}).map(([key, values]) => `${key}: ${values.join(', ')}`)].filter(Boolean).join(' · ');
-}
+import './ritual.css';
 
 export default function RitualPage({ currentActor, id: providedId }) {
   const params = useParams();
@@ -22,11 +24,13 @@ function RitualView({ id, actor }) {
   const [errors, setErrors] = useState([]);
   const [message, setMessage] = useState('');
   const [pendingStart, setPendingStart] = useState(null);
+  const [missingSanction, setMissingSanction] = useState(false);
   const [type, setType] = useState('');
   const [payload, setPayload] = useState('');
   const [failureCode, setFailureCode] = useState('');
   const [failureMessage, setFailureMessage] = useState('');
-  const [evidence, setEvidence] = useState({});
+  const launchButton = useRef(null);
+  const focusLaunch = useRef(false);
   const roles = actor.roles ?? (actor.role ? [actor.role] : []);
   const canCoordinate = roles.includes('TALENT_COORDINATOR');
   const isChief = roles.includes('CHIEF_GUARDIAN');
@@ -64,6 +68,13 @@ function RitualView({ id, actor }) {
     return () => { active = false; };
   }, [load, apply, actor, id]);
 
+  useEffect(() => {
+    if (!busy && focusLaunch.current) {
+      focusLaunch.current = false;
+      launchButton.current?.focus();
+    }
+  }, [busy]);
+
   async function refresh() {
     setReadiness(null);
     setRevision(null);
@@ -84,7 +95,15 @@ function RitualView({ id, actor }) {
   async function start() {
     const intent = pendingStart ?? ritualIntent(actor, id, 'start', revision);
     setPendingStart(intent);
-    const result = await ritualApi.start(id, intent.operationId);
+    let result;
+    try { result = await ritualApi.start(id, intent.operationId); }
+    catch (error) {
+      if (!sanctionRequired(error)) throw error;
+      completeRitualIntent(actor, id, 'start');
+      setPendingStart(null);
+      setMissingSanction(true);
+      return;
+    }
     if (result.launchOutcome !== 'STARTED' || result.session?.seasonPlanId !== id || !result.session.id) {
       throw new Error('Результат запуска не подтвержден. Повторите исходную операцию.');
     }
@@ -99,78 +118,181 @@ function RitualView({ id, actor }) {
     if (!result.id) throw new Error('Санкция не подтверждена');
     completeRitualIntent(actor, id, 'sanction');
     await refresh();
-    setMessage(`Санкция: ${result.id}`);
+    setMissingSanction(false);
+    setMessage('Санкция выдана. Ритуал не запущен.');
+    focusLaunch.current = canCoordinate;
   }
 
-  const critical = readiness ? Object.hasOwn(readiness.errors ?? {}, 'critical-incident') : null;
+  const blockers = Object.entries(readiness?.errors ?? {});
+  const critical = blockers.some(([key]) => key === 'critical-incident');
   const active = sessions?.find((session) => !session.result);
   const successful = sessions?.some((session) => session.result === 'SUCCESS');
   const ready = readiness?.ready === true && !critical;
   const usableRevision = Number.isInteger(revision) && revision >= 1;
   const diagnostic = canCoordinate && active && plan?.status === 'RITUAL_READY';
+  const preparing = ['APPROVED', 'RITUAL_READY'].includes(plan?.status);
+  const conditions = plan?.approvalConditions ?? [];
+  const links = plan ? seasonLinks(plan, { ...actor, roles }).map(([section]) => section) : [];
+  const availableLink = section => links.includes(section) ? `/season-plans/${encodeURIComponent(id)}/${section}` : null;
+  const mainBlock = blockers.find(([key]) => key === 'critical-incident') ?? blockers[0];
+  const blockedReadiness = !readiness ? 'Готовность недоступна. Нажмите «Обновить».' : !ready
+    ? mainBlock ? readinessBlock(...mainBlock, conditions) : 'Готовность не подтверждена. Проверьте подготовку и обновите данные.' : '';
+  const blockedRevision = !usableRevision ? 'Данные текущей версии плана недоступны. Нажмите «Обновить».' : '';
+  const launchBlock = pendingStart ? 'Ответ на запрос запуска не получен. Повторите исходный запрос.'
+    : active ? 'Ритуал уже идёт. Откройте протокол текущей попытки.'
+      : successful ? 'Ритуал уже завершён успешно.'
+        : !preparing ? 'Запуск недоступен на этом этапе сезона.'
+          : blockedReadiness || (plan.status === 'APPROVED' ? 'Сначала переведите план в готовность.' : '') || blockedRevision
+            || (!sessions ? 'История попыток недоступна. Нажмите «Обновить».' : '')
+            || (missingSanction ? 'Главный хранитель должен дать санкцию на запуск.' : '');
+  const approvalBlock = !preparing ? 'Действие доступно после утверждения плана и до активации сезона.' : blockedRevision;
+  const blockerLinks = {
+    'critical-incident': ['incidents', 'Открыть инциденты'],
+    'pollen-confirmed': ['pollen', 'Открыть резерв пыльцы'], pollenReservation: ['pollen', 'Открыть резерв пыльцы'],
+    readinessChecklist: ['preparation', 'Открыть подготовку'], task: ['tasks', 'Открыть задачи'],
+    'task-category': ['tasks', 'Открыть задачи'], category: ['tasks', 'Открыть задачи'],
+    assignment: ['tasks', 'Открыть назначения'], role: ['tasks', 'Открыть назначения']
+  };
+  const blockerLink = launchBlock === blockedReadiness && mainBlock ? blockerLinks[mainBlock[0].split(':')[0]] : null;
 
-  return <main className="page-shell stack">
-    <header className="site-header"><h1>Ритуал запуска</h1><Link className="back-link" to={`/season-plans/${encodeURIComponent(id)}`}>К карточке сезона</Link></header>
-    {plan && <p>Статус плана: {plan.status}</p>}
-    {errors.map((error, index) => <p role="alert" key={index}>{errorText(error)}</p>)}
-    {message && <p role="status">{message}</p>}
-    {busy && <p role="status">Загрузка...</p>}
-    <button disabled={busy} onClick={() => run(refresh)}>Обновить</button>
-    {plan && <>
-      <section className="card stack"><h2>Проверка готовности сервера</h2>
-        <p>Критическая блокировка: {critical === null ? 'неизвестно' : critical ? 'есть' : 'нет'}</p>
-        <p>{!readiness ? 'Готовность недоступна' : ready ? 'Проверка готовности пройдена' : 'Готовность не подтверждена'}</p>
-        {Object.entries(readiness?.errors ?? {}).filter(([key]) => key !== 'critical-incident').map(([key, values]) => <p key={key}>{key}: {values.join(', ')}</p>)}
-        <p>Операционная блокировка не меняет статус плана. Старт не означает активацию.</p>
-        {canCoordinate && <div className="button-row">
-          <button disabled={busy || plan.status !== 'APPROVED' || !ready} onClick={() => run(async () => { await ritualApi.markReady(id); await refresh(); })}>Перевести в готовность</button>
-          <button disabled={busy || plan.status !== 'RITUAL_READY' || !ready || !usableRevision || !sessions || !!active || successful || !!pendingStart} onClick={() => run(start)}>Начать ритуал</button>
-          {pendingStart && <button disabled={busy} onClick={() => run(start)}>Повторить запрос запуска</button>}
+  return <AppShell title="Ритуал запуска" plan={plan}>
+    <div className="ritual-page stack">
+      <div className="button-row">
+        <button disabled={busy} onClick={() => run(async () => { await refresh(); setMissingSanction(false); })}>Обновить</button>
+        {busy && <span role="status">Загрузка…</span>}
+      </div>
+      {errors.map((error, index) => <p role="alert" key={index}>{ritualError(error)}</p>)}
+      {message && <p role="status">{message}</p>}
+      {plan && <>
+        {(canCoordinate || isChief) && <div className="ritual-actions">
+          {canCoordinate && <section className="card stack"><h2>Запуск</h2>
+            <div className="button-row">
+              {plan.status === 'APPROVED' && <button className="primary" disabled={busy || !ready} aria-describedby={blockedReadiness ? 'ritual-launch-block' : undefined}
+                onClick={() => run(async () => {
+                  await ritualApi.markReady(id);
+                  await refresh();
+                  focusLaunch.current = true;
+                })}>Перевести в готовность</button>}
+              <button ref={launchButton} className={plan.status === 'RITUAL_READY' ? 'primary' : undefined} disabled={busy || !!launchBlock}
+                aria-describedby={launchBlock ? 'ritual-launch-block' : undefined} onClick={() => run(start)}>Начать ритуал</button>
+              {pendingStart && <button disabled={busy} onClick={() => run(start)}>Повторить запрос запуска</button>}
+            </div>
+            {launchBlock ? <div id="ritual-launch-block" className={`note ${critical ? 'warn' : ''}`} role="status">
+              <p>{launchBlock}</p>
+              {blockerLink && availableLink(blockerLink[0]) && <Link to={availableLink(blockerLink[0])}>{blockerLink[1]}</Link>}
+            </div> : <p>Координатор начинает ритуал после санкции Главного хранителя. Сезон станет активным после успешного завершения.</p>}
+          </section>}
+          {isChief && <section className="card stack"><h2>Санкция Главного хранителя</h2>
+            <p>Санкция разрешает запуск. Она не запускает ритуал.</p>
+            <div className="button-row">
+              <button disabled={busy || !!approvalBlock} aria-describedby={approvalBlock ? 'ritual-sanction-block' : undefined}
+                onClick={() => run(sanction)}>Санкционировать запуск</button>
+              <button disabled={busy || !!approvalBlock} onClick={() => run(async () => {
+                await ritualApi.renewCalendar(id, revision);
+                await refresh();
+                setMessage('Календарное подтверждение обновлено.');
+              })}>{calendarRenewalAction}</button>
+            </div>
+            {approvalBlock && <p id="ritual-sanction-block">{approvalBlock}</p>}
+          </section>}
         </div>}
-      </section>
-      <section className="card stack"><h2>Условия утверждения</h2>
-        {(plan.approvalConditions ?? []).map((condition) => <div key={condition.key} className="stack">
-          <p>{condition.displayText} · {condition.evidenceRequirement} · {condition.ownerRole}</p>
-          {roles.includes(condition.ownerRole) && <>
-            <label>Доказательство: {condition.displayText}<input value={evidence[condition.key] ?? ''} onChange={(e) => setEvidence({ ...evidence, [condition.key]: e.target.value })} /></label>
-            <button disabled={busy || !usableRevision || !evidence[condition.key]?.trim()} onClick={() => run(async () => {
-              await ritualApi.condition(id, condition.key, { materialRevision: revision, evidenceReference: evidence[condition.key] });
-              await refresh();
-              setMessage(`Доказательство сохранено: ${condition.key}`);
-            })}>Подтвердить условие {condition.displayText}</button>
-          </>}
-        </div>)}
-        {isChief && <div className="button-row">
-          <button disabled={busy || !usableRevision || !['APPROVED', 'RITUAL_READY'].includes(plan.status)} onClick={() => run(sanction)}>Санкционировать запуск</button>
-          <button disabled={busy || !usableRevision || !['APPROVED', 'RITUAL_READY'].includes(plan.status)} onClick={() => run(async () => {
-            const receipt = await ritualApi.renewCalendar(id, revision);
-            await refresh();
-            setMessage(`Календарное подтверждение: ${receipt.receiptId}`);
-          })}>Обновить календарное подтверждение</button>
-        </div>}
-      </section>
-      {diagnostic && <section className="card stack"><h2>Протокол текущей попытки</h2>
-        <label>Тип события<input value={type} onChange={(e) => setType(e.target.value)} /></label>
-        <label>Данные события<textarea value={payload} onChange={(e) => setPayload(e.target.value)} /></label>
-        <button disabled={busy || !type.trim()} onClick={() => run(async () => { await ritualApi.event(active.id, { type, payload }); await refresh(); })}>Записать событие</button>
-        <p>Обязательные события определяет сервер. Успешное завершение может вернуть FAILED.</p>
-        <button disabled={busy || !ready} onClick={() => run(async () => { await ritualApi.finish(active.id, { failureCode: null, failureMessage: null }); await refresh(); })}>Завершить успешно</button>
-        {!ready && <p className="note">Успешное завершение заблокировано до подтверждения готовности сервером.</p>}
-        <label>Код отказа<input value={failureCode} onChange={(e) => setFailureCode(e.target.value)} /></label>
-        <label>Причина отказа<textarea value={failureMessage} onChange={(e) => setFailureMessage(e.target.value)} /></label>
-        <button disabled={busy || !failureCode.trim() || !failureMessage.trim()} onClick={() => run(async () => { await ritualApi.finish(active.id, { failureCode, failureMessage }); await refresh(); })}>Завершить с отказом</button>
-      </section>}
-      <section className="card stack"><h2>История сессий</h2>
-        {!sessions ? <p>История недоступна</p> : sessions.length === 0 ? <p>История пуста</p> : sessions.map((session) => <article key={session.id} className="stack">
-          <h3>Попытка {session.attempt} · {session.result ?? 'выполняется'}</h3>
-          <p>{session.id} · инициатор {session.starter} · начало {session.startedAt} · окончание {session.completedAt ?? '—'}</p>
-          {session.failureCode && <p>{session.failureCode} · {session.failureMessage}</p>}
-          <h4>Участники</h4>
-          <ul>{session.participants.map((participant, index) => <li key={index}>{participant.fairyId} · {participant.role} · {participant.confirmedAt}</li>)}</ul>
-          <h4>Протокол</h4>
-          <ol>{session.events.map((event, index) => <li key={index}>{event.occurredAt} · {event.type} · {event.payload} · {event.actorId ?? 'автор не указан'}</li>)}</ol>
-        </article>)}
-      </section>
-    </>}
-  </main>;
+        <section className="card stack"><h2>Готовность и чек-лист</h2>
+          <p>Критическая блокировка: {!readiness ? 'неизвестно' : critical ? 'есть' : 'нет'}</p>
+          <p>{!readiness ? 'Готовность недоступна' : ready ? 'Проверка готовности пройдена' : 'Готовность не подтверждена'}</p>
+          {blockers.length > 0 && <ul>{blockers.map(([key, values]) => <li key={key}>{readinessBlock(key, values, conditions)}</li>)}</ul>}
+          {plan.readinessChecklist?.length ? <ul>{plan.readinessChecklist.map(item => <li key={item.key}>
+            {checklistLabels[item.key] ?? readableText(item.key, 'Дополнительная проверка')}: {item.complete ? 'выполнено' : 'не выполнено'}
+          </li>)}</ul> : <p>Чек-лист подготовки пуст.</p>}
+        </section>
+        {conditions.length > 0 && <section className="card stack"><h2>Условия утверждения</h2>
+          {conditions.map((condition, index) => <ConditionEvidence key={condition.key} condition={condition} index={index}
+            canSubmit={roles.includes(condition.ownerRole)} blocked={busy || !!approvalBlock} blocker={approvalBlock}
+            save={async (evidenceReference) => {
+              setBusy(true);
+              try {
+                await ritualApi.condition(id, condition.key, { materialRevision: revision, evidenceReference });
+                await refresh();
+              } finally { setBusy(false); }
+            }} />)}
+        </section>}
+        {diagnostic && <section className="card stack"><h2>Протокол текущей попытки</h2>
+          <label className="field">Тип события<input value={type} onChange={(e) => setType(e.target.value)}
+            aria-describedby={!type.trim() ? 'ritual-event-type-hint' : undefined} /></label>
+          {!type.trim() && <small id="ritual-event-type-hint">Укажите тип события.</small>}
+          <label className="field">Данные события<textarea value={payload} onChange={(e) => setPayload(e.target.value)} /></label>
+          <button disabled={busy || !type.trim()} onClick={() => run(async () => { await ritualApi.event(active.id, { type, payload }); await refresh(); })}>Записать событие</button>
+          <button disabled={busy || !ready} aria-describedby={!ready ? 'ritual-finish-block' : undefined} onClick={() => run(async () => { await ritualApi.finish(active.id, { failureCode: null, failureMessage: null }); await refresh(); })}>Завершить успешно</button>
+          {!ready && <p id="ritual-finish-block" className="note">{blockedReadiness}</p>}
+          <label className="field">Код отказа<input value={failureCode} onChange={(e) => setFailureCode(e.target.value)} /></label>
+          <label className="field">Причина отказа<textarea value={failureMessage} onChange={(e) => setFailureMessage(e.target.value)}
+            aria-describedby={!failureMessage.trim() ? 'ritual-failure-reason-hint' : undefined} /></label>
+          {!failureMessage.trim() && <small id="ritual-failure-reason-hint">Укажите причину отказа.</small>}
+          <button disabled={busy || !failureCode.trim() || !failureMessage.trim()} onClick={() => run(async () => { await ritualApi.finish(active.id, { failureCode, failureMessage }); await refresh(); })}>Завершить с отказом</button>
+        </section>}
+        <section className="card stack"><h2>История сессий</h2>
+          {!sessions ? <p>История недоступна</p> : sessions.length === 0 ? <p>История пуста</p> : sessions.map((session) => <SessionHistory key={session.id} session={session} />)}
+        </section>
+      </>}
+    </div>
+  </AppShell>;
+}
+
+function ConditionEvidence({ condition, index, canSubmit, blocked, blocker, save }) {
+  const [reference, setReference] = useState('');
+  const [error, setError] = useState('');
+  const [result, setResult] = useState('');
+  const [saving, setSaving] = useState(false);
+  const name = recordedText(condition.displayText, `Условие ${index + 1}`);
+  const fieldId = `ritual-condition-${index}`;
+  const hint = error || (!reference.trim() ? 'Укажите ссылку или номер подтверждающего документа.' : '');
+  return <article className="stack">
+    <h3>{name}</h3>
+    <p>{recordedText(condition.evidenceRequirement, 'Нужен подтверждающий документ.')} Ответственный: {roleNames[condition.ownerRole] ?? 'не указан'}.</p>
+    {canSubmit && <form className="stack" onSubmit={async event => {
+      event.preventDefault();
+      if (blocked || saving || !reference.trim() || reference.length > 512) return;
+      setSaving(true);
+      setResult('');
+      setError('');
+      try { await save(reference); setResult('Доказательство сохранено.'); }
+      catch (failure) {
+        setError(failure.errors?.evidenceReference || failure.errors?.condition
+          ? 'Сервер не принял ссылку. Проверьте её и повторите отправку.' : ritualError(failure));
+      } finally { setSaving(false); }
+    }}>
+      <label className="field" htmlFor={fieldId}>Доказательство: {name}
+        <input id={fieldId} value={reference} required maxLength={512} aria-invalid={error ? true : undefined}
+          aria-describedby={hint ? `${fieldId}-feedback` : undefined}
+          onChange={event => { setReference(event.target.value); setError(''); setResult(''); }} />
+      </label>
+      {hint && <p id={`${fieldId}-feedback`} role={error ? 'alert' : undefined}>{hint}</p>}
+      <button disabled={blocked || saving || !reference.trim()}>Подтвердить условие {name}</button>
+      {blocker && <p>{blocker}</p>}
+      {result && <p role="status">{result}</p>}
+    </form>}
+  </article>;
+}
+
+function SessionHistory({ session }) {
+  const result = session.result === 'SUCCESS' ? 'успешно' : session.result === 'FAILED' ? 'с отказом' : 'выполняется';
+  return <article className="stack">
+    <h3>Попытка {session.attempt} · {result}</h3>
+    <p>Начало: {formatDateTime(session.startedAt)} · Окончание: {formatDateTime(session.completedAt)}</p>
+    {session.failureCode && <p>{recordedText(session.failureMessage, 'Попытка завершена с отказом.')}</p>}
+    <details>
+      <summary>Участники и протокол</summary>
+      <h4>Участники</h4>
+      <ul>{session.participants.map((participant, index) => <li key={index}>
+        {participantRoles[participant.role] ?? 'Участник'} · {formatDateTime(participant.confirmedAt)}
+      </li>)}</ul>
+      <h4>Протокол</h4>
+      <ol>{session.events.map((event, index) => {
+        const details = recordedText(event.payload);
+        return <li key={index}>
+          {formatDateTime(event.occurredAt)} · {eventNames[event.type] ?? readableText(event.type, 'Событие')}
+          {details && ` · ${details}`}
+        </li>;
+      })}</ol>
+    </details>
+  </article>;
 }

@@ -1,8 +1,17 @@
 package com.seasonplan.pollen.adapter.out.fake;
 
 import com.seasonplan.pollen.application.port.PollenIntentRepository;
-import com.seasonplan.pollen.domain.*;
-import java.util.*;
+import com.seasonplan.pollen.domain.ConsumptionIntent;
+import com.seasonplan.pollen.domain.PollenIntent;
+import com.seasonplan.pollen.domain.PollenReservationStatus;
+import com.seasonplan.pollen.domain.ReservationBinding;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Deterministic test store. Production uses PostgreSQL; records contain no mutable owner aliases.
@@ -25,8 +34,9 @@ public final class InMemoryPollenIntentRepository implements PollenIntentReposit
   public synchronized void updateConsumption(ConsumptionIntent value) {
     var old = Objects.requireNonNull(consumption.get(value.id()));
     old.requireSame(value.planId(), value.amount(), value.actorId());
-    if (old.receipt() != null && !old.receipt().equals(value.receipt()))
+    if (old.receipt() != null && !old.receipt().equals(value.receipt())) {
       throw new IllegalStateException("known receipt changed");
+    }
     consumption.put(value.id(), value);
   }
 
@@ -57,8 +67,9 @@ public final class InMemoryPollenIntentRepository implements PollenIntentReposit
     var old = Objects.requireNonNull(intents.get(intent.id()));
     if (!old.payload().equals(intent.payload())
         || !old.createdAt().equals(intent.createdAt())
-        || old.receipt() != null && !old.receipt().equals(intent.receipt()))
+        || old.receipt() != null && !old.receipt().equals(intent.receipt())) {
       throw new IllegalStateException("immutable pollen intent changed");
+    }
     intents.put(intent.id(), intent);
   }
 
@@ -71,8 +82,9 @@ public final class InMemoryPollenIntentRepository implements PollenIntentReposit
   public synchronized void bind(ReservationBinding binding) {
     binding.requireRequestEvidence(find(binding.requestOperationId()).orElseThrow());
     var old = bindings.putIfAbsent(binding.reservationId(), binding);
-    if (old != null && !old.equals(binding))
+    if (old != null && !old.equals(binding)) {
       throw new IllegalStateException("reservation binding cannot change");
+    }
   }
 
   @Override
@@ -107,8 +119,9 @@ public final class InMemoryPollenIntentRepository implements PollenIntentReposit
             && intents
                 .get(candidates.get(0).requestOperationId())
                 .createdAt()
-                .equals(intents.get(candidates.get(1).requestOperationId()).createdAt())))
+                .equals(intents.get(candidates.get(1).requestOperationId()).createdAt()))) {
       return Optional.empty();
+    }
     return Optional.of(candidates.get(0));
   }
 

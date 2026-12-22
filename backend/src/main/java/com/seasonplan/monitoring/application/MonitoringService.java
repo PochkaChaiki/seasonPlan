@@ -21,6 +21,7 @@ import java.util.UUID;
 
 /** Manual/sensor measurements, idempotent deviation responses and critical warnings. */
 public class MonitoringService {
+  /** Measurement for monitoring service. */
   public record Measurement(
       String source,
       String eventId,
@@ -37,6 +38,7 @@ public class MonitoringService {
   private final AuditTrail audit;
   private final Clock clock;
 
+  /** Creates a monitoring service with its required collaborators. */
   public MonitoringService(
       SeasonQueries seasons,
       ClimateMetricRepository metrics,
@@ -54,11 +56,13 @@ public class MonitoringService {
     this.clock = clock;
   }
 
+  /** Records the monitoring. */
   public ClimateMetric record(UUID planId, Measurement input, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.RECORD_MEASUREMENT);
     return transactions.execute(planId, () -> recordInsideCommand(planId, input, actorId));
   }
 
+  /** Imports the metrics. */
   public List<ClimateMetric> importMetrics(
       UUID planId, List<Measurement> inputs, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.IMPORT_MEASUREMENTS);
@@ -67,6 +71,7 @@ public class MonitoringService {
         () -> inputs.stream().map(input -> recordInsideCommand(planId, input, actorId)).toList());
   }
 
+  /** Returns the history for monitoring. */
   public List<ClimateMetric> history(UUID planId) {
     seasons.get(planId);
     return metrics.forPlan(planId).stream()

@@ -11,12 +11,14 @@ import java.util.Set;
  * Uses the existing daily overdue levels and recipients; no notice is sent at the deadline itself.
  */
 public final class EducationalCorrectionEscalationPolicy implements CorrectionEscalationPolicy {
+  /** Returns the version identifier for correction escalation. */
   public String version() {
     return "educational-correction-escalation-v1";
   }
 
+  /** Evaluates the supplied facts for correction escalation. */
   public Decision evaluate(CorrectionAction subject, SeasonFacts season, Instant now) {
-    if (!subject.overdue(now))
+    if (!subject.overdue(now)) {
       return new Decision(
           "system:correction-escalation",
           "waiting",
@@ -24,6 +26,7 @@ public final class EducationalCorrectionEscalationPolicy implements CorrectionEs
           "Waiting for deadline",
           subject.deadline().plusSeconds(1),
           false);
+    }
     long level = IncidentResponsePolicy.escalationLevel(subject, now);
     return new Decision(
         "system:correction-escalation",

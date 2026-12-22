@@ -12,6 +12,7 @@ import java.util.UUID;
  */
 @FunctionalInterface
 public interface SeasonReadiness {
+  /** Funding for season readiness. */
   record Funding(
       UUID reservationId,
       Long materialRevision,
@@ -30,6 +31,7 @@ public interface SeasonReadiness {
     }
   }
 
+  /** Confirmation for season readiness. */
   record Confirmation(
       UUID assignmentId,
       String participant,
@@ -38,6 +40,7 @@ public interface SeasonReadiness {
       String status,
       Instant confirmedAt) {}
 
+  /** Task for season readiness. */
   record Task(
       UUID taskId,
       String status,
@@ -49,6 +52,7 @@ public interface SeasonReadiness {
     }
   }
 
+  /** Assessment for season readiness. */
   record Assessment(
       List<String> blockers,
       UUID calendarReceiptId,
@@ -92,8 +96,10 @@ public interface SeasonReadiness {
     }
   }
 
+  /** Returns the blockers. */
   List<String> blockers(UUID planId);
 
+  /** Assesses the season readiness. */
   default Assessment assess(UUID planId) {
     return new Assessment(
         blockers(planId), null, null, null, null, null, List.of(), List.of(), Set.of());

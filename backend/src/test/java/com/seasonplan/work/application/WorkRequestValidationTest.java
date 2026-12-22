@@ -1,9 +1,11 @@
 package com.seasonplan.work.application;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.shared.domain.DomainValidationException;
-import com.seasonplan.work.api.*;
+import com.seasonplan.work.api.ExecutionKind;
+import com.seasonplan.work.api.ExecutionRequest;
+import com.seasonplan.work.api.ReplacementRequest;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 

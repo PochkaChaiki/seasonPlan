@@ -1,20 +1,28 @@
 package com.seasonplan.work.adapter.out.persistence;
 
-import com.seasonplan.work.api.*;
+import com.seasonplan.work.api.AssignmentFacts;
+import com.seasonplan.work.api.ExecutionFacts;
+import com.seasonplan.work.api.ExecutionKind;
+import com.seasonplan.work.api.ExecutionRequest;
 import com.seasonplan.work.application.port.WorkExecutionRepository;
 import java.sql.Timestamp;
-import java.util.*;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/** PostgreSQL implementation of the work execution repository contract. */
 @Repository
 public class JdbcWorkExecutionRepository implements WorkExecutionRepository {
   private final JdbcTemplate jdbc;
 
+  /** Creates a JDBC work execution repository with the supplied JDBC. */
   public JdbcWorkExecutionRepository(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
   }
 
+  /** Finds the execution facts by ID. */
   public Optional<ExecutionFacts> find(UUID id) {
     return jdbc
         .query("select * from work_execution_events where operation_id = ?", this::map, id)
@@ -22,10 +30,12 @@ public class JdbcWorkExecutionRepository implements WorkExecutionRepository {
         .findFirst();
   }
 
+  /** Returns the history for work execution. */
   public List<ExecutionFacts> history(UUID id) {
     return List.copyOf(
         jdbc.query(
-            "select * from work_execution_events where task_id = ? order by recorded_at, operation_id",
+            "select * from work_execution_events where task_id = ? order "
+                + "by recorded_at, operation_id",
             this::map,
             id));
   }
@@ -34,7 +44,8 @@ public class JdbcWorkExecutionRepository implements WorkExecutionRepository {
     UUID operationId = rs.getObject("operation_id", UUID.class);
     var participants =
         jdbc.query(
-            "select * from work_execution_participants where operation_id = ? order by assignment_id",
+            "select * from work_execution_participants where operation_id "
+                + "= ? order by assignment_id",
             (p, n) ->
                 new AssignmentFacts(
                     p.getObject("assignment_id", UUID.class),
@@ -60,9 +71,12 @@ public class JdbcWorkExecutionRepository implements WorkExecutionRepository {
         participants);
   }
 
+  /** Inserts the f. */
   public void insert(ExecutionFacts f) {
     jdbc.update(
-        "insert into work_execution_events(operation_id, task_id, kind, result, actor_id, recorded_at, provenance, policy_version) values (?, ?, ?, ?, ?, ?, ?, ?)",
+        "insert into work_execution_events(operation_id, task_id, "
+            + "kind, result, actor_id, recorded_at, provenance, "
+            + "policy_version) values (?, ?, ?, ?, ?, ?, ?, ?)",
         f.request().operationId(),
         f.request().taskId(),
         f.request().kind().name(),
@@ -71,9 +85,11 @@ public class JdbcWorkExecutionRepository implements WorkExecutionRepository {
         Timestamp.from(f.recordedAt()),
         f.provenance(),
         f.policyVersion());
-    for (var participant : f.participants())
+    for (var participant : f.participants()) {
       jdbc.update(
-          "insert into work_execution_participants(operation_id, assignment_id, task_id, participant_id, role, talent, confirmed_at) values (?, ?, ?, ?, ?, ?, ?)",
+          "insert into work_execution_participants(operation_id, "
+              + "assignment_id, task_id, participant_id, role, talent, "
+              + "confirmed_at) values (?, ?, ?, ?, ?, ?, ?)",
           f.request().operationId(),
           participant.id(),
           participant.magicTaskId(),
@@ -81,5 +97,6 @@ public class JdbcWorkExecutionRepository implements WorkExecutionRepository {
           participant.role(),
           participant.talent(),
           participant.confirmedAt() == null ? null : Timestamp.from(participant.confirmedAt()));
+    }
   }
 }

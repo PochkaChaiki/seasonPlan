@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
+/** HTTP endpoints for lifecycle. */
 @RestController
 @PreAuthorize("isAuthenticated()")
 public class LifecycleController {
@@ -39,6 +40,7 @@ public class LifecycleController {
   private final PlanReadAccess readAccess;
   private final WorkTaskQueries taskQueries;
 
+  /** Creates a lifecycle controller with its required collaborators. */
   public LifecycleController(
       SeasonPlanning seasonPlanService,
       PollenOperations pollenService,
@@ -54,6 +56,7 @@ public class LifecycleController {
     this.taskQueries = taskQueries;
   }
 
+  /** Creates the plan. */
   @PostMapping("/season-plans")
   public ResponseEntity<SeasonPlanResponse> createPlan(@RequestBody SeasonPlanRequest request) {
     CurrentActor actor = actor();
@@ -64,6 +67,7 @@ public class LifecycleController {
             actor.userId().toString()));
   }
 
+  /** Updates the plan. */
   @PatchMapping("/season-plans/{id}")
   public ResponseEntity<SeasonPlanResponse> updatePlan(
       @PathVariable UUID id,
@@ -80,6 +84,7 @@ public class LifecycleController {
             actor.userId().toString()));
   }
 
+  /** Lists the plans. */
   @GetMapping("/season-plans")
   public List<SeasonPlanResponse> listPlans() {
     var visibility = PlanVisibility.forActor(readAccess.activeActor());
@@ -90,6 +95,7 @@ public class LifecycleController {
         .toList();
   }
 
+  /** Submits the lifecycle. */
   @PostMapping("/season-plans/{id}/submit")
   public SeasonPlanResponse submit(@PathVariable UUID id) {
     CurrentActor actor = actor();
@@ -100,6 +106,7 @@ public class LifecycleController {
             actor.userId().toString()));
   }
 
+  /** Verifies the lifecycle. */
   @PostMapping("/season-plans/{id}/verify")
   public SeasonPlanResponse verify(@PathVariable UUID id) {
     CurrentActor actor = actor();
@@ -110,6 +117,7 @@ public class LifecycleController {
             actor.userId().toString()));
   }
 
+  /** Approves the lifecycle. */
   @PostMapping("/season-plans/{id}/approve")
   public SeasonPlanResponse approve(@PathVariable UUID id, @RequestBody DecisionRequest request) {
     CurrentActor actor = actor();
@@ -122,6 +130,7 @@ public class LifecycleController {
             actor.userId().toString()));
   }
 
+  /** Returns the lifecycle for revision. */
   @PostMapping("/season-plans/{id}/return")
   public SeasonPlanResponse returnForRevision(
       @PathVariable UUID id, @RequestBody DecisionRequest request) {
@@ -134,18 +143,21 @@ public class LifecycleController {
             actor.userId().toString()));
   }
 
+  /** Returns the plan. */
   @GetMapping("/season-plans/{id}")
   public ResponseEntity<SeasonPlanResponse> getPlan(@PathVariable UUID id) {
     readAccess.require(id, PlanReadPolicy.Capability.PLAN);
     return editSnapshot(seasonPlanService.get(id));
   }
 
+  /** Returns the material history. */
   @GetMapping("/season-plans/{id}/material-history")
   public List<com.seasonplan.season.domain.MaterialRevision> materialHistory(
       @PathVariable UUID id) {
     return seasonPlanService.materialHistory(id, actor());
   }
 
+  /** Suggests the templates. */
   @PostMapping("/season-plans/template-search")
   public com.seasonplan.season.api.SeasonTemplates.Suggestions suggestTemplates(
       @RequestBody SeasonPlanRequest request) {
@@ -156,6 +168,7 @@ public class LifecycleController {
         actor.userId().toString());
   }
 
+  /** Copies the draft. */
   @PostMapping("/season-plans/{id}/copy-draft")
   public ResponseEntity<SeasonPlanResponse> copyDraft(@PathVariable UUID id) {
     CurrentActor actor = actor();
@@ -166,11 +179,13 @@ public class LifecycleController {
             actor.userId().toString()));
   }
 
+  /** Reviews the history. */
   @GetMapping("/season-plans/{id}/review-history")
   public List<com.seasonplan.audit.api.AuditLogEntry> reviewHistory(@PathVariable UUID id) {
     return seasonPlanService.reviewHistory(id, actor());
   }
 
+  /** Returns the readiness for lifecycle. */
   @GetMapping("/season-plans/{id}/readiness")
   public ReadinessResponse readiness(@PathVariable UUID id) {
     readAccess.require(id, PlanReadPolicy.Capability.READINESS);
@@ -178,6 +193,7 @@ public class LifecycleController {
     return toReadinessResponse(errors);
   }
 
+  /** Completes the readiness checklist item. */
   @PostMapping("/season-plans/{id}/readiness-checklist/{key}/complete")
   public SeasonPlanResponse completeReadinessChecklistItem(
       @PathVariable UUID id, @PathVariable String key) {
@@ -190,6 +206,7 @@ public class LifecycleController {
             actor.userId().toString()));
   }
 
+  /** Requests the reservation. */
   @PostMapping("/season-plans/{id}/pollen-reservations")
   public PollenReservationResponse requestReservation(
       @PathVariable UUID id, @RequestBody ReservationRequest request) {
@@ -203,6 +220,7 @@ public class LifecycleController {
             actor.userId().toString()));
   }
 
+  /** Confirms the reservation. */
   @PostMapping("/pollen-reservations/{id}/confirm")
   public PollenReservationResponse confirmReservation(
       @PathVariable UUID id, @RequestBody ReservationDecisionRequest request) {
@@ -216,6 +234,7 @@ public class LifecycleController {
             actor.userId().toString()));
   }
 
+  /** Reconciles the pollen operation. */
   @PostMapping("/pollen-operations/{id}/reconcile")
   public PollenReservationResponse reconcilePollenOperation(@PathVariable UUID id) {
     CurrentActor actor = actor();
@@ -226,6 +245,7 @@ public class LifecycleController {
             actor.userId().toString()));
   }
 
+  /** Rejects the reservation. */
   @PostMapping("/pollen-reservations/{id}/reject")
   public PollenReservationResponse rejectReservation(
       @PathVariable UUID id, @RequestBody DecisionRequest request) {
@@ -238,6 +258,7 @@ public class LifecycleController {
             actor.userId().toString()));
   }
 
+  /** Creates the task. */
   @PostMapping("/season-plans/{id}/tasks")
   public MagicTaskResponse createTask(
       @PathVariable UUID id, @RequestBody MagicTaskRequest request) {
@@ -250,6 +271,7 @@ public class LifecycleController {
             actor.userId().toString()));
   }
 
+  /** Updates the task statuses. */
   @PostMapping("/season-plans/{id}/tasks/status")
   public List<MagicTaskResponse> updateTaskStatuses(
       @PathVariable UUID id, @RequestBody TaskStatusGroupRequest request) {
@@ -266,12 +288,14 @@ public class LifecycleController {
         .toList();
   }
 
+  /** Lists the tasks. */
   @GetMapping("/season-plans/{id}/tasks")
   public List<MagicTaskResponse> listTasks(@PathVariable UUID id) {
     readAccess.require(id, PlanReadPolicy.Capability.TASKS);
     return magicTaskService.listTasksBySeasonPlan(id).stream().map(this::toResponse).toList();
   }
 
+  /** Updates the task. */
   @PatchMapping("/tasks/{id}")
   public MagicTaskResponse updateTask(
       @PathVariable UUID id, @RequestBody MagicTaskRequest request) {
@@ -284,6 +308,7 @@ public class LifecycleController {
             actor.userId().toString()));
   }
 
+  /** Assigns the fairy. */
   @PostMapping("/tasks/{id}/assignments")
   public FairyAssignmentResponse assignFairy(
       @PathVariable UUID id, @RequestBody AssignmentRequest request) {
@@ -299,6 +324,7 @@ public class LifecycleController {
             actor.userId().toString()));
   }
 
+  /** Lists the assignments. */
   @GetMapping("/tasks/{id}/assignments")
   public List<FairyAssignmentResponse> listAssignments(@PathVariable UUID id) {
     try {
@@ -311,6 +337,7 @@ public class LifecycleController {
     return magicTaskService.assignmentsForTask(id).stream().map(this::toResponse).toList();
   }
 
+  /** Marks the lifecycle as ritual ready. */
   @PostMapping("/season-plans/{id}/mark-ritual-ready")
   public SeasonPlanResponse markRitualReady(@PathVariable UUID id) {
     CurrentActor actor = actor();

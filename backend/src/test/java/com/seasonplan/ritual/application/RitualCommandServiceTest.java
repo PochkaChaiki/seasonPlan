@@ -1,13 +1,28 @@
 package com.seasonplan.ritual.application;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
-import com.seasonplan.identity.api.*;
-import com.seasonplan.ritual.api.*;
-import com.seasonplan.ritual.application.port.*;
-import com.seasonplan.season.api.*;
-import java.util.*;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActor;
+import com.seasonplan.ritual.api.RitualCommands;
+import com.seasonplan.ritual.api.RitualPolicyUnavailableException;
+import com.seasonplan.ritual.application.port.RitualAuthority;
+import com.seasonplan.ritual.application.port.RitualStartRepository;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.SeasonApprovalEvidence;
+import com.seasonplan.season.api.SeasonQueries;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class RitualCommandServiceTest {

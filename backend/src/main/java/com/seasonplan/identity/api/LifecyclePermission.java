@@ -1,5 +1,6 @@
 package com.seasonplan.identity.api;
 
+/** Operations that require a lifecycle role check. */
 public enum LifecyclePermission {
   CREATE_DRAFT,
   UPDATE_DRAFT,

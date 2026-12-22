@@ -1,8 +1,14 @@
 package com.seasonplan.security.infrastructure;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.seasonplan.identity.adapter.out.persistence.JdbcUserAccountRepository;
 import com.seasonplan.identity.adapter.out.spring.SpringAccountTransaction;
@@ -28,7 +34,8 @@ class AccountInfrastructureTest {
         id, "planner", "Planner", false, Set.of(ActorRole.FAIRY_PLANNER), "{bcrypt}hash");
     verify(jdbc)
         .update(
-            "insert into users (id, username, display_name, enabled, system_admin) values (?, ?, ?, true, ?)",
+            "insert into users (id, username, display_name, enabled, "
+                + "system_admin) values (?, ?, ?, true, ?)",
             id,
             "planner",
             "Planner",

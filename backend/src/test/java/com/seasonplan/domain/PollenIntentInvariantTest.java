@@ -1,17 +1,26 @@
 package com.seasonplan.domain;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.seasonplan.pollen.domain.*;
-import com.seasonplan.pollen.domain.PollenIntent.*;
+import com.seasonplan.pollen.domain.PollenIntent;
+import com.seasonplan.pollen.domain.PollenIntent.Kind;
+import com.seasonplan.pollen.domain.PollenIntent.Payload;
+import com.seasonplan.pollen.domain.PollenIntent.State;
+import com.seasonplan.pollen.domain.PollenIntent.Step;
+import com.seasonplan.pollen.domain.PollenReservationStatus;
+import com.seasonplan.pollen.domain.ReservationBinding;
+import com.seasonplan.pollen.domain.ReservationReceipt;
 import java.time.Instant;
-import java.util.*;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class PollenIntentInvariantTest {
-  private final UUID plan = UUID.randomUUID(),
-      reservation = UUID.randomUUID(),
-      id = UUID.randomUUID();
+  private final UUID plan = UUID.randomUUID();
+  private final UUID reservation = UUID.randomUUID();
+  private final UUID id = UUID.randomUUID();
 
   private Payload payload(Kind kind) {
     return new Payload(

@@ -1,12 +1,15 @@
 package com.seasonplan.monitoring.application;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import com.seasonplan.bootstrap.MetricSourceConfiguration;
 import com.seasonplan.monitoring.adapter.in.scheduling.MetricImportScheduler;
 import com.seasonplan.monitoring.adapter.out.http.RestMetricSourceClient;
-import com.seasonplan.monitoring.application.port.*;
+import com.seasonplan.monitoring.application.port.MetricSourceClient;
+import com.seasonplan.monitoring.application.port.MetricSourcePolicy;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 

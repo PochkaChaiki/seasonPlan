@@ -7,7 +7,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public final class SpringRemoteCommandBoundary implements RemoteCommandBoundary {
   @Override
   public void requireOutsideTransaction() {
-    if (TransactionSynchronizationManager.isActualTransactionActive())
+    if (TransactionSynchronizationManager.isActualTransactionActive()) {
       throw new IllegalStateException("Pollen mutation must start outside a database transaction");
+    }
   }
 }

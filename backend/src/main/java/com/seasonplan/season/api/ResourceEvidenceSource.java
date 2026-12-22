@@ -8,12 +8,14 @@ import java.util.UUID;
  * API.
  */
 public interface ResourceEvidenceSource {
+  /** Allowed status values for resource evidence source. */
   enum Status {
     PENDING,
     CONFIRMED,
     REJECTED
   }
 
+  /** Reservation for resource evidence source. */
   record Reservation(
       UUID id,
       UUID seasonPlanId,
@@ -22,7 +24,9 @@ public interface ResourceEvidenceSource {
       Long materialRevision,
       boolean unresolvedOperation) {}
 
+  /** Returns the latest pollen reservation evidence for the plan. */
   Optional<Reservation> latestFor(UUID planId);
 
+  /** Returns confirmed pollen reservation evidence for the plan. */
   Optional<Reservation> confirmedFor(UUID planId);
 }

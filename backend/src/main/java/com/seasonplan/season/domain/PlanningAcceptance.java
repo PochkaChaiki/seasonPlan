@@ -3,6 +3,7 @@ package com.seasonplan.season.domain;
 import java.time.Instant;
 import java.util.UUID;
 
+/** Immutable data describing planning acceptance. */
 public record PlanningAcceptance(
     UUID planId,
     long materialRevision,
@@ -13,6 +14,7 @@ public record PlanningAcceptance(
     String scheduleProvenance,
     String actorId,
     Instant acceptedAt) {
+  /** Supported values for stage. */
   public enum Stage {
     SAVED,
     SUBMITTED,

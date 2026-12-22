@@ -1,13 +1,17 @@
 package com.seasonplan.response.api;
 
 import com.seasonplan.identity.api.CurrentActor;
-import com.seasonplan.response.domain.*;
+import com.seasonplan.response.domain.CorrectionAction;
+import com.seasonplan.response.domain.MagicIncident;
 import com.seasonplan.shared.domain.ExecutionTime;
 import java.time.Instant;
-import java.util.*;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
 
 /** Manual owner commands and append-only operational history. No season status setter. */
 public interface ResponseCommands {
+  /** Allowed kind values for response commands. */
   enum Kind {
     REGISTER,
     CLASSIFY,
@@ -18,6 +22,7 @@ public interface ResponseCommands {
     REOPEN
   }
 
+  /** Command for response commands. */
   record Command(
       UUID operationId,
       UUID planId,
@@ -67,15 +72,18 @@ public interface ResponseCommands {
           Objects.requireNonNull(incidentId);
           text(reason);
         }
+        default -> {}
       }
     }
 
     private static void text(String s) {
-      if (s == null || s.isBlank())
+      if (s == null || s.isBlank()) {
         throw new IllegalArgumentException("response command details required");
+      }
     }
   }
 
+  /** Change for response commands. */
   record Change(
       Command command,
       String actorId,
@@ -87,16 +95,21 @@ public interface ResponseCommands {
       Objects.requireNonNull(command);
       Objects.requireNonNull(actorId);
       recordedAt = ExecutionTime.canonical(Objects.requireNonNull(recordedAt));
-      if (policyVersion == null || policyVersion.isBlank())
+      if (policyVersion == null || policyVersion.isBlank()) {
         throw new IllegalArgumentException("response policy version required");
+      }
     }
   }
 
+  /** Executes the supplied response operation. */
   Change execute(Command command, CurrentActor actor);
 
+  /** Returns the history for response. */
   List<Change> history(UUID planId);
 
+  /** Returns the incidents. */
   List<MagicIncident> incidents(UUID planId);
 
+  /** Returns the corrections. */
   List<CorrectionAction> corrections(UUID planId);
 }

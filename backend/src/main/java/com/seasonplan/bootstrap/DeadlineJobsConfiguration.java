@@ -2,12 +2,16 @@ package com.seasonplan.bootstrap;
 
 import com.seasonplan.audit.api.AuditTrail;
 import com.seasonplan.notification.api.NotificationOutbox;
-import com.seasonplan.season.api.*;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.SeasonQueries;
 import java.time.Clock;
-import org.springframework.boot.autoconfigure.condition.*;
-import org.springframework.context.annotation.*;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+/** Spring wiring for deadline jobs. */
 @Configuration
 public class DeadlineJobsConfiguration {
   @Bean

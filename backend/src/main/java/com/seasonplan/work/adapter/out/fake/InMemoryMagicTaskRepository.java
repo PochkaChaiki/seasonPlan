@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+/** In-memory implementation of magic task repository for local use and tests. */
 public class InMemoryMagicTaskRepository implements MagicTaskRepository {
   private final Map<UUID, MagicTask> tasks = new ConcurrentHashMap<>();
 

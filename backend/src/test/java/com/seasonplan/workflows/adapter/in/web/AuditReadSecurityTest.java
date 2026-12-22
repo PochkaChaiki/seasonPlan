@@ -1,11 +1,18 @@
 package com.seasonplan.workflows.adapter.in.web;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import com.seasonplan.audit.api.AuditQueries;
-import com.seasonplan.identity.api.*;
-import java.util.*;
+import com.seasonplan.identity.api.ActorRole;
+import com.seasonplan.identity.api.CurrentActor;
+import com.seasonplan.identity.api.CurrentActorProvider;
+import com.seasonplan.identity.api.UserReferenceQueries;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class AuditReadSecurityTest {

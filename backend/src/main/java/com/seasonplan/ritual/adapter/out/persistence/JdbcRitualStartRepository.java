@@ -1,22 +1,29 @@
 package com.seasonplan.ritual.adapter.out.persistence;
 
-import com.seasonplan.ritual.api.RitualCommands.*;
-import com.seasonplan.ritual.application.port.*;
+import com.seasonplan.ritual.api.RitualCommands.LaunchOutcome;
+import com.seasonplan.ritual.api.RitualCommands.Start;
+import com.seasonplan.ritual.api.RitualCommands.Started;
+import com.seasonplan.ritual.application.port.RitualSessionRepository;
+import com.seasonplan.ritual.application.port.RitualStartRepository;
 import com.seasonplan.ritual.domain.RitualSession;
-import java.util.*;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/** PostgreSQL implementation of the ritual start repository contract. */
 @Repository
 public class JdbcRitualStartRepository implements RitualStartRepository {
   private final JdbcTemplate jdbc;
   private final RitualSessionRepository sessions;
 
+  /** Creates a JDBC ritual start repository from the supplied JDBC and sessions. */
   public JdbcRitualStartRepository(JdbcTemplate jdbc, RitualSessionRepository sessions) {
     this.jdbc = jdbc;
     this.sessions = sessions;
   }
 
+  /** Finds the started by ID. */
   public Optional<Started> find(UUID id) {
     return jdbc
         .query(
@@ -45,6 +52,7 @@ public class JdbcRitualStartRepository implements RitualStartRepository {
         .findFirst();
   }
 
+  /** Resolves the started for the supplied session. */
   public Optional<Started> forSession(UUID id) {
     return jdbc
         .query(
@@ -56,12 +64,13 @@ public class JdbcRitualStartRepository implements RitualStartRepository {
         .flatMap(this::find);
   }
 
+  /** Inserts the receipt. */
   public void insert(Started receipt, UUID chiefSanctionId) {
     jdbc.update(
         """
-                insert into ritual_start_operations(operation_id, session_id, actor_id, approved_revision, sanction_id, policy_version, chief_sanction_id)
-                values (?, ?, ?, ?, ?, ?, ?)
-                """,
+        insert into ritual_start_operations(operation_id, session_id, actor_id, approved_revision, sanction_id, policy_version, chief_sanction_id)
+        values (?, ?, ?, ?, ?, ?, ?)
+        """,
         receipt.request().operationId(),
         receipt.session().id(),
         receipt.actorId(),
@@ -71,6 +80,7 @@ public class JdbcRitualStartRepository implements RitualStartRepository {
         chiefSanctionId);
   }
 
+  /** Reports whether the ritual start is used chief sanction. */
   public boolean usedChiefSanction(UUID sanctionId) {
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
@@ -79,10 +89,12 @@ public class JdbcRitualStartRepository implements RitualStartRepository {
             sanctionId));
   }
 
+  /** Reports whether the ritual start has a chief sanction. */
   public boolean hasChiefSanction(UUID sessionId) {
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
-            "select exists(select 1 from ritual_start_operations where session_id = ? and chief_sanction_id is not null)",
+            "select exists(select 1 from ritual_start_operations where "
+                + "session_id = ? and chief_sanction_id is not null)",
             Boolean.class,
             sessionId));
   }

@@ -1,22 +1,54 @@
 package com.seasonplan.lifecycle.infrastructure.jdbc;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seasonplan.identity.api.ActorRole;
 import com.seasonplan.lifecycle.service.SeasonPlanTestFixture;
 import com.seasonplan.lifecycle.service.TestExecutionRules;
-import com.seasonplan.season.adapter.out.persistence.*;
-import com.seasonplan.season.application.*;
-import com.seasonplan.season.domain.*;
-import java.time.*;
-import java.util.*;
-import org.junit.jupiter.api.*;
+import com.seasonplan.season.adapter.out.persistence.JdbcApprovalEvidenceStore;
+import com.seasonplan.season.adapter.out.persistence.JdbcCommandTransaction;
+import com.seasonplan.season.adapter.out.persistence.JdbcSeasonPlanRepository;
+import com.seasonplan.season.application.SeasonApprovalEvidenceService;
+import com.seasonplan.season.application.SeasonCalendarEvidence;
+import com.seasonplan.season.application.SeasonPlanService;
+import com.seasonplan.season.application.SeasonQueryService;
+import com.seasonplan.season.domain.ChecklistItem;
+import com.seasonplan.season.domain.MaterialParameters;
+import com.seasonplan.season.domain.MaterialRevisionStamp;
+import com.seasonplan.season.domain.PlanningAcceptance;
+import com.seasonplan.season.domain.SeasonPlan;
+import com.seasonplan.season.domain.SeasonPlanStatus;
+import com.seasonplan.season.domain.SeasonWindowCandidate;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.*;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.*;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 @Testcontainers
 class MaterialRevisionPersistenceTest {
@@ -42,14 +74,25 @@ class MaterialRevisionPersistenceTest {
               new liquibase.database.jvm.JdbcConnection(connection));
       migration.update(17, new liquibase.Contexts(), new liquibase.LabelExpression());
       jdbc.update(
-          "insert into season_plans(id,season_type,status,natural_phenomenon_parameters,target_climate_metrics,created_by,updated_by,created_at,updated_at) values (?,'SPRING','VERIFIED','{\"bloom\":\"early\"}'::jsonb,'{\"temperature\":20}'::jsonb,'historic','historic','2000-01-01','2000-01-01')",
+          "insert into "
+              + "season_plans(id,season_type,status,"
+              + "natural_phenomenon_parameters,target_climate_metrics,"
+              + "created_by,updated_by,created_at,updated_at) values "
+              + "(?,'SPRING','VERIFIED','{\"bloom\":\"early\"}'::jsonb,"
+              + "'{\"temperature\":20}'::jsonb,'historic','historic',"
+              + "'2000-01-01','2000-01-01')",
           LEGACY);
       jdbc.update(
-          "insert into season_plan_target_territories(id,season_plan_id,territory) values (?,?,'north')",
+          "insert into "
+              + "season_plan_target_territories(id,season_plan_id,territory) "
+              + "values (?,?,'north')",
           UUID.randomUUID(),
           LEGACY);
       jdbc.update(
-          "insert into season_plan_time_windows(id,season_plan_id,starts_at,ends_at) values (?,?,'2000-01-01 09:00:00.123456','2000-01-01 10:00:00')",
+          "insert into "
+              + "season_plan_time_windows(id,season_plan_id,starts_at,ends_at) "
+              + "values (?,?,'2000-01-01 09:00:00.123456','2000-01-01 "
+              + "10:00:00')",
           UUID.randomUUID(),
           LEGACY);
       migration.update(new liquibase.Contexts(), new liquibase.LabelExpression());
@@ -76,7 +119,7 @@ class MaterialRevisionPersistenceTest {
   void reloadNoOpsEditsReturnResubmitAndRejectedRewritesPreserveHistory() {
     var plan = draft();
     commands.create(() -> plans.save(plan));
-    var original = plans.materialHistory(plan.id()).get(0);
+    final var original = plans.materialHistory(plan.id()).get(0);
     var loaded = plans.findById(plan.id()).orElseThrow();
     var same = draft();
     var territories = new ArrayList<>(loaded.targetTerritories());
@@ -93,7 +136,7 @@ class MaterialRevisionPersistenceTest {
     changed.setNaturalPhenomenonParameters(Map.of("bloom", "late"));
     edit.updateDraftFieldsFrom(changed, "editor", Instant.now());
     commands.execute(plan.id(), () -> plans.save(edit));
-    var second = plans.materialHistory(plan.id()).get(1);
+    final var second = plans.materialHistory(plan.id()).get(1);
     var state = plans.findById(plan.id()).orElseThrow();
     state.submit("editor", Instant.now());
     state.verify("chief", Instant.now());
@@ -187,7 +230,7 @@ class MaterialRevisionPersistenceTest {
             LocalDateTime.parse("2026-03-01T12:00:00.999999789"));
     plan.setTimeWindows(List.of(exact));
     commands.create(() -> plans.save(plan));
-    var history = plans.materialHistory(plan.id());
+    final var history = plans.materialHistory(plan.id());
     var loaded = plans.findById(plan.id()).orElseThrow();
     assertThat(loaded.timeWindows()).containsExactly(exact);
     loaded.completeReadinessChecklistItem("manual", "coordinator", Instant.now());
@@ -204,7 +247,8 @@ class MaterialRevisionPersistenceTest {
                 .toLocalDateTime())
         .isEqualTo(LocalDateTime.parse("2026-03-01T12:00:01"));
     jdbc.update(
-        "update season_plan_time_windows set starts_at = starts_at + interval '1 second' where season_plan_id = ?",
+        "update season_plan_time_windows set starts_at = starts_at + "
+            + "interval '1 second' where season_plan_id = ?",
         plan.id());
     assertThatThrownBy(() -> plans.findById(plan.id()))
         .isInstanceOf(IllegalStateException.class)
@@ -353,10 +397,10 @@ class MaterialRevisionPersistenceTest {
                   renewalTime.plusSeconds(60),
                   List.of());
             });
-    var freshReference =
+    final var freshReference =
         new com.seasonplan.reference.application.ReferenceDataService(
             freshProvider, evidenceStore, freshness, renewalClock);
-    var approvalStore = new JdbcApprovalEvidenceStore(jdbc);
+    final var approvalStore = new JdbcApprovalEvidenceStore(jdbc);
     var policy = mock(com.seasonplan.season.application.port.CalendarRenewalPolicy.class);
     when(policy.version()).thenReturn("test-renewal-v1");
     UUID account = UUID.randomUUID();

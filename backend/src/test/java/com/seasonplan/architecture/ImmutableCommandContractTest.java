@@ -2,9 +2,15 @@ package com.seasonplan.architecture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.lang.reflect.*;
-import java.nio.file.*;
-import java.util.*;
+import java.lang.reflect.Method;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class ImmutableCommandContractTest {
@@ -35,7 +41,9 @@ class ImmutableCommandContractTest {
             com.seasonplan.reference.api.ReferenceData.class)) {
       for (Method method : api.getMethods()) {
         check(method.getGenericReturnType());
-        for (Type input : method.getGenericParameterTypes()) check(input);
+        for (Type input : method.getGenericParameterTypes()) {
+          check(input);
+        }
       }
     }
   }
@@ -52,12 +60,14 @@ class ImmutableCommandContractTest {
             com.seasonplan.reporting.api.ReportHistoryQueries.class,
             com.seasonplan.audit.api.AuditQueries.class,
             com.seasonplan.workflows.application.SeasonDashboard.class)) {
-      for (Method method : api.getMethods()) check(method.getGenericReturnType());
+      for (Method method : api.getMethods()) {
+        check(method.getGenericReturnType());
+      }
     }
   }
 
   @Test
-  void checklistCompletionReturnsItsCommandSnapshotWithoutASecondRead() throws Exception {
+  void checklistCompletionReturnsItsCommandSnapshotWithoutSecondRead() throws Exception {
     assertThat(
             com.seasonplan.season.api.SeasonPlanning.class
                 .getMethod(
@@ -80,17 +90,26 @@ class ImmutableCommandContractTest {
   }
 
   private void check(Type type) {
-    if (!visited.add(type)) return;
+    if (!visited.add(type)) {
+      return;
+    }
     if (type instanceof ParameterizedType generic) {
       check(generic.getRawType());
-      for (Type argument : generic.getActualTypeArguments()) check(argument);
+      for (Type argument : generic.getActualTypeArguments()) {
+        check(argument);
+      }
     } else if (type instanceof Class<?> value) {
       assertThat(value.getSimpleName())
           .isNotIn(
               "SeasonPlan", "MagicTask", "FairyAssignment", "PollenReservation", "ChecklistItem");
-      if (value.isArray()) check(value.getComponentType());
-      if (value.isRecord())
-        for (var component : value.getRecordComponents()) check(component.getGenericType());
+      if (value.isArray()) {
+        check(value.getComponentType());
+      }
+      if (value.isRecord()) {
+        for (var component : value.getRecordComponents()) {
+          check(component.getGenericType());
+        }
+      }
     }
   }
 
@@ -99,9 +118,21 @@ class ImmutableCommandContractTest {
     for (String name :
         List.of(
             "LifecycleController",
-            "LifecycleApiModels",
             "SeasonControlController",
-            "PollenResourceController"))
+            "PollenResourceController",
+            "AssignmentRequest",
+            "ChecklistItemResponse",
+            "DecisionRequest",
+            "FairyAssignmentResponse",
+            "MagicTaskRequest",
+            "MagicTaskResponse",
+            "PollenReservationResponse",
+            "ReadinessResponse",
+            "ReservationDecisionRequest",
+            "ReservationRequest",
+            "SeasonPlanRequest",
+            "SeasonPlanResponse",
+            "TaskStatusGroupRequest")) {
       assertThat(
               Files.readString(
                   Path.of(
@@ -111,5 +142,6 @@ class ImmutableCommandContractTest {
               "import com.seasonplan.work.domain.MagicTask;",
               "import com.seasonplan.work.domain.FairyAssignment;",
               "import com.seasonplan.pollen.domain.PollenReservation;");
+    }
   }
 }

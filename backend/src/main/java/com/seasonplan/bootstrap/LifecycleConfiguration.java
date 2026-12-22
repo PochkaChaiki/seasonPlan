@@ -37,6 +37,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 
+/** Spring wiring for lifecycle. */
 @Configuration
 public class LifecycleConfiguration {
   @Bean
@@ -89,7 +90,9 @@ public class LifecycleConfiguration {
   NaturalCalendarClient naturalCalendarService(
       org.springframework.core.env.Environment environment,
       ObjectProvider<com.seasonplan.reference.api.ReferenceData> reference) {
-    if (!requiresCalendarReceipt(environment)) return naturalCalendarService(environment);
+    if (!requiresCalendarReceipt(environment)) {
+      return naturalCalendarService(environment);
+    }
     return new NaturalCalendarClient() {
       @Override
       public java.util.List<String> validate(com.seasonplan.reference.api.CalendarRequest request) {
@@ -345,8 +348,9 @@ public class LifecycleConfiguration {
   com.seasonplan.response.application.port.ResponseOperationPolicy responseOperationPolicy(
       org.springframework.core.env.Environment environment, ConfiguredIncidentRuleProvider rules) {
     if (!environment.acceptsProfiles(
-        org.springframework.core.env.Profiles.of("(dev | test) & !prod & !production")))
+        org.springframework.core.env.Profiles.of("(dev | test) & !prod & !production"))) {
       return new com.seasonplan.response.application.UnavailableResponsePolicy();
+    }
     com.seasonplan.response.application.port.IncidentRuleProvider classification =
         environment.getProperty("seasonplan.incident-rules.version") == null
             ? type -> com.seasonplan.response.domain.MagicIncident.Severity.MEDIUM
@@ -434,8 +438,9 @@ public class LifecycleConfiguration {
         warnings.getIfAvailable(
             () -> {
               if (environment.acceptsProfiles(
-                  org.springframework.core.env.Profiles.of("(dev | test) & !prod & !production")))
+                  org.springframework.core.env.Profiles.of("(dev | test) & !prod & !production"))) {
                 return new com.seasonplan.pollen.adapter.out.fake.EducationalPollenWarningPolicy();
+              }
               return new com.seasonplan.pollen.application.port.PollenConsumptionWarningPolicy() {
                 public String version() {
                   throw new com.seasonplan.pollen.api.PollenPolicyUnavailableException(
@@ -537,15 +542,21 @@ public class LifecycleConfiguration {
       com.seasonplan.work.application.port.ParticipantAccountLink accounts,
       FairyAssignmentRepository assignments) {
     if (environment.acceptsProfiles(
-        org.springframework.core.env.Profiles.of("(dev | test) & !prod & !production")))
+        org.springframework.core.env.Profiles.of("(dev | test) & !prod & !production"))) {
       return new com.seasonplan.work.application.EducationalWorkExecutionPolicy(
           accounts, assignments);
+    }
     return new com.seasonplan.work.application.UnavailableWorkExecutionPolicy();
   }
 
   @Bean
   @org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
-  com.seasonplan.work.application.port.ParticipantProvisionPolicy participantProvisionPolicy() {
+  com.seasonplan.work.application.port.ParticipantProvisionPolicy participantProvisionPolicy(
+      org.springframework.core.env.Environment environment) {
+    if (environment.acceptsProfiles(
+        org.springframework.core.env.Profiles.of("(dev | test) & !prod & !production"))) {
+      return new com.seasonplan.work.application.EducationalParticipantProvisionPolicy();
+    }
     return new com.seasonplan.work.application.UnavailableParticipantProvisionPolicy();
   }
 

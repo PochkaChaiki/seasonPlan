@@ -11,8 +11,10 @@ import com.seasonplan.season.api.SeasonFacts;
 public final class EducationalRitualAuthority implements RitualAuthority {
   private static final String VERSION = "educational-ritual-authority-v1";
 
+  /** Rejects operations when ritual authority is unavailable. */
   public void requireAvailable() {}
 
+  /** Authorizes the ritual authority. */
   public Sanction authorize(SeasonFacts plan, CurrentActor actor) {
     return new Sanction(
         plan.materialRevision(),
@@ -20,6 +22,7 @@ public final class EducationalRitualAuthority implements RitualAuthority {
         VERSION);
   }
 
+  /** Checks the successful completion before allowing the operation. */
   public String requireSuccessfulCompletion(
       SeasonFacts plan, RitualSession session, Started launch, CurrentActor actor) {
     RitualLaunchRules.requireCurrent(plan, session, launch);

@@ -1,6 +1,7 @@
 package com.seasonplan.lifecycle.domain;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import com.seasonplan.ritual.domain.RitualPolicy;
 import com.seasonplan.ritual.domain.RitualSession;

@@ -1,12 +1,15 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.seasonplan.season.adapter.out.fake.InMemorySeasonPlanRepository;
 import com.seasonplan.season.application.ServiceSupport;
-import com.seasonplan.season.domain.*;
+import com.seasonplan.season.domain.SeasonPlan;
 import java.time.Instant;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class MaterialRevisionHistoryTest {
@@ -26,7 +29,7 @@ class MaterialRevisionHistoryTest {
             Instant.EPOCH);
     plan.pinExecutionRules(TestExecutionRules.snapshot());
     repository.save(plan);
-    var first = repository.materialHistory(plan.id()).get(0);
+    final var first = repository.materialHistory(plan.id()).get(0);
     var accidental = repository.findById(plan.id()).orElseThrow();
     accidental.setTargetClimateMetrics(Map.of("temperature", 21.0));
     assertThatThrownBy(() -> repository.save(accidental)).isInstanceOf(IllegalStateException.class);

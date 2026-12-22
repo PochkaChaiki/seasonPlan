@@ -1,11 +1,16 @@
 package com.seasonplan.lifecycle.domain;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.seasonplan.season.domain.*;
+import com.seasonplan.season.domain.MaterialRevisionStamp;
+import com.seasonplan.season.domain.SeasonPlan;
 import com.seasonplan.shared.domain.TimeWindow;
-import java.time.*;
-import java.util.*;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class MaterialRevisionTest {
@@ -28,7 +33,7 @@ class MaterialRevisionTest {
   void materialChangesAdvanceMonotonicallyButMetadataAndValueEqualEditsDoNot() {
     var plan = plan();
     assertThat(plan.materialRevision()).isEqualTo(1);
-    var original = plan.materialSnapshot();
+    final var original = plan.materialSnapshot();
     var equal = plan();
     equal.setTargetTerritories(List.of("north", "south"));
     plan.updateDraftFieldsFrom(equal, "editor", Instant.EPOCH.plusSeconds(1));
@@ -38,16 +43,25 @@ class MaterialRevisionTest {
     assertThat(plan.materialRevision()).isEqualTo(1);
     for (int field = 0; field < 5; field++) {
       var draft = plan();
-      if (field == 0) draft.setSeasonType("SUMMER");
-      if (field == 1) draft.setTargetTerritories(List.of("west"));
-      if (field == 2)
+      if (field == 0) {
+        draft.setSeasonType("SUMMER");
+      }
+      if (field == 1) {
+        draft.setTargetTerritories(List.of("west"));
+      }
+      if (field == 2) {
         draft.setTimeWindows(
             List.of(
                 new TimeWindow(
                     equal.timeWindows().get(0).start(),
                     equal.timeWindows().get(0).end().plusMinutes(1))));
-      if (field == 3) draft.setNaturalPhenomenonParameters(Map.of("bloom", "late"));
-      if (field == 4) draft.setTargetClimateMetrics(Map.of("temperature", 21.0));
+      }
+      if (field == 3) {
+        draft.setNaturalPhenomenonParameters(Map.of("bloom", "late"));
+      }
+      if (field == 4) {
+        draft.setTargetClimateMetrics(Map.of("temperature", 21.0));
+      }
       var isolated = plan();
       isolated.updateDraftFieldsFrom(draft, "editor", Instant.EPOCH.plusSeconds(field + 3));
       assertThat(isolated.materialRevision()).as("material field " + field).isEqualTo(2);
@@ -61,7 +75,7 @@ class MaterialRevisionTest {
     assertThat(original.targetClimateMetrics()).containsEntry("temperature", 20.0);
     assertThatThrownBy(() -> original.targetClimateMetrics().clear())
         .isInstanceOf(UnsupportedOperationException.class);
-    long revision = plan.materialRevision();
+    final long revision = plan.materialRevision();
     plan.submit("editor", Instant.EPOCH.plusSeconds(20));
     plan.verify("chief", Instant.EPOCH.plusSeconds(21));
     plan.returnForRevision("revise", "chief", Instant.EPOCH.plusSeconds(22));

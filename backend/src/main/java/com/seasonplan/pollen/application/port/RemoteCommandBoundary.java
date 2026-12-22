@@ -6,5 +6,6 @@ package com.seasonplan.pollen.application.port;
  */
 @FunctionalInterface
 public interface RemoteCommandBoundary {
+  /** Rejects provider mutations while a local command transaction is active. */
   void requireOutsideTransaction();
 }

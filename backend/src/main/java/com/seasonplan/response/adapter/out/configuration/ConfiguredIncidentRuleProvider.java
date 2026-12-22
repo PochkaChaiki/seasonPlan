@@ -14,6 +14,7 @@ public final class ConfiguredIncidentRuleProvider implements IncidentRuleProvide
   private static final String PREFIX = "seasonplan.incident-rules.";
   private final Environment environment;
 
+  /** Creates a configured incident rule provider with the supplied environment. */
   public ConfiguredIncidentRuleProvider(Environment environment) {
     this.environment = Objects.requireNonNull(environment);
   }

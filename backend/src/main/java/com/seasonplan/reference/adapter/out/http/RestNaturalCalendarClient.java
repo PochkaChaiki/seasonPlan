@@ -1,6 +1,7 @@
 package com.seasonplan.reference.adapter.out.http;
 
-import com.seasonplan.reference.api.*;
+import com.seasonplan.reference.api.CalendarEvidence;
+import com.seasonplan.reference.api.CalendarRequest;
 import com.seasonplan.shared.http.TrustedJsonClient;
 import java.time.Clock;
 import java.util.List;
@@ -11,13 +12,16 @@ public final class RestNaturalCalendarClient
   private final TrustedJsonClient http;
   private final Clock clock;
 
+  /** Creates a REST natural calendar client from the supplied HTTP and clock. */
   public RestNaturalCalendarClient(TrustedJsonClient http, Clock clock) {
     this.http = http;
     this.clock = clock;
   }
 
+  /** Input for REST natural calendar client. */
   public record Input(String contractVersion, CalendarRequest request) {}
 
+  /** Evaluates the supplied facts for natural calendar. */
   public CalendarEvidence evaluate(CalendarRequest request) {
     var result =
         http.post(
@@ -28,6 +32,7 @@ public final class RestNaturalCalendarClient
     return result;
   }
 
+  /** Validates the natural calendar. */
   public List<String> validate(CalendarRequest request) {
     return evaluate(request).findings();
   }

@@ -22,6 +22,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.client.RestClient;
 
+/** Spring wiring for Pollen Tree integration. */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(PollenTreeIntegrationConfiguration.Settings.class)
 public class PollenTreeIntegrationConfiguration {
@@ -70,6 +71,7 @@ public class PollenTreeIntegrationConfiguration {
         .build();
   }
 
+  /** Configuration values for Pollen Tree integration configuration. */
   @ConfigurationProperties(prefix = "integrations.pollen-tree")
   public record Settings(
       @DefaultValue("rest") String mode,
@@ -78,6 +80,7 @@ public class PollenTreeIntegrationConfiguration {
       @DefaultValue("2s") Duration connectTimeout,
       @DefaultValue("3s") Duration readTimeout,
       @DefaultValue("1000") BigDecimal fakeCapacityGrams) {
+    /** Initializes the settings and validates its inputs. */
     public Settings {
       if (!"rest".equals(mode) && !"fake".equals(mode)) {
         throw new IllegalArgumentException("Pollen Tree mode must be rest or fake");
@@ -119,7 +122,8 @@ public class PollenTreeIntegrationConfiguration {
         }
       } catch (IllegalArgumentException error) {
         throw new IllegalArgumentException(
-            "Pollen Tree REST requires an absolute HTTPS base URL without userinfo, query or fragment");
+            "Pollen Tree REST requires an absolute HTTPS base URL without "
+                + "userinfo, query or fragment");
       }
     }
 

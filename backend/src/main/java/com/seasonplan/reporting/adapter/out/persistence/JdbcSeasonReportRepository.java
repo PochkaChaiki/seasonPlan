@@ -9,24 +9,30 @@ import com.seasonplan.reporting.application.port.SeasonReportRepository;
 import com.seasonplan.reporting.domain.SeasonReport;
 import com.seasonplan.shared.adapter.out.persistence.JdbcPage;
 import com.seasonplan.shared.application.QueryPage;
-import java.util.*;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/** PostgreSQL implementation of the season report repository contract. */
 @Repository
 public class JdbcSeasonReportRepository implements SeasonReportRepository, ReportHistoryRepository {
   private final JdbcTemplate jdbc;
   private final ObjectMapper mapper;
 
+  /** Creates a JDBC season report repository from the supplied JDBC and mapper. */
   public JdbcSeasonReportRepository(JdbcTemplate jdbc, ObjectMapper mapper) {
     this.jdbc = jdbc;
     this.mapper = mapper.copy().registerModule(new SeasonReportJson());
   }
 
+  /** Returns the latest draft. */
   public Optional<SeasonReport> latestDraft(UUID plan) {
     return latest(plan, "DRAFT");
   }
 
+  /** Returns the latest approved. */
   public Optional<SeasonReport> latestApproved(UUID plan) {
     return latest(plan, "APPROVED");
   }
@@ -34,7 +40,8 @@ public class JdbcSeasonReportRepository implements SeasonReportRepository, Repor
   private Optional<SeasonReport> latest(UUID plan, String status) {
     return jdbc
         .query(
-            "select payload::text from season_report_versions where season_plan_id=? and status=? order by version desc limit 1",
+            "select payload::text from season_report_versions where "
+                + "season_plan_id=? and status=? order by version desc limit 1",
             (r, n) -> decode(r.getString(1)),
             plan,
             status)
@@ -42,10 +49,12 @@ public class JdbcSeasonReportRepository implements SeasonReportRepository, Repor
         .findFirst();
   }
 
+  /** Returns the history for season report. */
   public List<SeasonReport> history(UUID plan) {
     return List.copyOf(
         jdbc.query(
-            "select payload::text from season_report_versions where season_plan_id=? order by version,status",
+            "select payload::text from season_report_versions where "
+                + "season_plan_id=? order by version,status",
             (r, n) -> decode(r.getString(1)),
             plan));
   }
@@ -53,7 +62,8 @@ public class JdbcSeasonReportRepository implements SeasonReportRepository, Repor
   @Override
   public QueryPage<Entry> historyPage(UUID plan, QueryPage.Request page) {
     return new JdbcPage(
-            "select id, version, title, status from season_report_versions where season_plan_id = ?",
+            "select id, version, title, status from "
+                + "season_report_versions where season_plan_id = ?",
             plan)
         .read(
             jdbc,
@@ -67,6 +77,7 @@ public class JdbcSeasonReportRepository implements SeasonReportRepository, Repor
             page);
   }
 
+  /** Returns the next the version. */
   public int nextVersion(UUID plan) {
     return jdbc.queryForObject(
         "select coalesce(max(version),0)+1 from season_report_versions where season_plan_id=?",
@@ -74,21 +85,27 @@ public class JdbcSeasonReportRepository implements SeasonReportRepository, Repor
         plan);
   }
 
+  /** Saves the draft. */
   public void saveDraft(SeasonReport r) {
-    if (r.status() != SeasonReport.Status.DRAFT)
+    if (r.status() != SeasonReport.Status.DRAFT) {
       throw new IllegalArgumentException("draft required");
+    }
     insert(r);
   }
 
+  /** Appends the approved. */
   public void appendApproved(SeasonReport r) {
-    if (r.status() != SeasonReport.Status.APPROVED)
+    if (r.status() != SeasonReport.Status.APPROVED) {
       throw new IllegalArgumentException("approved required");
+    }
     insert(r);
   }
 
   private void insert(SeasonReport r) {
     jdbc.update(
-        "insert into season_report_versions(id,season_plan_id,version,title,status,season_type,payload) values(?,?,?,?,?,?,?::jsonb)",
+        "insert into "
+            + "season_report_versions(id,season_plan_id,version,title,"
+            + "status,season_type,payload) values(?,?,?,?,?,?,?::jsonb)",
         r.id(),
         r.seasonPlanId(),
         r.version(),
@@ -98,10 +115,14 @@ public class JdbcSeasonReportRepository implements SeasonReportRepository, Repor
         encode(r));
   }
 
+  /** Returns the approved for season type. */
   public List<SeasonReport> approvedForSeasonType(String type) {
     return List.copyOf(
         jdbc.query(
-            "select r.payload::text from season_report_versions r join season_plans s on s.id=r.season_plan_id where r.status='APPROVED' and r.season_type=? and s.status='ARCHIVED' order by r.season_plan_id,r.version",
+            "select r.payload::text from season_report_versions r join "
+                + "season_plans s on s.id=r.season_plan_id where "
+                + "r.status='APPROVED' and r.season_type=? and "
+                + "s.status='ARCHIVED' order by r.season_plan_id,r.version",
             (r, n) -> decode(r.getString(1)),
             type));
   }

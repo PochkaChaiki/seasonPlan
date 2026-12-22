@@ -1,8 +1,13 @@
 package com.seasonplan.lifecycle.service;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.seasonplan.audit.adapter.out.persistence.InMemoryAuditLogRepository;
 import com.seasonplan.audit.api.AuditAction;
@@ -144,8 +149,10 @@ class PollenServiceTest {
   }
 
   private void decide(PollenService service, UUID id, boolean confirm) {
-    if (confirm)
+    if (confirm) {
       service.confirmReservation(id, 100, "decision", ActorRole.POLLEN_GUARDIAN, "guardian");
-    else service.rejectReservation(id, "decision", ActorRole.POLLEN_GUARDIAN, "guardian");
+    } else {
+      service.rejectReservation(id, "decision", ActorRole.POLLEN_GUARDIAN, "guardian");
+    }
   }
 }

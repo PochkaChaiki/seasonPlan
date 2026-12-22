@@ -10,8 +10,10 @@ import java.util.Map;
  * lock.
  */
 public interface SeasonWindowConflictPolicy {
+  /** Returns the version identifier for season window conflict. */
   String version();
 
+  /** Returns the conflicts. */
   Map<String, List<String>> conflicts(
       Stage stage, SeasonWindowCandidate subject, List<SeasonWindowCandidate> otherPlans);
 }

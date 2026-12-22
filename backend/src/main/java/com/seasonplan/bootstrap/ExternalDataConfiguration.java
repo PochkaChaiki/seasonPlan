@@ -4,16 +4,22 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seasonplan.reference.adapter.out.http.RestNaturalCalendarClient;
 import com.seasonplan.reference.adapter.out.persistence.JdbcCalendarEvidenceRepository;
 import com.seasonplan.reference.api.ReferenceData;
-import com.seasonplan.reference.application.*;
-import com.seasonplan.reference.application.port.*;
+import com.seasonplan.reference.application.ReferenceDataService;
+import com.seasonplan.reference.application.UnavailableCalendarEvidencePolicy;
+import com.seasonplan.reference.application.port.CalendarEvidenceClient;
+import com.seasonplan.reference.application.port.CalendarEvidencePolicy;
+import com.seasonplan.reference.application.port.CalendarEvidenceRepository;
 import com.seasonplan.shared.http.TrustedJsonClient;
 import java.net.URI;
-import java.time.*;
+import java.time.Clock;
+import java.time.Duration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.context.annotation.*;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+/** Spring wiring for external data. */
 @Configuration
 public class ExternalDataConfiguration {
   @Bean
@@ -30,10 +36,11 @@ public class ExternalDataConfiguration {
   @Bean
   CalendarEvidenceClient calendarEvidenceClient(Environment env, ObjectMapper json, Clock clock) {
     String origin = env.getProperty("seasonplan.calendar.base-url");
-    if (origin == null || origin.isBlank())
+    if (origin == null || origin.isBlank()) {
       return request -> {
         throw new IllegalStateException("calendar provider unavailable");
       };
+    }
     return new RestNaturalCalendarClient(
         new TrustedJsonClient(
             URI.create(origin),

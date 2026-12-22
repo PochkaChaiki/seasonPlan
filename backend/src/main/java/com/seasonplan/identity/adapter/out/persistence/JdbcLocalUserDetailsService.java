@@ -11,10 +11,12 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 
+/** PostgreSQL implementation of the local user details service contract. */
 @Service
 public class JdbcLocalUserDetailsService implements UserDetailsService {
   private final JdbcTemplate jdbc;
 
+  /** Creates a JDBC local user details service with the supplied JDBC. */
   public JdbcLocalUserDetailsService(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
   }
@@ -29,12 +31,14 @@ public class JdbcLocalUserDetailsService implements UserDetailsService {
     }
     return jdbc.query(
         """
-                select u.id, u.username, u.display_name, u.enabled, u.system_admin, c.password_hash
-                  from users u join local_credentials c on c.user_id = u.id
-                 where u.username = ?
-                """,
+        select u.id, u.username, u.display_name, u.enabled, u.system_admin, c.password_hash
+          from users u join local_credentials c on c.user_id = u.id
+         where u.username = ?
+        """,
         rs -> {
-          if (!rs.next()) throw new UsernameNotFoundException("invalid credentials");
+          if (!rs.next()) {
+            throw new UsernameNotFoundException("invalid credentials");
+          }
           UUID id = rs.getObject("id", UUID.class);
           LinkedHashSet<ActorRole> roles =
               new LinkedHashSet<>(

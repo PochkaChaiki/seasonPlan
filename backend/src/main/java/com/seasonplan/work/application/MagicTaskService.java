@@ -1,16 +1,28 @@
 package com.seasonplan.work.application;
 
-import com.seasonplan.audit.api.*;
+import com.seasonplan.audit.api.AuditAction;
+import com.seasonplan.audit.api.AuditTrail;
 import com.seasonplan.identity.api.ActorRole;
 import com.seasonplan.identity.api.LifecycleAccessPolicy;
 import com.seasonplan.identity.api.LifecyclePermission;
 import com.seasonplan.season.api.CommandTransaction;
 import com.seasonplan.season.api.SeasonQueries;
 import com.seasonplan.shared.application.NotFoundException;
-import com.seasonplan.work.application.port.*;
-import com.seasonplan.work.domain.*;
+import com.seasonplan.work.application.port.FairyAssignmentRepository;
+import com.seasonplan.work.application.port.MagicTaskRepository;
+import com.seasonplan.work.domain.AssignmentStatus;
+import com.seasonplan.work.domain.FairyAssignment;
+import com.seasonplan.work.domain.MagicTask;
+import com.seasonplan.work.domain.MagicTaskStatus;
+import com.seasonplan.work.domain.TaskPreparationPolicy;
 import java.time.Clock;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 
 /** Work command orchestration. Business decisions are delegated to the work domain. */
 public class MagicTaskService {
@@ -25,6 +37,7 @@ public class MagicTaskService {
   private final AssignmentConfirmationNotices notices;
   private final com.seasonplan.work.api.ParticipantQueries participants;
 
+  /** Creates a magic task service with its required collaborators. */
   public MagicTaskService(
       MagicTaskRepository tasks,
       FairyAssignmentRepository assignments,
@@ -46,6 +59,7 @@ public class MagicTaskService {
     this.clock = clock;
   }
 
+  /** Creates the task. */
   public MagicTask createTask(UUID planId, MagicTask draft, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.CREATE_TASK);
     return transactions.execute(
@@ -66,6 +80,7 @@ public class MagicTaskService {
         });
   }
 
+  /** Updates the task. */
   public MagicTask updateTask(UUID id, MagicTask draft, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.UPDATE_TASK);
     UUID planId = get(id).seasonPlanId();
@@ -77,9 +92,10 @@ public class MagicTaskService {
           TaskPreparationPolicy.requirePlanStatus(plan.status(), false);
           var attached = assignments.findByMagicTaskId(id);
           TaskPreparationPolicy.validateUpdate(existing, draft, plan.executionRules(), attached);
-          if (draft.status() == MagicTaskStatus.COMPLETED)
+          if (draft.status() == MagicTaskStatus.COMPLETED) {
             TaskPreparationPolicy.requireCompletionSeason(plan.status());
-          if (draft.status() == MagicTaskStatus.COMPLETED)
+          }
+          if (draft.status() == MagicTaskStatus.COMPLETED) {
             emergency.requireAllowed(
                 plan,
                 new com.seasonplan.season.api.EmergencyRestrictions.Attempt(
@@ -88,6 +104,7 @@ public class MagicTaskService {
                     draft.category()),
                 java.util.Set.of(role),
                 actorId);
+          }
           var confirmed = TaskPreparationPolicy.confirmedParticipants(attached);
           var affected =
               TaskPreparationPolicy.changedEligibilityParticipants(existing, draft, attached);
@@ -111,6 +128,7 @@ public class MagicTaskService {
         });
   }
 
+  /** Updates the task statuses. */
   public List<MagicTask> updateTaskStatuses(
       UUID planId, List<UUID> ids, MagicTaskStatus status, ActorRole role, String actorId) {
     LifecycleAccessPolicy.require(role, LifecyclePermission.UPDATE_TASK);
@@ -121,20 +139,22 @@ public class MagicTaskService {
               || ids.isEmpty()
               || ids.stream().anyMatch(Objects::isNull)
               || new HashSet<>(ids).size() != ids.size()
-              || status == null)
+              || status == null) {
             throw new com.seasonplan.shared.domain.DomainValidationException(
                 Map.of(
                     "tasks",
                     List.of("a nonempty list of distinct task ids and a status are required")));
+          }
           var plan = seasons.get(planId);
           TaskPreparationPolicy.requirePlanStatus(plan.status(), false);
           var current = new ArrayList<MagicTask>();
           var drafts = new ArrayList<MagicTask>();
           for (UUID id : ids) {
             MagicTask task = get(id);
-            if (!planId.equals(task.seasonPlanId()))
+            if (!planId.equals(task.seasonPlanId())) {
               throw new com.seasonplan.shared.domain.DomainValidationException(
                   Map.of("tasks", List.of("all tasks must belong to the plan")));
+            }
             var draft =
                 new MagicTask(
                     task.title(),
@@ -145,9 +165,10 @@ public class MagicTaskService {
                     task.category());
             TaskPreparationPolicy.validateUpdate(
                 task, draft, plan.executionRules(), assignments.findByMagicTaskId(id));
-            if (status == MagicTaskStatus.COMPLETED)
+            if (status == MagicTaskStatus.COMPLETED) {
               TaskPreparationPolicy.requireCompletionSeason(plan.status());
-            if (status == MagicTaskStatus.COMPLETED)
+            }
+            if (status == MagicTaskStatus.COMPLETED) {
               emergency.requireAllowed(
                   plan,
                   new com.seasonplan.season.api.EmergencyRestrictions.Attempt(
@@ -156,6 +177,7 @@ public class MagicTaskService {
                       task.category()),
                   Set.of(role),
                   actorId);
+            }
             current.add(task);
             drafts.add(draft);
           }
@@ -174,6 +196,7 @@ public class MagicTaskService {
         });
   }
 
+  /** Assigns the fairy. */
   public FairyAssignment assignFairy(
       UUID taskId,
       String fairyId,
@@ -216,24 +239,29 @@ public class MagicTaskService {
         });
   }
 
+  /** Lists the tasks by season plan. */
   public List<MagicTask> listTasksBySeasonPlan(UUID id) {
     return tasks.findBySeasonPlanId(id);
   }
 
+  /** Returns the magic task by ID. */
   public MagicTask get(UUID id) {
     return tasks
         .findById(id)
         .orElseThrow(() -> new NotFoundException("magic task not found: " + id));
   }
 
+  /** Returns the assignments for task. */
   public List<FairyAssignment> assignmentsForTask(UUID id) {
     return assignments.findByMagicTaskId(id);
   }
 
+  /** Validates the talent compatibility. */
   public boolean validateTalentCompatibility(MagicTask task, String talent) {
     return TaskPreparationPolicy.compatible(task, talent);
   }
 
+  /** Validates the required roles. */
   public boolean validateRequiredRoles(MagicTask task) {
     return TaskPreparationPolicy.hasConfirmedAssignment(assignmentsForTask(task.id()));
   }

@@ -6,6 +6,7 @@ import java.util.UUID;
 /** Called by the pollen journal only while applying a validated rejection receipt. */
 @FunctionalInterface
 public interface ReservationRejection {
+  /** Evidence used to verify reservation rejection. */
   record Evidence(
       UUID planId,
       long materialRevision,
@@ -16,5 +17,6 @@ public interface ReservationRejection {
       String actorId,
       String reason) {}
 
+  /** Returns the reservation rejection for rejection. */
   void returnForRejection(Evidence evidence);
 }

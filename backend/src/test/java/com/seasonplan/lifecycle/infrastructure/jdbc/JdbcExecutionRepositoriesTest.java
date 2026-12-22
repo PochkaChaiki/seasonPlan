@@ -2,7 +2,9 @@ package com.seasonplan.lifecycle.infrastructure.jdbc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -56,7 +58,8 @@ class JdbcExecutionRepositoriesTest {
   @Test
   void metricReplayUsesNumericAndMicrosecondSemanticEquality() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    UUID plan = UUID.randomUUID(), id = UUID.randomUUID();
+    UUID plan = UUID.randomUUID();
+    UUID id = UUID.randomUUID();
     Instant original = Instant.parse("2026-01-02T03:04:05.123456789Z");
     ClimateMetric stored =
         new ClimateMetric(
@@ -70,7 +73,7 @@ class JdbcExecutionRepositoriesTest {
             new BigDecimal("2.0"),
             null,
             Instant.parse("2026-01-02T03:04:05.123456Z"));
-    ClimateMetric replay =
+    final ClimateMetric replay =
         new ClimateMetric(
             id,
             plan,

@@ -3,6 +3,7 @@ package com.seasonplan.security.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import com.seasonplan.audit.api.AuditTrail;
 import com.seasonplan.bootstrap.AccountAdministrationConfiguration;
 import com.seasonplan.identity.adapter.out.persistence.JdbcUserAccountRepository;
 import com.seasonplan.identity.adapter.out.spring.SpringAccountTransaction;
@@ -23,6 +24,7 @@ class AccountAdministrationConfigurationTest {
   void composesOneCoreServiceWithRealAdaptersWithoutDatabase() {
     new ApplicationContextRunner()
         .withUserConfiguration(AccountAdministrationConfiguration.class)
+        .withBean(AuditTrail.class, () -> mock(AuditTrail.class))
         .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
         .withBean(PasswordEncoder.class, () -> mock(PasswordEncoder.class))
         .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class))

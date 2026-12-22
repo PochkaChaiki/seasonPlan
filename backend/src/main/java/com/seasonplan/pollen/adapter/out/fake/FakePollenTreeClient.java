@@ -11,7 +11,15 @@ import com.seasonplan.shared.application.NotFoundException;
 import com.seasonplan.shared.domain.DomainValidationException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
-import java.util.*;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * Deterministic in-memory engine for the temporary educational Tree simulator. Nonpersistent
@@ -44,10 +52,12 @@ public class FakePollenTreeClient implements PollenTreeClient {
   private long capacityVersion;
   private long consumptionVersion;
 
+  /** Creates a fake Pollen Tree client with the supplied capacity grams. */
   public FakePollenTreeClient(BigDecimal capacityGrams) {
     Objects.requireNonNull(capacityGrams);
-    if (capacityGrams.signum() < 0)
+    if (capacityGrams.signum() < 0) {
       throw new IllegalArgumentException("capacity must not be negative");
+    }
     this.capacityGrams = capacityGrams;
   }
 
@@ -147,8 +157,9 @@ public class FakePollenTreeClient implements PollenTreeClient {
       PollenAmendmentClient.Request request) {
     var prior = amendments.get(request.providerOperationId());
     if (prior != null) {
-      if (!prior.request().equals(request))
+      if (!prior.request().equals(request)) {
         throw invalid("operationId", "retry payload must not change");
+      }
       return prior.receipt();
     }
     var original = requiredReservation(request.originalReservationId());
@@ -161,7 +172,9 @@ public class FakePollenTreeClient implements PollenTreeClient {
         || !Objects.equals(latestByPlan.get(request.planId()), original.id())
         || findAuthoritativeConfirmedBySeasonPlanId(request.planId())
             .map(r -> !r.id().equals(original.id()))
-            .orElse(true)) throw invalid("reservation", "current confirmed reservation required");
+            .orElse(true)) {
+      throw invalid("reservation", "current confirmed reservation required");
+    }
     requireCapacity(request.planId(), request.requestedGrams(), "requestedAmount");
     UUID id =
         UUID.nameUUIDFromBytes(
@@ -245,8 +258,9 @@ public class FakePollenTreeClient implements PollenTreeClient {
     Request payload = new Request(seasonPlanId, requestedAmount, actorId);
     Requested existing = requests.get(requestId);
     if (existing != null) {
-      if (!existing.payload().equals(payload))
+      if (!existing.payload().equals(payload)) {
         throw invalid("requestId", "retry payload must not change");
+      }
       return snapshot(reservations.get(existing.reservationId()));
     }
     requireCapacity(seasonPlanId, requestedAmount, "requestedAmount");
@@ -271,14 +285,19 @@ public class FakePollenTreeClient implements PollenTreeClient {
   public synchronized PollenReservation confirmReservation(
       UUID reservationId, BigDecimal confirmedAmount, String comment, String actorId) {
     PollenReservation reservation = requiredReservation(reservationId);
-    if (retiredPending.contains(reservationId))
+    if (retiredPending.contains(reservationId)) {
       throw invalid("reservation", "pending reservation was superseded");
+    }
     boolean pending =
         decisionAllowed(
             reservation, PollenReservationStatus.CONFIRMED, confirmedAmount, comment, actorId);
-    if (pending) requireCapacity(reservation.seasonPlanId(), confirmedAmount, "confirmedAmount");
+    if (pending) {
+      requireCapacity(reservation.seasonPlanId(), confirmedAmount, "confirmedAmount");
+    }
     reservation.confirm(confirmedAmount, comment, actorId);
-    if (pending) capacityVersion++;
+    if (pending) {
+      capacityVersion++;
+    }
     return snapshot(reservation);
   }
 
@@ -307,7 +326,9 @@ public class FakePollenTreeClient implements PollenTreeClient {
   @Override
   public synchronized EventLookup lookupConsumption(UUID planId, UUID eventId) {
     var event = consumption.get(new ConsumptionKey(planId, eventId));
-    if (event == null) return new EventLookup(EventLookupStatus.ABSENT, null);
+    if (event == null) {
+      return new EventLookup(EventLookupStatus.ABSENT, null);
+    }
     var result = event.result();
     return new EventLookup(
         EventLookupStatus.ACCEPTED,
@@ -330,8 +351,9 @@ public class FakePollenTreeClient implements PollenTreeClient {
     ConsumptionKey key = new ConsumptionKey(planId, clientEventId);
     Consumed existing = consumption.get(key);
     if (existing != null) {
-      if (existing.grams().compareTo(normalized) != 0)
+      if (existing.grams().compareTo(normalized) != 0) {
         throw invalid("clientEventId", "retry payload must not change");
+      }
       return existing.result();
     }
     Summary current =
@@ -382,7 +404,9 @@ public class FakePollenTreeClient implements PollenTreeClient {
 
   private PollenReservation requiredReservation(UUID id) {
     PollenReservation reservation = reservations.get(id);
-    if (reservation == null) throw new NotFoundException("pollen reservation not found: " + id);
+    if (reservation == null) {
+      throw new NotFoundException("pollen reservation not found: " + id);
+    }
     return reservation;
   }
 

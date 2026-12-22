@@ -7,11 +7,19 @@ import com.seasonplan.reporting.api.SeasonReporting;
 import com.seasonplan.reporting.application.SeasonReportService;
 import com.seasonplan.reporting.application.SeasonReportingService;
 import com.seasonplan.reporting.application.UnavailableReportPolicies;
-import com.seasonplan.reporting.application.port.*;
-import com.seasonplan.season.api.*;
+import com.seasonplan.reporting.application.port.ComparisonPolicy;
+import com.seasonplan.reporting.application.port.KpiPolicy;
+import com.seasonplan.reporting.application.port.ReportSequencingPolicy;
+import com.seasonplan.reporting.application.port.SeasonReportExporter;
+import com.seasonplan.reporting.application.port.SeasonReportRepository;
+import com.seasonplan.season.api.CommandTransaction;
+import com.seasonplan.season.api.SeasonLifecycle;
+import com.seasonplan.season.api.SeasonQueries;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.context.annotation.*;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 
+/** Spring wiring for reporting. */
 @Configuration
 public class ReportingConfiguration {
   @Bean

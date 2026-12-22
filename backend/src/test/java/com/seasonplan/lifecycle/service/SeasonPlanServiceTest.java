@@ -188,8 +188,8 @@ class SeasonPlanServiceTest {
     SeasonPlan draft =
         seasonPlans.createDraft(
             SeasonPlanTestFixture.validPlanDraft("owner"), ActorRole.FAIRY_PLANNER, "owner");
-    var auditBefore = List.copyOf(fixture.auditLogService().entriesFor(draft.id()));
-    var eventsBefore = fixture.reviewEvents();
+    final var auditBefore = List.copyOf(fixture.auditLogService().entriesFor(draft.id()));
+    final var eventsBefore = fixture.reviewEvents();
     var changed = SeasonPlanTestFixture.validPlanDraft("other");
     changed.setSeasonType("SUMMER");
     assertThatThrownBy(
@@ -246,7 +246,7 @@ class SeasonPlanServiceTest {
 
   @Test
   void activeConflictScopeBlocksCreateAndEditBeforeSavingMaterial() {
-    var existing = submittedPlan();
+    final var existing = submittedPlan();
     assertThatThrownBy(
             () ->
                 seasonPlans.createDraft(
@@ -280,7 +280,7 @@ class SeasonPlanServiceTest {
 
   @Test
   void reviewRejectsOverlappingTerritoryInAnotherApplicablePlan() {
-    SeasonPlan first = submittedPlan();
+    final SeasonPlan first = submittedPlan();
     SeasonPlan secondDraft = SeasonPlanTestFixture.validPlanDraft("planner-2");
     secondDraft.setTargetTerritories(List.of("south-grove"));
     SeasonPlan second = seasonPlans.createDraft(secondDraft, ActorRole.FAIRY_PLANNER, "planner-2");
