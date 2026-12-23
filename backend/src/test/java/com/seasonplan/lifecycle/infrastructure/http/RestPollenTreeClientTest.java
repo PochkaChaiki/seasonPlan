@@ -22,6 +22,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -55,6 +56,33 @@ class RestPollenTreeClientTest {
                 "{\"availableGrams\":1500.125,\"version\":\"v1\"}", MediaType.APPLICATION_JSON));
     assertThat(tree.capacity().availableGrams()).isEqualByComparingTo("1500.125");
     server.verify();
+  }
+
+  @ParameterizedTest(name = "TC-19-5: {0} failures in 100 capacity calls")
+  @CsvSource({"4,0.04", "12,0.12"})
+  void observedFailureRateMatchesTheSimulatedTreeLog(int failures, BigDecimal expectedRate) {
+    for (int i = 1; i <= 100; i++) {
+      var request = server.expect(requestTo(BASE + "/capacity")).andExpect(method(HttpMethod.GET));
+      if (i <= failures) {
+        request.andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+      } else {
+        request.andRespond(
+            withSuccess(
+                "{\"availableGrams\":1500,\"version\":\"v1\"}", MediaType.APPLICATION_JSON));
+      }
+    }
+    int unavailable = 0;
+    for (int i = 1; i <= 100; i++) {
+      try {
+        assertThat(tree.capacity().availableGrams()).isEqualByComparingTo("1500");
+        assertThat(i).isGreaterThan(failures);
+      } catch (PollenTreeUnavailableException expected) {
+        assertThat(i).isLessThanOrEqualTo(failures);
+        unavailable++;
+      }
+    }
+    server.verify();
+    assertThat(BigDecimal.valueOf(unavailable, 2)).isEqualByComparingTo(expectedRate);
   }
 
   @Test

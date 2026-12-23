@@ -331,6 +331,36 @@ class PostgresExecutionRepositoriesTest {
             .setControllerAdvice(
                 new com.seasonplan.workflows.adapter.in.web.LifecycleExceptionHandler())
             .build();
+    // TC-12-7: the chief cannot complete with just one open correction and no incident.
+    var correction =
+        CorrectionAction.open(
+            UUID.randomUUID(),
+            id,
+            null,
+            "open-1",
+            "Cool grove",
+            "balancer",
+            TIME.plusSeconds(3600));
+    org.mockito.Mockito.when(responsePort.correctionsForPlan(id)).thenReturn(List.of(correction));
+    var blocked = api.generate(id, "Open correction", guardian);
+    assertThat(blocked.blockers()).containsExactly("completed-corrections");
+    var originalHistory = audit.entriesFor(id);
+    mvc.perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                "/season-plans/{id}/reports/{report}/approve", id, blocked.id()))
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.status()
+                .isBadRequest())
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath(
+                    "$.errors.completion[0]")
+                .value("completed-corrections"));
+    assertThat(seasons.get(id).status())
+        .isEqualTo(com.seasonplan.season.domain.SeasonPlanStatus.ACTIVE);
+    assertThat(repository.latestApproved(id)).isEmpty();
+    assertThat(audit.entriesFor(id)).isEqualTo(originalHistory);
+    org.mockito.Mockito.when(responsePort.correctionsForPlan(id)).thenReturn(List.of());
+
     var draft = api.generate(id, "Correction results", guardian);
     org.mockito.Mockito.when(pollenPort.usage(id))
         .thenReturn(

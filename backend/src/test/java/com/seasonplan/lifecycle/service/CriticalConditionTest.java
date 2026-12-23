@@ -59,6 +59,14 @@ class CriticalConditionTest {
         ActorRole.MAGIC_ANOMALY_CONTROLLER,
         "controller");
     assertThat(f.response.hasCriticalCondition(f.plan.id())).isFalse();
+    assertThat(f.events)
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.type()).isEqualTo("INCIDENT_REGISTERED");
+              assertThat(event.recipients())
+                  .containsExactlyInAnyOrder("CHIEF_GUARDIAN", "MAGIC_ANOMALY_CONTROLLER");
+            });
     assertThat(f.plans.findById(f.plan.id()).orElseThrow().status())
         .isEqualTo(SeasonPlanStatus.ACTIVE);
   }

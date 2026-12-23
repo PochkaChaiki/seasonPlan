@@ -7,6 +7,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,6 +16,8 @@ import com.seasonplan.audit.api.AuditLogEntry;
 import com.seasonplan.identity.api.AccessDeniedForRoleException;
 import com.seasonplan.identity.api.ActorRole;
 import com.seasonplan.lifecycle.service.SeasonPlanTestFixture;
+import com.seasonplan.monitoring.api.MetricHistoryQueries;
+import com.seasonplan.monitoring.application.MonitoringService.Measurement;
 import com.seasonplan.monitoring.application.port.MetricAssessmentPolicy;
 import com.seasonplan.notification.adapter.out.persistence.JdbcNotificationDeliveryGateway;
 import com.seasonplan.notification.adapter.out.persistence.JdbcNotificationDeliveryWorker;
@@ -25,6 +28,9 @@ import com.seasonplan.pollen.application.PollenService;
 import com.seasonplan.pollen.application.port.PollenTreeClient;
 import com.seasonplan.pollen.domain.PollenReservation;
 import com.seasonplan.pollen.domain.PollenReservationStatus;
+import com.seasonplan.reference.api.CalendarRequest;
+import com.seasonplan.reference.api.NaturalCalendarValidation;
+import com.seasonplan.reference.application.port.NaturalCalendarClient;
 import com.seasonplan.reporting.adapter.out.persistence.JdbcSeasonReportRepository;
 import com.seasonplan.reporting.domain.SeasonReport;
 import com.seasonplan.response.adapter.out.persistence.JdbcResponseHistoryRepository;
@@ -36,15 +42,22 @@ import com.seasonplan.season.application.SeasonPlanService;
 import com.seasonplan.season.application.port.SeasonPlanRepository;
 import com.seasonplan.season.domain.SeasonPlan;
 import com.seasonplan.season.domain.SeasonPlanStatus;
+import com.seasonplan.shared.application.QueryPage;
+import com.seasonplan.shared.domain.DomainValidationException;
+import com.seasonplan.shared.domain.TimeWindow;
 import com.seasonplan.work.application.MagicTaskService;
 import com.seasonplan.work.domain.AssignmentStatus;
 import com.seasonplan.work.domain.MagicTask;
+import com.seasonplan.work.domain.MagicTaskStatus;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -54,6 +67,9 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -1563,6 +1579,109 @@ class PostgresLifecyclePersistenceTest {
             userId, username, "Test User", "{noop}unused", true, java.util.Set.of(role)));
   }
 
+  @ParameterizedTest(name = "TC-18-6: audit and review scope for {0}")
+  @EnumSource(ActorRole.class)
+  @Transactional
+  void auditAndReviewHistoryRespectRoleAndPlanOwnership(ActorRole role) throws Exception {
+    UUID creator = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+    UUID actor = role == ActorRole.FAIRY_PLANNER ? creator : insertNotificationUser(role, true);
+    var session = sessionUser(actor, role);
+    for (UUID owner : List.of(creator, insertNotificationUser(ActorRole.FAIRY_PLANNER, true))) {
+      var plan =
+          seasonPlanService.createDraft(
+              uniquePlanDraft(), ActorRole.FAIRY_PLANNER, owner.toString());
+      seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, owner.toString());
+      seasonPlanService.verify(plan.id(), ActorRole.CHIEF_GUARDIAN, "chief");
+      var before = auditRepository.entriesFor(plan.id());
+      assertThat(before).hasSize(3);
+      var notifications = outboxSnapshot(plan.id());
+      var audit =
+          get("/audit-log")
+              .param("seasonPlanId", plan.id().toString())
+              .param("action", "SEASON_PLAN_CREATED")
+              .with(session);
+      var history = get("/season-plans/{id}/review-history", plan.id()).with(session);
+      if (role == ActorRole.CHIEF_GUARDIAN || actor.equals(owner)) {
+        mvc.perform(audit)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].id").value(before.get(0).id().toString()))
+            .andExpect(jsonPath("$.items[0].seasonPlanId").value(plan.id().toString()))
+            .andExpect(jsonPath("$.items[0].actorId").value(owner.toString()))
+            .andExpect(jsonPath("$.items[0].action").value("SEASON_PLAN_CREATED"))
+            .andExpect(jsonPath("$.items[0].payloadHash").isNotEmpty());
+        mvc.perform(history)
+            .andExpect(status().isOk())
+            .andExpect(content().json(objectMapper.writeValueAsString(before), true));
+      } else {
+        if (role == ActorRole.FAIRY_PLANNER) {
+          mvc.perform(audit)
+              .andExpect(status().isOk())
+              .andExpect(jsonPath("$.items").isEmpty())
+              .andExpect(jsonPath("$.hasMore").value(false));
+        } else {
+          mvc.perform(audit)
+              .andExpect(status().isForbidden())
+              .andExpect(jsonPath("$.items").doesNotExist());
+        }
+        mvc.perform(history)
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$[0]").doesNotExist());
+      }
+      assertUnchanged(plan.id(), SeasonPlanStatus.VERIFIED, before);
+      assertThat(outboxSnapshot(plan.id())).isEqualTo(notifications);
+    }
+  }
+
+  private List<String> outboxSnapshot(UUID id) {
+    return jdbc.queryForList(
+        "select o::text from notification_outbox o where season_plan_id=? order by event_id",
+        String.class,
+        id);
+  }
+
+  @Test
+  @DisplayName("TC-18-2: no audit write method, even with a valid chief session and CSRF token")
+  void auditEndpointRejectsWritesWithoutChangingTheReadResult(
+      @Autowired RequestMappingHandlerMapping requestMappingHandlerMapping) throws Exception {
+    assertThat(requestMappingHandlerMapping.getHandlerMethods().keySet())
+        .filteredOn(mapping -> mapping.getPatternValues().contains("/audit-log"))
+        .singleElement()
+        .satisfies(
+            mapping ->
+                assertThat(mapping.getMethodsCondition().getMethods())
+                    .containsExactly(RequestMethod.GET));
+    var plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner");
+    var chief = ActorRole.CHIEF_GUARDIAN;
+    var session = sessionUser(insertNotificationUser(chief, true), chief);
+    var read = get("/audit-log").param("seasonPlanId", plan.id().toString()).with(session);
+    var original =
+        mvc.perform(read)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    var id = objectMapper.readTree(original).at("/items/0/id").asText();
+    for (String method : List.of("POST", "PUT", "PATCH", "DELETE")) {
+      mvc.perform(
+              org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request(
+                      org.springframework.http.HttpMethod.valueOf(method), "/audit-log")
+                  .with(session)
+                  .with(csrf())
+                  .contentType("application/json")
+                  .content(objectMapper.writeValueAsString(Map.of("id", id, "comment", "changed"))))
+          .andExpect(status().isMethodNotAllowed());
+      assertThat(
+              mvc.perform(read)
+                  .andExpect(status().isOk())
+                  .andReturn()
+                  .getResponse()
+                  .getContentAsString())
+          .isEqualTo(original);
+    }
+  }
+
   @Test
   void auditHttpUsesActiveSessionAndFiltersWithStablePages() throws Exception {
     UUID planner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
@@ -1936,6 +2055,150 @@ class PostgresLifecyclePersistenceTest {
                 Integer.class,
                 eventId))
         .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("TC-13-7: reversing just the interval cannot create another draft")
+  void reversedWindowCannotPersistAnotherPlanOrCreationAudit() {
+    var draft = uniquePlanDraft();
+    var actor = UUID.randomUUID().toString();
+    var saved = seasonPlanService.createDraft(draft, ActorRole.FAIRY_PLANNER, actor);
+    assertThat(seasonPlanService.get(saved.id()).timeWindows()).isEqualTo(draft.timeWindows());
+    var start = draft.timeWindows().get(0).start();
+    draft.setTimeWindows(List.of(new TimeWindow(start, start.minusMinutes(1))));
+    assertThatThrownBy(() -> seasonPlanService.createDraft(draft, ActorRole.FAIRY_PLANNER, actor))
+        .isInstanceOfSatisfying(
+            DomainValidationException.class,
+            e -> assertThat(e.fieldErrors()).containsOnlyKeys("timeWindows"));
+    assertThat(
+            jdbc.queryForList("select id from season_plans where created_by=?", UUID.class, actor))
+        .containsExactly(saved.id());
+    assertThat(
+            jdbc.queryForList(
+                "select season_plan_id from audit_log_entries where actor_id=?", UUID.class, actor))
+        .containsExactly(saved.id());
+  }
+
+  @SpyBean private NaturalCalendarClient calendar;
+
+  @Test
+  @DisplayName("TC-20-1/3/4: rejection and recovery with unchanged input and a local calendar")
+  void unavailableCalendarBlocksSubmissionUntilTheSameWindowIsAccepted() {
+    assertThat(calendar)
+        .isInstanceOf(
+            com.seasonplan.reference.adapter.out.fake.AllowingNaturalCalendarClient.class);
+    var plan = seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner");
+    var scope = org.mockito.ArgumentCaptor.forClass(CalendarRequest.class);
+    org.mockito.Mockito.verify(calendar).assess(scope.capture());
+    var request = scope.getValue();
+    assertThat(request.timeWindows()).isEqualTo(plan.timeWindows());
+    var initial = calendar.assess(request);
+    assertThat(initial.findings()).isEmpty();
+    assertThat(calendar.assess(request)).isEqualTo(initial);
+    var before = auditRepository.entriesFor(plan.id());
+    var unavailable =
+        new NaturalCalendarValidation.Assessment(List.of("calendar unavailable"), null);
+    org.mockito.Mockito.doReturn(unavailable).doCallRealMethod().when(calendar).assess(request);
+    assertThatThrownBy(
+            () ->
+                seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, "planner"))
+        .isInstanceOfSatisfying(
+            DomainValidationException.class,
+            e -> assertThat(e.fieldErrors()).containsOnlyKeys("naturalCalendar"));
+    assertThat(seasonPlanService.get(plan.id()).status()).isEqualTo(SeasonPlanStatus.DRAFT);
+    assertThat(seasonPlanService.get(plan.id()).timeWindows()).isEqualTo(plan.timeWindows());
+    assertThat(auditRepository.entriesFor(plan.id())).isEqualTo(before);
+    seasonPlanService.submitForApproval(plan.id(), ActorRole.FAIRY_PLANNER, "planner");
+    var restored = seasonPlanService.get(plan.id());
+    assertThat(restored.status()).isEqualTo(SeasonPlanStatus.SUBMITTED);
+    assertThat(restored.timeWindows()).isEqualTo(plan.timeWindows());
+    assertThat(auditRepository.entriesFor(plan.id()))
+        .extracting(entry -> entry.action().name())
+        .containsExactlyInAnyOrder("SEASON_PLAN_CREATED", "SEASON_PLAN_SUBMITTED");
+    org.mockito.Mockito.verify(calendar, org.mockito.Mockito.times(5)).assess(request);
+  }
+
+  @Test
+  @DisplayName(
+      "TC-02-6: only the chief with valid CSRF and a confirmed current reserve may approve")
+  void verifiedPlanAndAuditSurviveEachDeniedApproval() throws Exception {
+    var planner = insertNotificationUser(ActorRole.FAIRY_PLANNER, true);
+    var chief = insertNotificationUser(ActorRole.CHIEF_GUARDIAN, true);
+    var id =
+        seasonPlanService
+            .createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, planner.toString())
+            .id();
+    seasonPlanService.submitForApproval(id, ActorRole.FAIRY_PLANNER, planner.toString());
+    var pending = pollenService.requestReservation(id, 10, ActorRole.POLLEN_GUARDIAN, "pollen");
+    seasonPlanService.verify(id, ActorRole.CHIEF_GUARDIAN, chief.toString());
+    var before = auditRepository.entriesFor(id);
+    var session = sessionUser(chief, ActorRole.CHIEF_GUARDIAN);
+    mvc.perform(approval(id).with(session).with(csrf()))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errors.pollenReservation").isNotEmpty());
+    assertThat(pollenService.get(pending.id()).status()).isEqualTo(PollenReservationStatus.PENDING);
+    assertUnchanged(id, SeasonPlanStatus.VERIFIED, before);
+    pollenService.confirmReservation(pending.id(), 10, "ok", ActorRole.POLLEN_GUARDIAN, "pollen");
+    final var funded = auditRepository.entriesFor(id);
+    final var notifications = outboxSnapshot(id);
+    org.mockito.Mockito.clearInvocations(pollenTree);
+    mvc.perform(get("/season-plans/{id}/review-history", id))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$[0]").doesNotExist());
+    mvc.perform(get("/audit-log").param("seasonPlanId", id.toString()))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.items").doesNotExist());
+    for (var role : ActorRole.values()) {
+      if (role != ActorRole.CHIEF_GUARDIAN) {
+        var user = role == ActorRole.FAIRY_PLANNER ? planner : insertNotificationUser(role, true);
+        mvc.perform(approval(id).with(sessionUser(user, role)).with(csrf()))
+            .andExpect(status().isForbidden());
+        assertUnchanged(id, SeasonPlanStatus.VERIFIED, funded);
+      }
+    }
+    mvc.perform(approval(id).with(csrf())).andExpect(status().isUnauthorized());
+    mvc.perform(approval(id)).andExpect(status().isForbidden());
+    mvc.perform(approval(id).with(session)).andExpect(status().isForbidden());
+    mvc.perform(approval(id).with(session).with(csrf().useInvalidToken()))
+        .andExpect(status().isForbidden());
+    assertUnchanged(id, SeasonPlanStatus.VERIFIED, funded);
+    assertThat(outboxSnapshot(id)).isEqualTo(notifications);
+    org.mockito.Mockito.verifyNoInteractions(pollenTree);
+    mvc.perform(approval(id).with(session).with(csrf()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("APPROVED"))
+        .andExpect(jsonPath("$.approvalConditions").isEmpty());
+    var approved = seasonPlanService.get(id);
+    assertThat(approved.status()).isEqualTo(SeasonPlanStatus.APPROVED);
+    assertThat(approved.approvalConditions()).isEmpty();
+    assertThat(auditRepository.entriesFor(id))
+        .filteredOn(entry -> entry.action().name().equals("SEASON_PLAN_APPROVED"))
+        .singleElement()
+        .satisfies(
+            entry -> {
+              assertThat(entry.actorId()).isEqualTo(chief.toString());
+              assertThat(
+                      jdbc.queryForObject(
+                          "select recipients::text from notification_outbox where season_plan_id=? "
+                              + "and event_type='SEASON_PLAN_APPROVED' and event_id=?",
+                          String.class,
+                          id,
+                          entry.id().toString()))
+                  .contains(planner.toString());
+            });
+    assertThat(outboxSnapshot(id)).containsAll(notifications).hasSize(notifications.size() + 1);
+  }
+
+  private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder approval(
+      UUID id) {
+    return post("/season-plans/{id}/approve", id)
+        .contentType("application/json")
+        .content("{\"comment\":\"ok\",\"conditions\":[]}");
+  }
+
+  private void assertUnchanged(UUID id, SeasonPlanStatus expected, List<AuditLogEntry> before) {
+    assertThat(seasonPlanRepository.findById(id).orElseThrow().status()).isEqualTo(expected);
+    assertThat(auditRepository.entriesFor(id)).isEqualTo(before);
   }
 
   @Test
@@ -2507,6 +2770,191 @@ class PostgresLifecyclePersistenceTest {
 
   @Autowired private com.seasonplan.ritual.application.RitualService ritualService;
   @Autowired private com.seasonplan.monitoring.application.MonitoringService monitoring;
+
+  @Test
+  @DisplayName("TC-04-6 UC-3: one unconfirmed lead prevents marking the plan ready")
+  void proposedLeadCannotMoveAnApprovedSeasonToReady() {
+    UUID id = approvedSchedulingPlan().id();
+    var lead = prepareRitual(id, AssignmentStatus.PROPOSED);
+    var before = auditRepository.entriesFor(id);
+    assertThatThrownBy(
+            () ->
+                seasonPlanService.markRitualReady(id, ActorRole.TALENT_COORDINATOR, "coordinator"))
+        .isInstanceOfSatisfying(
+            DomainValidationException.class,
+            e ->
+                assertThat(e.fieldErrors())
+                    .containsOnlyKeys("assignment:" + lead, "role:RITUAL_LEAD"));
+    assertUnchanged(id, SeasonPlanStatus.APPROVED, before);
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from season_readiness_evidence where season_plan_id=?",
+                Integer.class,
+                id))
+        .isZero();
+  }
+
+  @Test
+  @DisplayName("TC-04-6 UC-4: launch rechecks the checklist even for a RITUAL_READY plan")
+  void incompleteChecklistBlocksLaunchBeforeSessionCreation() {
+    UUID id = approvedSchedulingPlan().id();
+    prepareRitual(id, AssignmentStatus.CONFIRMED);
+    seasonPlanService.markRitualReady(id, ActorRole.TALENT_COORDINATOR, "coordinator");
+    var before = auditRepository.entriesFor(id);
+    // Set up the missing prerequisite; there is no public command to uncheck an item.
+    assertThat(
+            jdbc.update(
+                "update readiness_checklist_items set complete=false, completed_at=null, "
+                    + "completed_by=null where season_plan_id=? and item_key='roles-reviewed' "
+                    + "and complete",
+                id))
+        .isOne();
+    assertUnchanged(id, SeasonPlanStatus.RITUAL_READY, before);
+    assertThatThrownBy(() -> ritualService.start(id, ActorRole.TALENT_COORDINATOR, "coordinator"))
+        .isInstanceOfSatisfying(
+            DomainValidationException.class,
+            e ->
+                assertThat(e.fieldErrors().get("readiness"))
+                    .singleElement()
+                    .asString()
+                    .contains("readinessChecklist"));
+    assertUnchanged(id, SeasonPlanStatus.RITUAL_READY, before);
+    assertThat(rituals.forPlan(id)).isEmpty();
+  }
+
+  private UUID prepareRitual(UUID id, AssignmentStatus leadStatus) {
+    var base = SeasonPlanTestFixture.validTaskDraft();
+    var coordinator = ActorRole.TALENT_COORDINATOR;
+    UUID lead = null;
+    for (var category : List.of("WEATHER", "POLLEN")) {
+      var task =
+          magicTaskService.createTask(
+              id,
+              new MagicTask(
+                  base.title(),
+                  base.description(),
+                  base.requiredTalent(),
+                  base.timeWindow(),
+                  MagicTaskStatus.READY,
+                  category),
+              coordinator,
+              "coordinator");
+      boolean isLead = category.equals("WEATHER");
+      if (isLead) {
+        lead = task.id();
+      }
+      magicTaskService.assignFairy(
+          task.id(),
+          UUID.randomUUID().toString(),
+          isLead ? "RITUAL_LEAD" : "WEATHER_WEAVER",
+          base.requiredTalent(),
+          isLead ? leadStatus : AssignmentStatus.CONFIRMED,
+          coordinator,
+          "coordinator");
+    }
+    seasonPlanService.completeItem(id, "calendar-reviewed", coordinator, "coordinator");
+    seasonPlanService.completeItem(id, "roles-reviewed", coordinator, "coordinator");
+    return lead;
+  }
+
+  @Autowired private MetricHistoryQueries metricHistory;
+
+  @ParameterizedTest(name = "TC-21-2: filtered history with {0} SQL control rows")
+  @ValueSource(ints = {100, 1000, 5000, 20000})
+  @Transactional
+  void metricHistoryUsesHalfOpenBoundsAcrossPagesAtEachReadVolume(int size) {
+    var id =
+        seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner").id();
+    String insert =
+        """
+        insert into climate_metrics(id,season_plan_id,metric_key,metric_value,unit,source,
+            source_event_id,target_value,tolerance,measured_at,canonical)
+        select gen_random_uuid(),?,'temperature',17 + n * 0.00001,'CELSIUS',?,n::text,
+            17.5,2,timestamptz '2030-03-01 09:00Z' + n * interval '1 second',true
+        from generate_series(0,?) n
+        """;
+    assertThat(jdbc.update(insert, id, "history-" + id, size - 1)).isEqualTo(size);
+    var start = Instant.parse("2030-03-01T09:00:00Z");
+    // Exclude the first and last reading. The upper endpoint itself must not reappear.
+    var filter =
+        new MetricHistoryQueries.Filter(
+            com.seasonplan.reference.api.MetricDefinition.TEMPERATURE,
+            null,
+            start.plusSeconds(1),
+            start.plusSeconds(size - 1));
+    int count = size - 2;
+    for (int offset = 0; offset < count; offset += 100) {
+      var page = metricHistory.history(id, filter, new QueryPage.Request(100, offset));
+      assertThat(page.hasMore()).isEqualTo(offset + 100 < count);
+      assertThat(page.items()).hasSize(Math.min(100, count - offset));
+      for (int index = 0; index < page.items().size(); index++) {
+        var metric = page.items().get(index).metric();
+        int expected = count - offset - index;
+        assertThat(metric.sourceEventId()).isEqualTo(Integer.toString(expected));
+        assertThat(metric.value()).isEqualByComparingTo(BigDecimal.valueOf(1700000L + expected, 5));
+        assertThat(metric.observedAt()).isEqualTo(start.plusSeconds(expected));
+      }
+    }
+  }
+
+  @ParameterizedTest(name = "TC-21-2 / TC-18-5: {0} application imports and paged reread")
+  @ValueSource(ints = {100, 1000})
+  void metricVolumePreservesHistoryOrderValuesAndEarlierAuditSeals(int size) {
+    UUID id =
+        seasonPlanService.createDraft(uniquePlanDraft(), ActorRole.FAIRY_PLANNER, "planner").id();
+    jdbc.update("update season_plans set status='ACTIVE' where id=?", id);
+    String originalAudit =
+        "select * from audit_log_entries where season_plan_id=? and action='SEASON_PLAN_CREATED'";
+    var before = jdbc.queryForMap(originalAudit, id);
+    assertThat(before.get("payload_hash")).isNotNull();
+    Instant start = Instant.parse("2030-03-01T09:00:00Z");
+    var inputs =
+        java.util.stream.IntStream.range(0, size)
+            .mapToObj(
+                index ->
+                    new Measurement(
+                        "volume-" + id,
+                        "event-" + index,
+                        "temperature",
+                        "CELSIUS",
+                        BigDecimal.valueOf(17000L + index % 100, 3),
+                        start.plusSeconds(index)))
+            .toList();
+    var stored = monitoring.importMetrics(id, inputs, ActorRole.CLIMATE_BALANCER, "balancer");
+    assertThat(stored).hasSize(size).extracting(metric -> metric.id()).doesNotHaveDuplicates();
+    var filter =
+        new MetricHistoryQueries.Filter(
+            com.seasonplan.reference.api.MetricDefinition.TEMPERATURE,
+            null,
+            start,
+            start.plusSeconds(size));
+    for (int offset = 0; offset < size; offset += 100) {
+      var page = metricHistory.history(id, filter, new QueryPage.Request(100, offset));
+      assertThat(page.items()).hasSize(100);
+      assertThat(page.hasMore()).isEqualTo(offset + 100 < size);
+      for (int position = 0; position < page.items().size(); position++) {
+        int index = size - 1 - offset - position;
+        var expected = inputs.get(index);
+        var actual = page.items().get(position).metric();
+        assertThat(actual.id()).isEqualTo(stored.get(index).id());
+        assertThat(actual.seasonPlanId()).isEqualTo(id);
+        assertThat(actual.source()).isEqualTo(expected.source());
+        assertThat(actual.sourceEventId()).isEqualTo(expected.eventId());
+        assertThat(actual.observedAt()).isEqualTo(expected.observedAt());
+        assertThat(actual.value()).isEqualByComparingTo(expected.value());
+      }
+    }
+    assertThat(jdbc.queryForMap(originalAudit, id)).isEqualTo(before);
+    assertThat(
+            jdbc.queryForList(
+                "select object_id from audit_log_entries where season_plan_id=? "
+                    + "and action='CLIMATE_METRIC_RECORDED'",
+                String.class,
+                id))
+        .containsExactlyInAnyOrderElementsOf(stored.stream().map(m -> m.id().toString()).toList());
+    assertThat(incidents.forPlan(id)).isEmpty();
+    assertThat(corrections.forPlan(id)).isEmpty();
+  }
 
   @Test
   void configuredReadinessRitualAndCriticalMonitoringRunEndToEndAgainstPostgres() {

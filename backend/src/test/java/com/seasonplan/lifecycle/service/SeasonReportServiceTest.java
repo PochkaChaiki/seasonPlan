@@ -97,6 +97,76 @@ class SeasonReportServiceTest {
   }
 
   @Test
+  void criticalIncidentBlocksCompletionAgainAfterReopening() {
+    // TC-10-8/9: regenerate after each change so stale data cannot explain a denial.
+    var id = fixture.plan.id();
+    var controller = ActorRole.MAGIC_ANOMALY_CONTROLLER;
+    var incident =
+        fixture.response.registerClassified(
+            id,
+            MagicIncident.Type.CLIMATE,
+            MagicIncident.Severity.CRITICAL,
+            "frost",
+            "late bloom",
+            controller,
+            "controller");
+    assertThat(fixture.events)
+        .singleElement()
+        .satisfies(
+            event -> {
+              assertThat(event.type()).isEqualTo("INCIDENT_REGISTERED");
+              assertThat(event.recipients())
+                  .containsExactlyInAnyOrder("CHIEF_GUARDIAN", "MAGIC_ANOMALY_CONTROLLER");
+            });
+    assertCompletionBlockedOnlyBy("critical-incidents");
+    fixture.response.resolveIncident(incident.id(), controller, "controller");
+    assertThat(fixture.response.hasCriticalCondition(id)).isFalse();
+    var unblocked = fixture.completion.generate(id, "Clear", ActorRole.FAIRY_PLANNER, "planner");
+    assertThat(unblocked.blockers()).isEmpty();
+    fixture.response.reopenIncident(incident.id(), controller, "controller");
+    assertThat(fixture.response.hasCriticalCondition(id)).isTrue();
+    assertCompletionBlockedOnlyBy("critical-incidents");
+    fixture.response.resolveIncident(incident.id(), controller, "controller");
+    var latest = fixture.completion.generate(id, "Clear again", ActorRole.FAIRY_PLANNER, "planner");
+    fixture.completion.approveAndComplete(id, latest.id(), ActorRole.CHIEF_GUARDIAN, "guardian");
+    assertThat(fixture.plans.findById(id).orElseThrow().status())
+        .isEqualTo(SeasonPlanStatus.COMPLETED);
+  }
+
+  @Test
+  void onlyOneOpenCorrectionBlocksTheChiefEvenWhenAllTasksAreComplete() {
+    // TC-12-7: no incident, failed ritual or unfinished task masks the correction.
+    fixture.response.createAction(
+        fixture.plan.id(),
+        null,
+        "Cool grove",
+        "owner",
+        fixture.now.plusSeconds(3600),
+        ActorRole.CLIMATE_BALANCER,
+        "balancer");
+    assertThat(fixture.incidents).isEmpty();
+    assertCompletionBlockedOnlyBy("completed-corrections");
+  }
+
+  private void assertCompletionBlockedOnlyBy(String reason) {
+    var id = fixture.plan.id();
+    var draft = fixture.completion.generate(id, "Blocked", ActorRole.FAIRY_PLANNER, "planner");
+    assertThat(draft.blockers()).containsExactly(reason);
+    var before = List.copyOf(fixture.audit.entriesFor(id));
+    assertThatThrownBy(
+            () ->
+                fixture.completion.approveAndComplete(
+                    id, draft.id(), ActorRole.CHIEF_GUARDIAN, "guardian"))
+        .isInstanceOfSatisfying(
+            DomainValidationException.class,
+            error -> assertThat(error.fieldErrors()).containsEntry("completion", List.of(reason)));
+    assertThat(fixture.approvedReport).isNull();
+    assertThat(fixture.audit.entriesFor(id)).containsExactlyElementsOf(before);
+    assertThat(fixture.plans.findById(id).orElseThrow().status())
+        .isEqualTo(SeasonPlanStatus.ACTIVE);
+  }
+
+  @Test
   void missingExternalUsageRemainsReportBlocker() {
     fixture.pollenSummary = null;
     var draft =

@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 class ResourceEvidencePolicyTest {
@@ -41,6 +42,19 @@ class ResourceEvidencePolicyTest {
                 SeasonPlanPolicy.requireFundingForApproval(
                     plan, 1, confirmed, Optional.of(unrelated)))
         .isInstanceOf(DomainValidationException.class);
+  }
+
+  @ParameterizedTest(name = "TC-02-2: {0} reserve at revision {1} for plan revision 2")
+  @CsvSource({"PENDING,2", "CONFIRMED,1"})
+  void approvalReportsTheFundingFieldForPendingOrStaleEvidence(Status status, long revision) {
+    var latest = new Reservation(UUID.randomUUID(), plan, status, null, revision, false);
+    var confirmation =
+        status == Status.CONFIRMED ? Optional.of(latest) : Optional.<Reservation>empty();
+    assertThatThrownBy(
+            () -> SeasonPlanPolicy.requireFundingForApproval(plan, 2, latest, confirmation))
+        .isInstanceOfSatisfying(
+            DomainValidationException.class,
+            error -> assertThat(error.fieldErrors()).containsOnlyKeys("pollenReservation"));
   }
 
   @Test

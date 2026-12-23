@@ -3,6 +3,7 @@ package com.seasonplan.lifecycle.infrastructure.jdbc;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.clearInvocations;
@@ -263,6 +264,74 @@ class PollenJournalPersistenceTest {
     assertThat(recovered.status()).isEqualTo(PollenReservationStatus.PENDING);
     verify(provider, times(1)).requestReservation(any(), any(), any(BigDecimal.class), anyString());
     assertThat(intents.find(operation).orElseThrow().payload()).isEqualTo(stored.payload());
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest(name = "TC-19-1: tree confirmed before timeout = {0}")
+  @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+  void uncertainConfirmationRequiresProviderEvidenceWithoutRedispatch(boolean accepted) {
+    var tree = spy(new FakePollenTreeClient(BigDecimal.valueOf(5000)));
+    var guardian = ActorRole.POLLEN_GUARDIAN;
+    audit =
+        new com.seasonplan.audit.application.AuditLogService(
+            new com.seasonplan.audit.adapter.out.persistence.JdbcAuditLogRepository(jdbc),
+            Clock.systemUTC());
+    var reservation =
+        service(tree).requestReservation(plan.id(), UUID.randomUUID(), 100, guardian, "original");
+    final var binding = intents.binding(reservation.id()).orElseThrow();
+    doAnswer(
+            call -> {
+              if (accepted) {
+                call.callRealMethod();
+              }
+              throw new PollenTreeUnavailableException("confirmation timed out");
+            })
+        .when(tree)
+        .confirmReservation(eq(reservation.id()), any(BigDecimal.class), eq("ok"), eq("original"));
+
+    var pending =
+        assertThrows(
+            PollenCommandPendingException.class,
+            () ->
+                service(tree)
+                    .confirmReservation(reservation.id(), 100, "ok", guardian, "original"));
+    UUID operation = pending.operationId();
+    var uncertain = intents.find(operation).orElseThrow();
+    assertThat(uncertain.state()).isEqualTo(PollenIntent.State.UNKNOWN);
+    assertThat(uncertain.receipt()).isNull();
+    assertThat(uncertain.payload().reservationId()).isEqualTo(reservation.id());
+    assertThat(uncertain.payload().kind()).isEqualTo(PollenIntent.Kind.CONFIRM);
+    assertThat(audit.entriesFor(plan.id())).isEmpty();
+    assertThat(tree.findById(reservation.id()).orElseThrow().status())
+        .isEqualTo(accepted ? PollenReservationStatus.CONFIRMED : PollenReservationStatus.PENDING);
+    assertThat(tree.capacity().availableGrams()).isEqualByComparingTo(accepted ? "4900" : "5000");
+    if (accepted) {
+      for (int attempt = 0; attempt < 2; attempt++) {
+        var result = service(tree).reconcileOperation(operation, guardian, "recovery");
+        assertThat(result.id()).isEqualTo(reservation.id());
+        assertThat(result.status()).isEqualTo(PollenReservationStatus.CONFIRMED);
+      }
+      var applied = intents.find(operation).orElseThrow();
+      assertThat(applied.state()).isEqualTo(PollenIntent.State.APPLIED);
+      assertThat(applied.receipt().id()).isEqualTo(reservation.id());
+      assertThat(audit.entriesFor(plan.id()))
+          .singleElement()
+          .satisfies(
+              entry -> {
+                assertThat(entry.action().name()).isEqualTo("POLLEN_RESERVATION_CONFIRMED");
+                assertThat(entry.actorId()).isEqualTo("original");
+                assertThat(entry.comment()).contains(reservation.id().toString());
+              });
+    } else {
+      var stillPending =
+          assertThrows(
+              PollenCommandPendingException.class,
+              () -> service(tree).reconcileOperation(operation, guardian, "recovery"));
+      assertThat(stillPending.operationId()).isEqualTo(operation);
+      assertThat(intents.find(operation).orElseThrow()).isEqualTo(uncertain);
+      assertThat(audit.entriesFor(plan.id())).isEmpty();
+    }
+    assertThat(intents.binding(reservation.id())).contains(binding);
+    verify(tree, times(1)).confirmReservation(any(), any(BigDecimal.class), any(), anyString());
   }
 
   @Test

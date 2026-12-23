@@ -8,6 +8,7 @@ import com.seasonplan.identity.api.UserAdministrationException;
 import com.seasonplan.identity.domain.AccountAdministrationPolicy;
 import com.seasonplan.monitoring.domain.ClimateMetric;
 import com.seasonplan.pollen.domain.PollenConsumptionPolicy;
+import com.seasonplan.pollen.domain.PollenConsumptionPolicy.Warning;
 import com.seasonplan.pollen.domain.PollenReservation;
 import com.seasonplan.pollen.domain.PollenUsage;
 import com.seasonplan.reference.api.MetricDefinition;
@@ -34,6 +35,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** Domain decisions execute without Spring, repositories, HTTP, clocks or mocks. */
 class DomainPoliciesTest {
@@ -119,6 +122,16 @@ class DomainPoliciesTest {
         .isInstanceOf(IllegalArgumentException.class);
   }
 
+  @ParameterizedTest(name = "TC-01-1: {0} g used out of 1000 g")
+  @CsvSource({"799.999,0", "800,1", "999.999,1", "1000,2", "1000.001,3"})
+  void onlyConsumptionAboveTheReserveEscalates(BigDecimal grams, int count) {
+    var usage = new PollenUsage(UUID.randomUUID(), new BigDecimal("1000"), grams, "v1");
+    var thresholds =
+        List.of(new Warning("80", false), new Warning("100", false), new Warning("OVER_100", true));
+    assertThat(PollenConsumptionPolicy.warnings(usage))
+        .containsExactlyElementsOf(thresholds.subList(0, count));
+  }
+
   @Test
   void ritualReadinessDependsOnDomainEvidenceNotManualFlagsAlone() {
     SeasonPlan plan = plan("north");
@@ -151,6 +164,27 @@ class DomainPoliciesTest {
                 List.of(taskEvidence),
                 List.of());
     assertThat(ready.blockers()).isEmpty();
+    assertThat(ready.participants())
+        .containsExactly(
+            new com.seasonplan.ritual.domain.RitualSession.Participant("fairy", "LEAD", NOW));
+
+    // TC-04-1: keep the same assignment but withdraw its confirmation.
+    var proposed =
+        new FairyAssignment(
+            assignment.id(), task.id(), "fairy", "LEAD", "WATER", AssignmentStatus.PROPOSED);
+    var unconfirmed =
+        new RitualReadinessPolicy()
+            .evaluate(
+                seasonFacts(plan),
+                Optional.of(reservationFacts(reservation)),
+                Optional.of(reservationFacts(reservation)),
+                List.of(
+                    new RitualReadinessPolicy.TaskFacts(
+                        taskFacts(task), List.of(assignmentFacts(proposed)))),
+                List.of());
+    assertThat(unconfirmed.blockers())
+        .containsExactlyInAnyOrder("assignment:" + task.id(), "role:LEAD");
+    assertThat(unconfirmed.participants()).isEmpty();
     var blocked =
         new RitualReadinessPolicy()
             .evaluate(

@@ -9,6 +9,8 @@
     "preview": "vite preview",
     "test": "vitest",
     "test:browser": "node browser/run.mjs",
+    "performance:live": "node browser/performance/cli.mjs",
+    "performance:smoke": "node browser/run.mjs performance.spec.mjs --project=chrome-1920x1080 --output=../backend/target/pr02-smoke --reporter=list",
     "lint": "eslint ."
   },
   "dependencies": {

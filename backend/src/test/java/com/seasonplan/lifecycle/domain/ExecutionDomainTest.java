@@ -12,8 +12,36 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class ExecutionDomainTest {
+  @ParameterizedTest(name = "TC-03-3: temperature 20 ± {0}")
+  @CsvSource({"0.99,false,false", "1.00,true,false", "1.99,true,false", "2.00,true,true"})
+  void educationalDeviationHasSymmetricInclusiveThresholds(
+      BigDecimal distance, boolean deviating, boolean critical) {
+    var target = BigDecimal.valueOf(20);
+    for (var value : List.of(target.subtract(distance), target.add(distance))) {
+      var metric =
+          new ClimateMetric(
+              UUID.randomUUID(),
+              UUID.randomUUID(),
+              "sensor",
+              "reading",
+              MetricDefinition.TEMPERATURE,
+              value,
+              target,
+              BigDecimal.ONE,
+              null,
+              Instant.EPOCH);
+      assertThat(metric.deviationScore())
+          .as("temperature %s", value)
+          .isEqualTo(distance.setScale(4));
+      assertThat(metric.deviating()).as("temperature %s", value).isEqualTo(deviating);
+      assertThat(metric.critical()).as("temperature %s", value).isEqualTo(critical);
+    }
+  }
+
   @Test
   void metricUsesPositiveToleranceCatalogUnitsAndFourDecimalRounding() {
     assertThat(ClimateMetric.score(new BigDecimal("23"), new BigDecimal("20"), new BigDecimal("2")))
