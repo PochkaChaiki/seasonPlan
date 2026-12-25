@@ -24,6 +24,7 @@ function mockApi(handler = () => undefined) {
     const response = handler(path, options?.method, body);
     if (response !== undefined) return response;
     if (path.includes('/tasks/page')) return Response.json({ items: [task], hasMore: false });
+    if (path.endsWith('/task-creation-options')) return Response.json({ categories: ['POLLEN', 'WEATHER'] });
     if (path.endsWith('/required-work')) return Response.json([{ taskId: task.id, category: 'WEATHER', complete: false }]);
     if (path.endsWith('/assignments') && options?.method === 'GET') return Response.json([assignment]);
     if (path.startsWith('/work-participants/registration/eligible-accounts?')) return Response.json({ items: [account], hasMore: false });
@@ -103,9 +104,9 @@ describe('TasksPage', () => {
     const user = userEvent.setup(); const fetch = mockApi((path, method, body) => method === 'PATCH' ? Response.json({ ...task, ...body }) : undefined);
     renderPage(); await user.click(await screen.findByRole('button', { name: 'Изменить Погода' }));
     expect(screen.getByLabelText('Название задачи')).toHaveValue(task.title);
-    expect(screen.getByLabelText('Категория задачи')).toHaveValue('Погода');
+    expect(screen.getByLabelText('Категория задачи')).toHaveDisplayValue('Погода');
     expect(Array.from(screen.getByLabelText('Статус задачи').options).map(o => o.value)).toEqual(['TODO', 'READY', 'BLOCKED', 'COMPLETED']);
-    await user.clear(screen.getByLabelText('Категория задачи')); await user.type(screen.getByLabelText('Категория задачи'), 'POLLEN');
+    await user.selectOptions(screen.getByLabelText('Категория задачи'), 'POLLEN');
     await user.click(screen.getByRole('button', { name: 'Сохранить задачу' }));
     await waitFor(() => expect(fetch.mock.calls.some(([url, o]) => String(url).endsWith('/tasks/task-1') && o.method === 'PATCH' && JSON.parse(o.body).category === 'POLLEN')).toBe(true));
   });
@@ -136,6 +137,61 @@ describe('TasksPage', () => {
     resolvePlan(Response.json({ id: 'plan-1', status: 'APPROVED' }));
     expect(await screen.findByRole('button', { name: 'Новая задача' })).toBeEnabled();
   });
+  it('uses only approved server category choices in an ACTIVE task editor and recovers from a read failure', async () => {
+    const user = userEvent.setup(); let reads = 0;
+    const fetch = mockApi((path, method, body) => {
+      if (path === '/season-plans/plan-1') return Response.json({ id: 'plan-1', status: 'ACTIVE' });
+      if (path.endsWith('/task-creation-options')) return ++reads === 1 ? Response.json({}, { status: 503 }) : Response.json({ categories: ['POLLEN'] });
+      if (method === 'PATCH') return Response.json({ ...task, ...body });
+    });
+    renderPage(); await user.click(await screen.findByRole('button', { name: 'Изменить Погода' }));
+    const select = screen.getByRole('combobox', { name: 'Категория задачи' });
+    const retry = await screen.findByRole('button', { name: 'Повторить загрузку категорий' });
+    expect(select).toBeDisabled(); expect(select).toHaveValue('WEATHER');
+    expect(screen.getByRole('button', { name: 'Сохранить задачу' })).toBeEnabled();
+    await user.click(retry);
+    expect(await within(select).findByRole('option', { name: 'Пыльца' })).toBeVisible();
+    expect(Array.from(select.options).map(option => option.value)).toEqual(['', 'WEATHER', 'POLLEN']);
+    expect(within(select).getByRole('option', { name: /Погода/ })).toBeDisabled();
+    await user.selectOptions(select, 'POLLEN');
+    await user.click(screen.getByRole('button', { name: 'Сохранить задачу' }));
+    await waitFor(() => expect(fetch.mock.calls.some(([, options]) => options.method === 'PATCH' && JSON.parse(options.body).category === 'POLLEN')).toBe(true));
+  });
+  it.each(['create', 'edit'])('shows exact unknown pinned codes and translated known choices in %s', async mode => {
+    const user = userEvent.setup(); const sent = [];
+    mockApi((path, method, body) => {
+      if (path.endsWith('/task-creation-options')) return Response.json({ categories: ['CUSTOM-SPRING', 'WEATHER', 'CUSTOM-WINTER'] });
+      if (method === 'PATCH' || method === 'POST') { sent.push(body); return Response.json({ ...task, ...body }); }
+    });
+    renderPage();
+    const creating = mode === 'create';
+    await user.click(await screen.findByRole('button', { name: creating ? 'Новая задача' : 'Изменить Погода' }));
+    const select = screen.getByRole('combobox', { name: 'Категория задачи' });
+    expect(await within(select).findByRole('option', { name: 'CUSTOM-SPRING', exact: true })).toHaveValue('CUSTOM-SPRING');
+    expect(within(select).getByRole('option', { name: 'Погода', exact: true })).toHaveValue('WEATHER');
+    expect(within(select).getByRole('option', { name: 'CUSTOM-WINTER', exact: true })).toHaveValue('CUSTOM-WINTER');
+    const pin = creating ? 'CUSTOM-SPRING' : 'CUSTOM-WINTER';
+    await user.selectOptions(select, within(select).getByRole('option', { name: pin, exact: true }));
+    if (creating) {
+      await user.type(screen.getByLabelText('Название задачи'), 'Новая работа');
+      await user.selectOptions(screen.getByLabelText('Требуемый талант'), 'WIND');
+      await fillPeriod(user, 'Период задачи');
+    }
+    await user.click(screen.getByRole('button', { name: creating ? 'Создать задачу' : 'Сохранить задачу' }));
+    expect(sent).toEqual([expect.objectContaining({ category: pin })]);
+  });
+  it('keeps an absent category absent when saving unrelated changes', async () => {
+    const user = userEvent.setup(); const sent = [];
+    mockApi((path, method, body) => {
+      if (path.includes('/tasks/page')) return Response.json({ items: [{ ...task, category: null }], hasMore: false });
+      if (method === 'PATCH') { sent.push(body); return Response.json({ ...task, ...body }); }
+    });
+    renderPage(); await user.click(await screen.findByRole('button', { name: 'Изменить Погода' }));
+    expect(screen.getByRole('combobox', { name: 'Категория задачи' })).toHaveDisplayValue('Без категории');
+    await user.click(screen.getByRole('button', { name: 'Сохранить задачу' }));
+    expect(await screen.findByText('Задача обновлена')).toBeVisible();
+    expect(sent[0].category).toBeNull();
+  });
   it('creates a task from entered values rather than sample data', async () => {
     const user = userEvent.setup(); let created;
     const fetch = mockApi((path, method, body) => {
@@ -147,8 +203,8 @@ describe('TasksPage', () => {
     expect(Array.from(screen.getByLabelText('Статус задачи').options).map(option => option.value)).toEqual(['TODO', 'READY', 'BLOCKED']);
     await user.type(screen.getByLabelText('Название задачи'), 'Северный ветер');
     await user.type(screen.getByLabelText('Описание задачи'), 'Подготовить поток');
-    await user.type(screen.getByLabelText('Категория задачи'), 'WEATHER');
-    await user.type(screen.getByLabelText('Требуемый талант'), 'WIND');
+    await user.selectOptions(screen.getByLabelText('Категория задачи'), 'WEATHER');
+    await user.selectOptions(screen.getByLabelText('Требуемый талант'), 'WIND');
     await fillPeriod(user, 'Период задачи');
     await user.click(screen.getByRole('button', { name: 'Создать задачу' }));
     await waitFor(() => expect(fetch.mock.calls.some(([, o]) => o.method === 'POST' && JSON.parse(o.body).title === 'Северный ветер')).toBe(true));
@@ -251,7 +307,8 @@ describe('TasksPage', () => {
     mockApi((path, method, body) => {
       if (path.endsWith('/execution') && method === 'POST') { completed = true; return Response.json({ request: body }); }
       if (path.includes('/tasks/page')) return Response.json({ items: [{ ...task, status: completed ? 'COMPLETED' : 'READY' }], hasMore: false });
-      if (path.endsWith('/required-work')) return Response.json([{ taskId: task.id, category: 'WEATHER', complete: completed }]);
+      if (path.endsWith('/task-creation-options')) return Response.json({ categories: ['POLLEN', 'WEATHER'] });
+    if (path.endsWith('/required-work')) return Response.json([{ taskId: task.id, category: 'WEATHER', complete: completed }]);
     });
     renderPage({ roles: ['TALENT_COORDINATOR', 'FAIRY_PARTICIPANT'] });
     await screen.findByText('Погода'); await user.click(within(row()).getByRole('checkbox'));
@@ -312,10 +369,12 @@ describe('TasksPage', () => {
     expect(screen.queryByRole('textbox', { name: /ID/ })).not.toBeInTheDocument();
     await user.selectOptions(select, account.id);
     expect(screen.getByLabelText('Имя участника')).toHaveValue(account.displayName);
-    await user.type(screen.getByLabelText('Таланты участника'), 'WIND, WATER');
+    await user.selectOptions(screen.getByLabelText('Добавить талант'), 'WIND');
+    await user.selectOptions(screen.getByLabelText('Добавить талант'), 'WATER');
     await fillPeriod(user, 'Доступность участника');
     await user.click(screen.getByRole('button', { name: 'Сохранить участника' }));
     expect(await screen.findByText('Участник добавлен')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Открыть данные участника' })).toHaveAttribute('href', expect.stringMatching(/^\/participants\//));
     expect(await screen.findByRole('option', { name: account.displayName })).toBeInTheDocument();
     expect(await screen.findByText(/Нет свободных учётных записей/)).toBeInTheDocument();
     const request = fetch.mock.calls.find(([, options]) => options.method === 'POST')[1];
@@ -347,12 +406,12 @@ describe('TasksPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Следующие записи' }));
     await screen.findByRole('option', { name: account.displayName });
     await user.selectOptions(screen.getByLabelText('Учётная запись участника'), account.id);
-    await user.type(screen.getByLabelText('Таланты участника'), 'Ветер');
+    await user.selectOptions(screen.getByLabelText('Добавить талант'), 'WIND');
     await fillPeriod(user, 'Доступность участника');
     await user.click(screen.getByRole('button', { name: 'Сохранить участника' }));
     expect(await screen.findByText(/Регистрация сейчас недоступна/)).toBeInTheDocument();
     expect(screen.queryByText(/policy unavailable/)).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Таланты участника')).toHaveValue('Ветер');
+    expect(screen.getByRole('list', { name: 'Таланты участника' })).toHaveTextContent('Ветер');
     expect(fetch.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1);
   });
   it('places account conflicts beside the selector and refreshes eligibility without losing the form', async () => {
@@ -364,13 +423,13 @@ describe('TasksPage', () => {
     renderPage(egor);
     await user.click(screen.getByRole('button', { name: 'Добавить участника' }));
     await user.selectOptions(await screen.findByLabelText('Учётная запись участника'), account.id);
-    await user.type(screen.getByLabelText('Таланты участника'), 'WIND');
+    await user.selectOptions(screen.getByLabelText('Добавить талант'), 'WIND');
     await fillPeriod(user, 'Доступность участника');
     await user.click(screen.getByRole('button', { name: 'Сохранить участника' }));
     const select = screen.getByLabelText('Учётная запись участника');
     expect(select).toHaveAccessibleDescription(/уже связана/);
     expect(select).toHaveValue('');
     expect(await screen.findByRole('option', { name: 'Другая фея' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Таланты участника')).toHaveValue('WIND');
+    expect(screen.getByRole('list', { name: 'Таланты участника' })).toHaveTextContent('Ветер');
   });
 });

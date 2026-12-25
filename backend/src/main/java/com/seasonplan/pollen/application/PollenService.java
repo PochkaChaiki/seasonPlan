@@ -709,6 +709,14 @@ public class PollenService {
             });
   }
 
+  Optional<Boolean> draftDeletionClearance(UUID planId) {
+    var result = client.draftDeletionClearance(planId);
+    if (result == null || result.filter(value -> !planId.equals(value.planId())).isPresent()) {
+      throw new PollenTreeUnavailableException("Draft deletion clearance identity mismatch");
+    }
+    return result.map(PollenTreeClient.CancellationClearance::clear);
+  }
+
   Operation operation(UUID planId, UUID id) {
     return intents
         .find(id)

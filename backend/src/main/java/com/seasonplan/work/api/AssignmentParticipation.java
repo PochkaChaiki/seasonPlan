@@ -7,4 +7,12 @@ import java.util.UUID;
 public interface AssignmentParticipation {
   /** Confirms the assignment participation. */
   AssignmentFacts confirm(UUID taskId, UUID assignmentId, CurrentActor actor);
+
+  /** The caller's assignment was replaced and no longer permits confirmation. */
+  final class Superseded extends RuntimeException {
+    /** Creates the conflict for a replaced assignment. */
+    public Superseded() {
+      super("This assignment has been replaced.");
+    }
+  }
 }

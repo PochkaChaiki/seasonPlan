@@ -20,6 +20,13 @@ public final class JdbcMetricImportJobs implements MetricImportJobs {
 
   /** Ensures the ID. */
   public void ensure(UUID id, UUID plan, String source, int seconds, int limit, Instant now) {
+    if (Boolean.TRUE.equals(
+        jdbc.queryForObject(
+            "select exists (select 1 from season_plans where id=? and deleted_at is not null)",
+            Boolean.class,
+            plan))) {
+      return;
+    }
     jdbc.update(
         "insert into metric_import_jobs(id,season_plan_id,source,"
             + "poll_seconds,batch_limit,next_run) values (?,?,?,?,?,?) on "
@@ -44,7 +51,8 @@ public final class JdbcMetricImportJobs implements MetricImportJobs {
     return jdbc
         .query(
             "with candidate as (select id from metric_import_jobs where "
-                + "next_run<=? and (lease_until is null or lease_until<=?) order by "
+                + "next_run<=? and (lease_until is null or lease_until<=?) "
+                + "and season_plan_id in (select id from operational_season_plan_ids) order by "
                 + "next_run,id for update skip locked limit 1) update "
                 + "metric_import_jobs j set claim_token=?,lease_until=?,"
                 + "attempts=attempts+1 from candidate c where j.id=c.id returning j.*",

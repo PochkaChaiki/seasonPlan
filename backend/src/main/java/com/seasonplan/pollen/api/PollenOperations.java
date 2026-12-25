@@ -55,6 +55,11 @@ public interface PollenOperations {
   /** Finds the authoritative confirmed reservation facts by season plan ID. */
   Optional<ReservationFacts> findAuthoritativeConfirmedBySeasonPlanId(UUID id);
 
+  /** True for plan-wide clearance, false for open agreements, empty for unavailable proof. */
+  default Optional<Boolean> draftDeletionClearance(UUID planId) {
+    return Optional.empty();
+  }
+
   /** Returns the usage. */
   Optional<PollenUsage> usage(UUID id);
 

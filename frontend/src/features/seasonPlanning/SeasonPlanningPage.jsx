@@ -12,6 +12,18 @@ import './seasonPlanning.css';
 const initialYear = '2027';
 const windowExampleKey = key => `window:${key}`;
 const phenomenonExampleKey = key => `phenomenon:${key}`;
+const reloadHelp = 'Загрузите сохранённые параметры и историю плана с сервера. Это не сохраняет правки в форме.';
+const deleteHelp = 'Черновик исчезнет из списка планов. Продолжить работу с ним будет нельзя. Запись об удалении останется в журнале аудита.';
+const calendarSources = { MOCK: 'Источник: учебный календарь (имитация).', PROVIDER: 'Источник: поставщик Природного календаря.' };
+const previewClass = { pending: '', valid: '', conflict: ' warn', unavailable: ' rose' };
+const calendarUnavailable = 'Результат проверки недоступен. Повторите попытку позже.';
+const deleteErrors = {
+  PLAN_DELETE_NOT_DRAFT: 'Удалить можно только черновик. Перечитайте план и проверьте его статус.',
+  PLAN_DELETE_POLLEN_PENDING: 'Сначала сверьте состояние запроса на резерв пыльцы с хранителем пыльцы.',
+  PLAN_DELETE_POLLEN_ACTIVE: 'Сначала закройте действующий резерв с помощью хранителя пыльцы.',
+  PLAN_DELETE_DEPENDENCIES_ACTIVE: 'Сначала завершите связанные работы или согласуйте их закрытие.',
+  PLAN_DELETE_EVIDENCE_UNAVAILABLE: 'Не удалось проверить состояние резерва пыльцы. Повторите попытку позже.'
+};
 const revisionNames = { CREATE: 'Создание', EDIT: 'Правка', LEGACY_BASELINE: 'Исходная версия' };
 const serverFields = {
   seasonType: 'Выберите другой тип сезона.', targetTerritories: 'Проверьте территории и их пересечение с окнами других планов.',
@@ -20,12 +32,23 @@ const serverFields = {
   naturalCalendar: 'Календарь не подтвердил план. Проверьте даты и повторите проверку.'
 };
 
-function calendarFindings(preview) {
-  const findings = preview.evidence?.findings;
-  if (!Array.isArray(findings)) return ['Не удалось получить результат проверки. Повторите попытку.'];
-  return [...new Set(findings.map(finding => finding === 'natural calendar rules reject this season plan'
-    ? 'Календарь отклонил план. Проверьте даты и параметры явлений.'
-    : 'Календарь нашёл ограничения. Проверьте окна проведения и повторите проверку.'))];
+function calendarResult({ source, findings }) {
+  if (!Object.hasOwn(calendarSources, source) || !Array.isArray(findings) || !findings.every(finding => typeof finding === 'string')) {
+    return { status: 'unavailable', message: calendarUnavailable };
+  }
+  return { source, status: findings.length ? 'conflict' : 'valid', findings: [...new Set(findings.map(finding =>
+    finding === 'natural calendar rules reject this season plan'
+      ? 'Календарь отклонил план. Проверьте даты и параметры явлений.'
+      : 'Календарь нашёл ограничения. Проверьте окна проведения и повторите проверку.'))] };
+}
+
+function fieldIssues(failure) {
+  return Object.fromEntries(Object.keys(failure.errors ?? {}).map(key => [key, serverFields[key]
+    ?? (key.startsWith('schedule.') ? 'Проверьте начало и конец периода.' : 'Проверьте данные плана и повторите попытку.')]));
+}
+
+function needsSnapshot(failure) {
+  return failure.status === 412 || failure.status === 428 || failure.code === 'PLAN_EDIT_TOKEN_INVALID';
 }
 
 export default function SeasonPlanningPage({ currentActor, id: providedId }) {
@@ -47,18 +70,33 @@ function PlanningEditor({ id, canPlan, actorId }) {
   const [savedForm, setSavedForm] = useState('');
   const [busy, setBusy] = useState(Boolean(id));
   const [stale, setStale] = useState(false);
-  const [reload, setReload] = useState(0);
+  const [reload, setReload] = useState(null);
+  const [fieldsVersion, setFieldsVersion] = useState(0);
+  const [dateDrafts, setDateDrafts] = useState({});
+  const [deleteError, setDeleteError] = useState('');
+  const commandInFlight = useRef(false);
+  const mounted = useRef(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [issues, setIssues] = useState({});
+  const [commandIssues, setCommandIssues] = useState({});
   const [historyError, setHistoryError] = useState('');
   const [preview, setPreview] = useState(null);
+  const issues = { ...commandIssues, ...preview?.issues };
   const [templates, setTemplates] = useState(null);
-  const editable = canPlan && (!id || (plan?.status === 'DRAFT' && plan?.createdBy === actorId && Boolean(plan?.editToken)));
-  const dirty = savedForm !== JSON.stringify(form);
-  const restricted = plan && !editable && (plan.status !== 'DRAFT' ? 'Редактировать можно только черновик.' : 'Редактировать черновик может только его автор.');
-  const blocked = stale ? 'План изменён на сервере. Перечитайте план: несохранённые изменения будут заменены.' : restricted;
+  const ownedDraft = canPlan && plan?.status === 'DRAFT' && plan.createdBy === actorId;
+  const editable = canPlan && (!id || (ownedDraft && Boolean(plan.editToken)));
+  const dirty = savedForm !== JSON.stringify(form) || Object.values(dateDrafts).some(Boolean);
+  const restricted = plan && !editable && (plan.status !== 'DRAFT' ? 'Редактировать можно только черновик.'
+    : ownedDraft ? 'Перечитайте план перед редактированием.' : 'Редактировать черновик может только его автор.');
+  const blocked = stale ? 'План изменён на сервере или версия не подтверждена. Перечитайте план, чтобы продолжить.' : restricted;
   const submitReason = !id ? 'Сначала сохраните черновик.' : dirty && editable ? 'Сохраните изменения перед отправкой.' : '';
+  const deleteReason = dirty ? 'Сначала сохраните правки или перечитайте план, чтобы отказаться от них.' : '';
+  const deleteBlocked = busy || Boolean(blocked || deleteReason);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
     if (!id || !canPlan) return undefined;
@@ -71,11 +109,24 @@ function PlanningEditor({ id, canPlan, actorId }) {
       setForm(loaded);
       setSavedForm(JSON.stringify(loaded));
       setHistory(snapshot.history);
+      setDateDrafts({});
+      setFieldsVersion(version => version + 1);
       setStale(false);
+      setHistoryError('');
+      if (reload) setMessage(reload.discarding ? 'План перечитан. Несохранённые изменения отброшены.'
+        : reload.editToken === snapshot.plan.editToken ? 'План на сервере не изменился.' : 'Загружена актуальная версия плана.');
     }).catch(failure => {
       if (!active) return;
-      setError(failure.status === 403 ? 'Нет доступа к плану или его истории.' : 'Не удалось загрузить план. Перечитайте его.');
-    }).finally(() => { if (active) setBusy(false); });
+      if (reload?.editToken) {
+        if (failure.code === 'PLAN_SNAPSHOT_CHANGED' || failure.status === 404 || failure.status === 403) setStale(true);
+        setError(reload.discarding ? 'Не удалось перечитать план. Правки остались в форме.'
+          : 'Не удалось перечитать план. Повторите попытку.');
+      } else setError(failure.status === 403 ? 'Нет доступа к плану или его истории.' : 'Не удалось загрузить план. Перечитайте его.');
+    }).finally(() => {
+      if (!active) return;
+      commandInFlight.current = false;
+      setBusy(false);
+    });
     return () => { active = false; };
   }, [id, canPlan, reload]);
 
@@ -84,17 +135,41 @@ function PlanningEditor({ id, canPlan, actorId }) {
     setForm(next);
     setPreview(null);
     setTemplates(null);
-    setIssues({});
+    setCommandIssues({});
     setError('');
+    setMessage('');
+    setDeleteError('');
+  }
+  function changeDateDraft(key, endpoint, invalid) {
+    setDateDrafts(previous => ({ ...previous, [`${key}:${endpoint}`]: invalid }));
+    setPreview(null);
+    setMessage('');
+    setDeleteError('');
+  }
+  function changeSchedule(key, period) {
+    changeForm({ ...form, schedule: { ...form.schedule, [key]: period } }, key);
+  }
+  function removeWindow(key) {
+    setDateDrafts(previous => {
+      const next = { ...previous };
+      delete next[`${windowExampleKey(key)}:start`];
+      delete next[`${windowExampleKey(key)}:end`];
+      return next;
+    });
+    changeForm({ ...form, timeWindows: form.timeWindows.filter(row => row.key !== key) });
   }
   function requestReload() {
+    if (busy || commandInFlight.current) return;
+    const discarding = Boolean(plan && dirty);
+    if (discarding && !window.confirm('Перечитать план с сервера? Несохранённые изменения будут отброшены только после успешной загрузки.')) return;
+    commandInFlight.current = true;
     setBusy(true);
-    setPlan(null);
+    setPreview(null);
     setError('');
-    setIssues({});
+    setDeleteError('');
+    setCommandIssues({});
     setMessage('');
-    setHistoryError('');
-    setReload(value => value + 1);
+    setReload({ editToken: plan?.editToken, discarding });
   }
   function markEdited(example) {
     setEditedExamples(previous => previous.has(example) ? previous : new Set([...previous, example]));
@@ -113,26 +188,77 @@ function PlanningEditor({ id, canPlan, actorId }) {
   }
   function changeYear(value) {
     setYear(value);
+    setPreview(null);
     if (validYear(value)) { setAppliedYear(value); applyExample(form.seasonType, value); }
   }
-  async function run(command, onSuccess, failureMessage) {
+  async function run(command, onSuccess, failureMessage, onFailure) {
+    if (busy || commandInFlight.current) return;
+    commandInFlight.current = true;
     setBusy(true);
+    setPreview(null);
     setError('');
-    setIssues({});
+    setDeleteError('');
+    setCommandIssues({});
     setMessage('');
-    try { await onSuccess(await command()); }
-    catch (failure) {
-      if (failure.status === 412) setStale(true);
+    try {
+      const result = await command();
+      if (mounted.current) await onSuccess(result);
+    } catch (failure) {
+      if (needsSnapshot(failure)) setStale(true);
+      if (onFailure) onFailure(failure);
       else if (failure.validation) {
         setError('Исправьте отмеченные поля.');
-        setIssues(failure.validation);
-      } else {
-        const fieldIssues = Object.fromEntries(Object.keys(failure.errors ?? {}).map(key => [key, serverFields[key]
-          ?? (key.startsWith('schedule.') ? 'Проверьте начало и конец периода.' : 'Проверьте данные плана и повторите попытку.')]));
-        setIssues(fieldIssues);
+        setCommandIssues(failure.validation);
+      } else if (!needsSnapshot(failure)) {
+        setCommandIssues(fieldIssues(failure));
         setError(failure.code === 'CSRF_INVALID' ? failure.message : failure.status === 403 ? 'У вас нет прав на это действие.' : failureMessage);
       }
-    } finally { setBusy(false); }
+    } finally {
+      commandInFlight.current = false;
+      setBusy(false);
+    }
+  }
+  async function checkCalendar(event) {
+    if (busy || commandInFlight.current || !editable || stale || preview?.status === 'pending') return;
+    setPreview(null);
+    if (!event.currentTarget.form.reportValidity()) return;
+    setError('');
+    setCommandIssues({});
+    let payload;
+    try { payload = checkedPayload(form); }
+    catch (failure) {
+      setError('Исправьте отмеченные поля.');
+      setCommandIssues(failure.validation);
+      return;
+    }
+    const pending = { status: 'pending' };
+    setPreview(pending);
+    function finish(result) {
+      setPreview(current => current === pending ? result : current);
+    }
+    try {
+      finish(calendarResult(await planningApi.previewCalendar(payload)));
+    } catch (failure) {
+      finish({ status: 'unavailable', issues: fieldIssues(failure), message: failure.code === 'CSRF_INVALID' ? failure.message
+        : failure.status === 403 ? 'У вас нет прав на проверку календаря.'
+        : failure.status === 400 ? 'Результат проверки недоступен. Проверьте поля плана и повторите попытку.' : calendarUnavailable });
+    }
+  }
+  function deleteDraft() {
+    if (commandInFlight.current || !ownedDraft || !editable || deleteBlocked) return;
+    if (!window.confirm(`Удалить черновик? ${deleteHelp}`)) return;
+    run(() => planningApi.deleteDraft(id, plan.editToken), () => navigate('/', { replace: true }), '', failure => {
+      if (needsSnapshot(failure)) setDeleteError('Черновик не удалён. Перечитайте план и повторите попытку.');
+      else if (failure.status === 404) {
+        setStale(true);
+        setDeleteError('Черновик не найден. Вернитесь в каталог планов и проверьте список.');
+      } else if (failure.code === 'CSRF_INVALID') setDeleteError(failure.message);
+      else if (failure.status === 403) setDeleteError('У вас нет прав на удаление этого черновика.');
+      else if (Object.hasOwn(deleteErrors, failure.code)) {
+        if (failure.code === 'PLAN_DELETE_NOT_DRAFT') setStale(true);
+        setDeleteError(`Черновик не удалён. ${deleteErrors[failure.code]}`);
+      } else setDeleteError('Не удалось подтвердить удаление. Перечитайте план или проверьте каталог перед повторной попыткой.');
+    });
   }
   async function refreshHistory() {
     try { setHistory(await planningApi.materialHistory(id)); setHistoryError(''); }
@@ -152,7 +278,7 @@ function PlanningEditor({ id, canPlan, actorId }) {
     }, 'Не удалось сохранить изменения.');
   }
   function submit(event) {
-    if (!event.currentTarget.form.reportValidity()) return;
+    if (!id || !editable || dirty || stale || !event.currentTarget.form.reportValidity()) return;
     run(() => lifecycleApi.submitPlan(id), async result => {
       setPlan(result); setMessage('План отправлен на согласование.'); await refreshHistory();
     }, 'Не удалось отправить план.');
@@ -165,7 +291,6 @@ function PlanningEditor({ id, canPlan, actorId }) {
   const optionalMetric = 'migration_index';
   const metrics = [...new Set([...requiredMetrics, ...Object.keys(form.targetClimateMetrics)])];
   const addMetricReason = metrics.includes(optionalMetric) ? 'Все доступные метрики уже добавлены.' : '';
-  const findings = preview ? calendarFindings(preview) : null;
 
   return <AppShell title="Планирование сезона" plan={plan}>
     {!canPlan ? null : <div className="planning-work">
@@ -180,18 +305,26 @@ function PlanningEditor({ id, canPlan, actorId }) {
           {blocked && <p className="note warn" id="planning-blocked" role="status">{blocked}</p>}
           {!blocked && submitReason && <p className="planning-help" id="planning-submit-reason">{submitReason}</p>}
           <div className="button-row">
-            <button type="button" disabled={busy || !editable || stale} onClick={event => validateAndRun(event, planningApi.previewCalendar, setPreview, 'Не удалось проверить календарь.')}>Проверить календарь</button>
+            <button type="button" disabled={busy || !editable || stale || preview?.status === 'pending'} onClick={checkCalendar}>Проверить календарь</button>
             {!id && <button type="button" disabled={busy} onClick={event => validateAndRun(event, planningApi.findTemplates, setTemplates, 'Архивные шаблоны недоступны. Повторите попытку позже.')}>Найти архивные шаблоны</button>}
-            {id && <button type="button" disabled={busy} onClick={requestReload}>Перечитать план</button>}
+            {id && <button type="button" disabled={busy} aria-describedby="planning-reload-help" onClick={requestReload}>Перечитать план</button>}
             {id && <Link to="/season-plans/new">Начать новый черновик</Link>}
           </div>
+          {id && <p className="planning-help" id="planning-reload-help">{reloadHelp}</p>}
         </div>
         {message && <p role="status" className="note">{message}</p>}
         {error && <p role="alert" className="note rose">{error}</p>}
         {issues.naturalCalendar && <p role="alert" className="planning-error">{issues.naturalCalendar}</p>}
-        {findings && <section className={`note${findings.length ? ' warn' : ''}`} aria-live="polite"><h3>Проверка календаря</h3>
-          {findings.length ? <ul>{findings.map(finding => <li key={finding}>{finding}</li>)}</ul> : <p>Календарных ограничений не найдено.</p>}
-        </section>}
+        <div aria-live="polite">
+          {preview && <section className={`note${previewClass[preview.status]}`}><h3>Предварительная проверка календаря</h3>
+            {preview.source && <p>{calendarSources[preview.source]}</p>}
+            {preview.status === 'pending' && <p>Проверяем календарь…</p>}
+            {preview.status === 'valid' && <p>Календарных ограничений не найдено.</p>}
+            {preview.status === 'conflict' && <ul>{preview.findings.map(finding => <li key={finding}>{finding}</li>)}</ul>}
+            {preview.status === 'unavailable' && <p>{preview.message}</p>}
+            <p className="planning-help">Это не согласование, не проверка пересечений с другими планами и не заменяет проверку при сохранении и отправке.</p>
+          </section>}
+        </div>
         {templates && <section className="note" aria-live="polite"><h3>Архивные шаблоны</h3>
           {templates.candidates.length === 0 && <p>Шаблоны не найдены.</p>}
           {templates.candidates.map(candidate => <div className="planning-template" key={candidate.archivedPlanId}>
@@ -199,7 +332,7 @@ function PlanningEditor({ id, canPlan, actorId }) {
             <button type="button" disabled={busy} onClick={() => run(() => planningApi.copyDraft(candidate.archivedPlanId), openDraft, 'Не удалось скопировать шаблон.')}>Копировать в черновик</button>
           </div>)}
         </section>}
-        <fieldset className="planning-fields" disabled={busy || !editable || stale}>
+        <fieldset key={fieldsVersion} className="planning-fields" disabled={busy || !editable || stale}>
           <div className="planning-season-fields">
             <PlanningField label="Тип сезона" issue={issues.seasonType}>{props => <select {...props} value={form.seasonType} onChange={event => applyExample(event.target.value, appliedYear)}>
               {!Object.hasOwn(seasonNames, form.seasonType) && <option value={form.seasonType}>Сезон вне справочника</option>}
@@ -213,7 +346,11 @@ function PlanningEditor({ id, canPlan, actorId }) {
           {!id && <p className="planning-help">Это пример для нового плана. При смене сезона или года ваши правки и территории сохранятся.</p>}
           <PlanningField label="Целевые территории" issue={issues.targetTerritories}>{props => <textarea {...props} rows={2} value={form.targetTerritories} onChange={event => changeForm({ ...form, targetTerritories: event.target.value })} />}</PlanningField>
           <section className="planning-section"><h3>Расписание</h3>
-            {form.schedule ? Object.entries(scheduleNames).map(([key, title]) => <IntervalEditor key={key} title={title} startLabel={key === 'seasonPeriod' ? `${title}: начало` : undefined} value={form.schedule[key]} issue={issues[`schedule.${key}`]} onEdit={() => markEdited(key)} onChange={period => changeForm({ ...form, schedule: { ...form.schedule, [key]: period } }, key)} />) : <>
+            {form.schedule ? Object.entries(scheduleNames).map(([key, title]) => <IntervalEditor key={key}
+              title={title} startLabel={key === 'seasonPeriod' ? `${title}: начало` : undefined}
+              value={form.schedule[key]} issue={issues[`schedule.${key}`]} onEdit={() => markEdited(key)}
+              onDraftChange={(endpoint, invalid) => changeDateDraft(key, endpoint, invalid)}
+              onChange={period => changeSchedule(key, period)} />) : <>
               <p>Именованное расписание отсутствует.</p>
               <button type="button" onClick={() => changeForm({ ...form, schedule: Object.fromEntries(Object.keys(scheduleNames).map(key => [key, emptyPeriod()])) })}>Задать расписание</button>
             </>}
@@ -221,8 +358,11 @@ function PlanningEditor({ id, canPlan, actorId }) {
           <section className="planning-section"><h3>Окна проведения</h3>
             {issues.timeWindows && <p role="alert" className="planning-error">{issues.timeWindows}</p>}
             {form.timeWindows.map(({ key, period }, index) => <div className="planning-window" key={key}>
-              <IntervalEditor title={`Окно ${index + 1}`} value={period} issue={issues[`timeWindows.${index}`]} onEdit={() => markEdited(windowExampleKey(key))} onChange={value => changeForm({ ...form, timeWindows: form.timeWindows.map(item => item.key === key ? { ...item, period: value } : item) }, windowExampleKey(key))} />
-              <button type="button" disabled={form.timeWindows.length === 1} aria-describedby={form.timeWindows.length === 1 ? 'planning-last-window' : undefined} onClick={() => changeForm({ ...form, timeWindows: form.timeWindows.filter(item => item.key !== key) })}>Удалить окно {index + 1}</button>
+              <IntervalEditor title={`Окно ${index + 1}`} value={period} issue={issues[`timeWindows.${index}`]}
+                onEdit={() => markEdited(windowExampleKey(key))}
+                onDraftChange={(endpoint, invalid) => changeDateDraft(windowExampleKey(key), endpoint, invalid)}
+                onChange={value => changeForm({ ...form, timeWindows: form.timeWindows.map(item => item.key === key ? { ...item, period: value } : item) }, windowExampleKey(key))} />
+              <button type="button" disabled={form.timeWindows.length === 1} aria-describedby={form.timeWindows.length === 1 ? 'planning-last-window' : undefined} onClick={() => removeWindow(key)}>Удалить окно {index + 1}</button>
               {form.timeWindows.length === 1 && <p className="planning-help" id="planning-last-window">Оставьте хотя бы одно окно.</p>}
             </div>)}
             <button type="button" onClick={() => changeForm({ ...form, timeWindows: [...form.timeWindows, { key: nextWindowKey.current++, period: emptyPeriod() }] })}>Добавить окно</button>
@@ -252,7 +392,19 @@ function PlanningEditor({ id, canPlan, actorId }) {
           </section>
         </fieldset>
       </form>}
-      {!plan && id && error && <div className="card planning-form"><p role="alert">{error}</p><button type="button" disabled={busy} onClick={requestReload}>Перечитать план</button></div>}
+      {!plan && id && error && <div className="card planning-form">
+        <p role="alert">{error}</p>
+        <p className="planning-help" id="planning-reload-help">{reloadHelp}</p>
+        <button type="button" disabled={busy} aria-describedby="planning-reload-help" onClick={requestReload}>Перечитать план</button>
+      </div>}
+      {ownedDraft && <section className="card planning-delete" aria-labelledby="planning-delete-title">
+        <h2 id="planning-delete-title">Удаление черновика</h2>
+        <p id="planning-delete-help">{deleteHelp}</p>
+        {deleteReason && <p className="planning-help" id="planning-delete-reason">{deleteReason}</p>}
+        {deleteError && <p className="note rose" role="alert">{deleteError}</p>}
+        <button type="button" disabled={deleteBlocked} className="planning-delete-button"
+          aria-describedby={['planning-delete-help', blocked && 'planning-blocked', deleteReason && 'planning-delete-reason'].filter(Boolean).join(' ')} onClick={deleteDraft}>Удалить черновик</button>
+      </section>}
       {plan && <section className="card planning-history">
         <h2>История изменений</h2>
         {!plan.approvalComment ? null : <p><strong>Комментарий согласования:</strong> {plan.approvalComment}</p>}
@@ -273,9 +425,9 @@ function PlanningEditor({ id, canPlan, actorId }) {
 }
 
 
-function IntervalEditor({ title, value, issue, onEdit, onChange, startLabel }) {
+function IntervalEditor({ title, value, issue, onEdit, onChange, onDraftChange, startLabel }) {
   return <div onChangeCapture={onEdit}>
-    <DateTimePeriod label={title} startLabel={startLabel} value={value} invalid={Boolean(issue)} onChange={onChange} required />
+    <DateTimePeriod label={title} startLabel={startLabel} value={value} invalid={Boolean(issue)} onChange={onChange} onDraftChange={onDraftChange} required />
     {issue && <p role="alert" className="planning-error">{issue}</p>}
   </div>;
 }

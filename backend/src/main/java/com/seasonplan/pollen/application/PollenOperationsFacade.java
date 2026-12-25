@@ -83,6 +83,11 @@ public final class PollenOperationsFacade implements PollenOperations {
   }
 
   @Override
+  public Optional<Boolean> draftDeletionClearance(UUID planId) {
+    return service.draftDeletionClearance(planId);
+  }
+
+  @Override
   public Optional<ReservationFacts> findAuthoritativeConfirmedBySeasonPlanId(UUID id) {
     return service.findAuthoritativeConfirmedBySeasonPlanId(id).map(this::facts);
   }

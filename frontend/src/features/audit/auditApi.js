@@ -3,12 +3,13 @@ import { apiRequest } from '../../api/lifecycleApi.js';
 // Exact AuditAction values accepted by AuditQueryController; there is no action catalog API.
 export const auditActions = [
   ['SEASON_PLAN_CREATED', 'Создан план'], ['SEASON_PLAN_UPDATED', 'Изменён план'],
+  ['SEASON_PLAN_DELETED', 'Черновик удалён'],
   ['SEASON_PLAN_SUBMITTED', 'План отправлен на согласование'], ['SEASON_PLAN_VERIFIED', 'План проверен'],
   ['SEASON_PLAN_APPROVED', 'План утверждён'], ['SEASON_PLAN_RETURNED', 'План возвращён'],
   ['POLLEN_RESERVATION_CONFIRMED', 'Резерв пыльцы подтверждён'], ['POLLEN_RESERVATION_REJECTED', 'Резерв пыльцы отклонён'],
   ['MAGIC_TASK_CREATED', 'Задача создана'], ['MAGIC_TASK_UPDATED', 'Задача изменена'],
   ['MAGIC_TASK_EXECUTION_RECORDED', 'Выполнение задачи записано'], ['FAIRY_ASSIGNED', 'Фея назначена'],
-  ['WORK_PARTICIPANT_PROVISIONED', 'Участник зарегистрирован'], ['FAIRY_PARTICIPATION_CONFIRMED', 'Участие подтверждено'],
+  ['WORK_PARTICIPANT_PROVISIONED', 'Участник зарегистрирован'], ['WORK_PARTICIPANT_PROFILE_UPDATED', 'Данные участника изменены'], ['FAIRY_PARTICIPATION_CONFIRMED', 'Участие подтверждено'],
   ['FAIRY_ASSIGNMENT_REPLACED', 'Назначение заменено'], ['SEASON_MARKED_RITUAL_READY', 'Готовность к ритуалу подтверждена'],
   ['APPROVAL_CONDITION_SATISFIED', 'Условие согласования выполнено'], ['SEASON_CALENDAR_RENEWED', 'Календарь обновлён'],
   ['RITUAL_LAUNCH_SANCTIONED', 'Запуск ритуала разрешён'], ['RITUAL_SESSION_STARTED', 'Ритуал начат'],

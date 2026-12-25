@@ -48,6 +48,11 @@ public interface PollenTreeClient {
     return Optional.empty();
   }
 
+  /** Plan-wide clearance for draft deletion; ordinary reservation lookups do not prove it. */
+  default Optional<CancellationClearance> draftDeletionClearance(UUID planId) {
+    return cancellationClearance(planId);
+  }
+
   /** Returns the amendment client. */
   default Optional<PollenAmendmentClient> amendmentClient() {
     return Optional.empty();

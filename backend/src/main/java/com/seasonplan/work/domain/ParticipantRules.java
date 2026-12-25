@@ -1,10 +1,13 @@
 package com.seasonplan.work.domain;
 
 import com.seasonplan.shared.domain.DomainValidationException;
+import com.seasonplan.shared.domain.TimeWindow;
 import com.seasonplan.work.api.ParticipantFacts;
+import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Business constraints for participant. */
 public final class ParticipantRules {
@@ -24,18 +27,49 @@ public final class ParticipantRules {
     }
   }
 
+  /** Requires editable facts to be valid and representable without timestamp rounding. */
+  public static void requireValidProfile(ParticipantFacts facts) {
+    requireValid(facts);
+    requireEditableTalents(facts.talents());
+    if (facts.availability().isEmpty()
+        || facts.availability().stream()
+            .anyMatch(
+                window ->
+                    !supportedTimestamp(window.start()) || !supportedTimestamp(window.end()))) {
+      reject(
+          "availability",
+          "provide windows with years 1 through 9999 and at most microsecond precision");
+    }
+  }
+
+  /** Requires a nonempty set of exact, nonblank talent names. */
+  public static void requireEditableTalents(Set<String> talents) {
+    if (talents == null
+        || talents.isEmpty()
+        || talents.stream().anyMatch(t -> invalidText(t) || t.length() > 120)) {
+      reject("talents", "provide at least one nonblank talent of at most 120 characters");
+    }
+  }
+
   /** Rejects operations when participant is unavailable. */
   public static void requireAvailable(ParticipantFacts participant, MagicTask task) {
-    if (!participant.talents().contains(task.requiredTalent())) {
+    requireAvailable(participant, task.requiredTalent(), task.timeWindow());
+  }
+
+  /** Checks a required talent and window without requiring a mutable task. */
+  public static void requireAvailable(
+      ParticipantFacts participant, String talent, TimeWindow window) {
+    if (!participant.talents().contains(talent)) {
       reject("participantId", "participant talent does not match task");
     }
     if (participant.availability().stream()
-        .noneMatch(
-            w ->
-                !w.start().isAfter(task.timeWindow().start())
-                    && !w.end().isBefore(task.timeWindow().end()))) {
+        .noneMatch(w -> !w.start().isAfter(window.start()) && !w.end().isBefore(window.end()))) {
       reject("availability", "no provisioned availability covers this task");
     }
+  }
+
+  private static boolean supportedTimestamp(LocalDateTime value) {
+    return value.getYear() >= 1 && value.getYear() <= 9999 && value.getNano() % 1000 == 0;
   }
 
   private static boolean invalidText(String text) {

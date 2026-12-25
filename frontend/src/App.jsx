@@ -19,6 +19,9 @@ import SeasonDetail from './features/seasonDirectory/SeasonDetail.jsx';
 import SeasonDirectory from './features/seasonDirectory/SeasonDirectory.jsx';
 import { canAudit, roleNames } from './features/seasonDirectory/seasonNavigation.js';
 import SeasonPlanningPage from './features/seasonPlanning/SeasonPlanningPage.jsx';
+import OpenTasksPage from './features/tasks/OpenTasksPage.jsx';
+import ParticipantDirectoryPage from './features/tasks/ParticipantDirectoryPage.jsx';
+import ParticipantProfilePage from './features/tasks/ParticipantProfilePage.jsx';
 import TasksPage from './features/tasks/TasksPage.jsx';
 import './styles/global.css';
 import './auth/accountForms.css';
@@ -53,6 +56,8 @@ function Workspace({ user, logout }) {
     catch { setLogoutError(true); }
     finally { setLogoutPending(false); }
   }
+  const participant = user.roles.includes('FAIRY_PARTICIPANT');
+  const coordinator = user.roles.includes('TALENT_COORDINATOR');
   const planner = user.roles.includes('FAIRY_PLANNER');
   const roles = [user.administrator ? 'Системный администратор' : '', ...user.roles.map(role => roleNames[role])].filter(Boolean);
   const denied = <RouteMessage title="Доступ запрещен">У вас нет прав для этого раздела.</RouteMessage>;
@@ -72,6 +77,11 @@ function Workspace({ user, logout }) {
     {logoutError && <p className="note rose" role="alert">Не удалось завершить сеанс. Повторите попытку.</p>}
     <Routes>
       <Route path="/" element={<SeasonDirectory actor={user} />} />
+      <Route path="/my-tasks" element={participant ? <OpenTasksPage key="own" scope="OWN" coordinator={coordinator} /> : denied} />
+      <Route path="/free-tasks" element={participant ? <OpenTasksPage key="free" scope="FREE" coordinator={coordinator} /> : denied} />
+      <Route path="/my-talents" element={participant ? <ParticipantProfilePage key="own" own /> : denied} />
+      <Route path="/participants" element={coordinator ? <ParticipantDirectoryPage /> : denied} />
+      <Route path="/participants/:id" element={coordinator ? <ParticipantProfilePage /> : denied} />
       <Route path="/season-plans/new" element={planner ? <SeasonPlanningPage key="new" currentActor={user} /> : denied} />
       <Route path="/season-plans/:id" element={<PlanCard actor={user} />} />
       <Route path="/season-plans/:id/edit" element={planner ? <PlanRoute section="edit" page={SeasonPlanningPage} actor={user} /> : denied} />

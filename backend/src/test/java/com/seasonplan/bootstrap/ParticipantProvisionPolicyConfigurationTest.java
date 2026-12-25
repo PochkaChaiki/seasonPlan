@@ -34,6 +34,28 @@ class ParticipantProvisionPolicyConfigurationTest {
     }
   }
 
+  @Test
+  void onlyDevAndTestWithoutProductionPermitOwnTalentEdits() {
+    var participant =
+        new CurrentActor(
+            UUID.randomUUID(),
+            "participant",
+            Set.of(ActorRole.FAIRY_PARTICIPANT, ActorRole.FAIRY_PLANNER));
+    var coordinator =
+        new CurrentActor(UUID.randomUUID(), "coordinator", Set.of(ActorRole.TALENT_COORDINATOR));
+    for (String profile : new String[] {"dev", "test"}) {
+      var policy = policyFor(profile);
+      assertThatCode(() -> policy.requireSelfTalentEdit(participant)).doesNotThrowAnyException();
+      assertThatThrownBy(() -> policy.requireSelfTalentEdit(coordinator))
+          .isInstanceOf(AccessDeniedForRoleException.class);
+    }
+    for (String[] profiles :
+        new String[][] {{}, {"prod"}, {"production"}, {"dev", "prod"}, {"test", "production"}}) {
+      assertThatThrownBy(() -> policyFor(profiles).requireSelfTalentEdit(participant))
+          .isInstanceOf(WorkPolicyUnavailableException.class);
+    }
+  }
+
   private ParticipantProvisionPolicy policyFor(String... profiles) {
     try (var context = new AnnotationConfigApplicationContext()) {
       context.getEnvironment().setActiveProfiles(profiles);

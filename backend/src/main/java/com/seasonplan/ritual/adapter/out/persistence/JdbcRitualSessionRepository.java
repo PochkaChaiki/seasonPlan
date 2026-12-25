@@ -31,6 +31,14 @@ public class JdbcRitualSessionRepository implements RitualSessionRepository {
 
   @Override
   public List<RitualSession> forPlan(UUID planId) {
+    if (jdbc.queryForList(
+            "select id from season_plans where id = ? and deleted_at is not null",
+            UUID.class,
+            planId)
+        .contains(planId)) {
+      throw new com.seasonplan.shared.application.NotFoundException(
+          "season plan not found: " + planId);
+    }
     ExecutionJdbcSupport.requireCanonical(jdbc, "ritual_sessions", "season_plan_id", planId);
     return jdbc.query(
         "select * from ritual_sessions where season_plan_id = ? order by attempt, id",
@@ -44,7 +52,9 @@ public class JdbcRitualSessionRepository implements RitualSessionRepository {
     ExecutionJdbcSupport.requireCanonical(
         jdbc, "ritual_sessions", "season_plan_id", session.seasonPlanId());
     jdbc.queryForObject(
-        "select id from season_plans where id = ? for update", UUID.class, session.seasonPlanId());
+        "select id from season_plans where id = ? and deleted_at is null for update",
+        UUID.class,
+        session.seasonPlanId());
     List<UUID> existing =
         jdbc.query(
             "select id from ritual_sessions where id = ? for update",

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import StatusPill from '../../components/StatusPill.jsx';
 import { formatDateTime } from '../../components/dateTime/dateTime.js';
 import { phaseNames, seasonTitle } from '../../components/seasonDisplay.js';
+import WorkShortcuts from '../tasks/WorkShortcuts.jsx';
 import OverviewDisclosure from './OverviewDisclosure.jsx';
 import { canDiscoverPlans, canViewOverview, planPath, seasonLinks } from './seasonNavigation.js';
 import { useRead } from './useRead.js';
@@ -77,6 +78,7 @@ export default function SeasonDirectory({ actor, focus }) {
     <header className="site-header"><h1>Управление сезонами</h1>
       {actor.roles.includes('FAIRY_PLANNER') && <Link className="primary" to="/season-plans/new">Создать план</Link>}
     </header>
+    {!focus && <WorkShortcuts participant={actor.roles.includes('FAIRY_PARTICIPANT')} coordinator={actor.roles.includes('TALENT_COORDINATOR')} />}
     {canDiscover && <section className="card dashboard-card stack" aria-label="Доступные планы сезона">
       <form className="stack" onSubmit={search}>
         <div className="season-filters">

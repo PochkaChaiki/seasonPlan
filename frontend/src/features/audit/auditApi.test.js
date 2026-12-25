@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { auditApi } from './auditApi.js';
+import { auditActions, auditApi } from './auditApi.js';
 
 afterEach(() => vi.restoreAllMocks());
 
 describe('auditApi', () => {
+  it('labels draft deletion in Russian', () => {
+    expect(Object.fromEntries(auditActions).SEASON_PLAN_DELETED).toBe('Черновик удалён');
+  });
+
   it('sends only supported filters and preserves falsey numeric pagination values', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ items: [], hasMore: false }));
     await auditApi.search({ seasonPlanId: 'plan-id', actorId: 'a & b', objectId: '', q: 'unsupported',

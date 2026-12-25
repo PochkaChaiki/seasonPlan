@@ -25,6 +25,7 @@ public final class JdbcTaskDeadlineJobs implements TaskDeadlineJobs {
         from magic_tasks s join season_plans p on p.id=s.season_plan_id
         left join task_deadline_jobs j on j.subject_id=s.id
         where s.status not in ('COMPLETED','CANCELLED')
+          and p.id in (select id from operational_season_plan_ids)
           and p.status not in ('COMPLETED','ARCHIVED')
           and (j.subject_id is null or (j.deadline_at is distinct from s.ends_at
             and (j.lease_until is null or j.lease_until<=?)))
@@ -46,7 +47,9 @@ public final class JdbcTaskDeadlineJobs implements TaskDeadlineJobs {
         .query(
             "with candidate as (select subject_id from task_deadline_jobs "
                 + "where not finished and next_run<=? and (lease_until is null "
-                + "or lease_until<=?) order by next_run,subject_id for update "
+                + "or lease_until<=?) "
+                + "and season_plan_id in (select id from operational_season_plan_ids) "
+                + "order by next_run,subject_id for update "
                 + "skip locked limit 1) update task_deadline_jobs j set "
                 + "claim_token=?,lease_until=?,attempts=attempts+1 from "
                 + "candidate c where j.subject_id=c.subject_id returning "

@@ -59,6 +59,18 @@ describe('AuditLogPage', () => {
     expect(region).not.toHaveTextContent(/aaaaaaaa|bbbbbbbb|cccccccc|renewal-v1/);
   });
 
+  it('translates both participant profile audit comments', async () => {
+    fetchMock.mockResolvedValue(Response.json({ hasMore: false, items: [
+      { ...item, id: 'one', action: 'WORK_PARTICIPANT_PROFILE_UPDATED', comment: 'Participant profile updated' },
+      { ...item, id: 'two', action: 'WORK_PARTICIPANT_PROFILE_UPDATED', comment: 'Own participant talents updated' }
+    ] }));
+    renderPage();
+    const records = within(await screen.findByRole('region', { name: 'Записи аудита' }));
+    expect(records.getAllByText('Данные участника изменены')).toHaveLength(2);
+    expect(screen.getByText('Координатор обновил данные участника.')).toBeVisible();
+    expect(screen.getByText('Участник обновил свои таланты.')).toBeVisible();
+  });
+
   it('applies supported filters to server queries, paginates with hasMore, and resets offset on filtering', async () => {
     fetchMock.mockImplementation(async (url) => Response.json({ items: [item], hasMore: !url.includes('offset=25') }));
     const user = userEvent.setup();

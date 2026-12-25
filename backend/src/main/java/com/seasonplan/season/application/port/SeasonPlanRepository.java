@@ -16,7 +16,12 @@ public interface SeasonPlanRepository {
   /** Finds a season plan by ID. */
   Optional<SeasonPlan> findById(UUID id);
 
-  /** Returns all season plans. */
+  /** Finds the immutable creator for authorized history, including deleted drafts. */
+  default Optional<String> findHistoryCreator(UUID id) {
+    return findById(id).map(SeasonPlan::createdBy);
+  }
+
+  /** Returns all operational season plans. */
   List<SeasonPlan> findAll();
 
   /** Returns the material history. */

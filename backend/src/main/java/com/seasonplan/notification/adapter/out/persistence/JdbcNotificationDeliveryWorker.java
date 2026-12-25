@@ -90,6 +90,9 @@ public class JdbcNotificationDeliveryWorker {
             select event_id, intent, attempts, expires_at
               from notification_recipient_resolutions
              where status = 'PENDING' and next_attempt_at <= ? and expires_at > ?
+               and exists (select 1 from notification_outbox o
+                 join operational_season_plan_ids p on p.id = o.season_plan_id
+                 where o.event_id = notification_recipient_resolutions.event_id)
              order by next_attempt_at, event_id, intent limit 1 for update skip locked
             """,
             (rs, row) ->
@@ -147,6 +150,7 @@ public class JdbcNotificationDeliveryWorker {
                    o.season_plan_id, o.event_type, o.recipients, o.channels, o.message, o.occurred_at
               from notification_user_deliveries d join notification_outbox o on o.event_id = d.event_id
              where d.status = 'PENDING' and d.next_attempt_at <= ? and d.expires_at > ?
+               and o.season_plan_id in (select id from operational_season_plan_ids)
              order by d.next_attempt_at, d.event_id, d.recipient, d.channel
              limit 1 for update of d skip locked
             """,

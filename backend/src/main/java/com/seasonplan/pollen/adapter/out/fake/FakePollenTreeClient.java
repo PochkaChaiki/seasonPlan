@@ -235,6 +235,20 @@ public class FakePollenTreeClient implements PollenTreeClient {
   }
 
   @Override
+  public synchronized Optional<CancellationClearance> draftDeletionClearance(UUID planId) {
+    // Use all the provider's records, not its latest/confirmed indexes or local receipts.
+    boolean clear =
+        reservations.values().stream()
+            .noneMatch(
+                r ->
+                    planId.equals(r.seasonPlanId())
+                        && r.status() != PollenReservationStatus.REJECTED);
+    return Optional.of(
+        new CancellationClearance(
+            planId, "EDUCATIONAL_DRAFT_CLEARANCE_V1", planId.toString(), clear));
+  }
+
+  @Override
   public synchronized Optional<PollenReservation> lookupRequest(UUID providerRequestId) {
     Requested requested = requests.get(providerRequestId);
     return requested == null ? Optional.empty() : findById(requested.reservationId());

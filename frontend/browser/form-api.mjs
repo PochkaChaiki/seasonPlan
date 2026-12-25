@@ -120,6 +120,7 @@ export async function installFormApi(page, role, options = {}) {
       if (path === `${planPath}/tasks/page`) return reply(pageOf(tasks));
       const assignmentTask = tasks.find(task => path === `/tasks/${task.id}/assignments`);
       if (assignmentTask) return reply(assignments.filter(item => item.magicTaskId === assignmentTask.id).map(assignmentResponse));
+      if (path === `${planPath}/task-creation-options`) return reply({ categories: ['POLLEN', 'WEATHER'] });
       if (path === '/work-participants/registration/eligible-accounts') return reply(pageOf(accountAvailable ? [eligibleAccount] : []));
       if (path === '/work-participants') return reply(participants);
       if (path.startsWith('/work-participants/')) {

@@ -138,6 +138,7 @@ export async function installSyntheticApi(page, role = 'CHIEF_GUARDIAN', options
     if (path === '/pollen-capacity') return reply({ availableGrams: 250, version: 'synthetic-v1' });
     if (path === `${planPath}/pollen-usage`) return completed || options.pollenActualGrams != null ? reply({ reservationId: reservation.id, actualGrams: options.pollenActualGrams ?? 75, confirmedGrams: 100, sourceVersion: 'synthetic-v1' }) : reply({}, 404);
     if (path === `${planPath}/ritual-sessions`) return reply(options.sessions ?? (completed ? [successfulRitual] : []));
+    if (path === `${planPath}/task-creation-options`) return reply({ categories: ['POLLEN', 'WEATHER'] });
     if (path === `${planPath}/required-work`) return reply([]);
     if (path === `${planPath}/incidents/page`) return reply(pageOf(!critical
       || url.searchParams.get('status') === 'IN_PROGRESS' ? [] : [incident]));

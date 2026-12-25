@@ -200,8 +200,75 @@ paths:
   /season-plans/{id}:
     get:
       summary: Read season plan details
+      parameters:
+        - { $ref: '#/components/parameters/UuidId' }
+      responses:
+        '200':
+          description: The authorized operational plan snapshot.
+          headers:
+            ETag:
+              description: Strong ETag. Use the complete quoted value for If-Match.
+              schema: {type: string}
+        '401':
+          description: Authentication required (UNAUTHENTICATED).
+        '403':
+          description: Read access denied (ACCESS_DENIED).
+        '404':
+          description: The plan is missing or deleted.
     patch:
       summary: Update a draft season plan
+    delete:
+      summary: Delete an owned draft season plan
+      description: Requires the enabled FAIRY_PLANNER who created the plan. Returned drafts are eligible. Send no body. Copy the ETag from GET /season-plans/{id}. Deletion serializes with plan edits, submission and reservation initiation. The tombstone and SEASON_PLAN_DELETED audit commit together. The deleted plan is absent from operational queries, but authorized historical evidence remains available.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/UuidId' }
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/StrongIfMatch' }
+      responses:
+        '204':
+          description: Draft deleted. No response body.
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+        '400':
+          description: Invalid UUID or malformed If-Match (PLAN_EDIT_TOKEN_INVALID for the token).
+        '401':
+          description: Authentication required (UNAUTHENTICATED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '403':
+          description: Access denied (ACCESS_DENIED), or missing/invalid CSRF (CSRF_INVALID).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '404':
+          description: The plan is missing or already deleted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageError' }
+        '409':
+          description: Deletion blocked (PLAN_DELETE_NOT_DRAFT, PLAN_DELETE_POLLEN_PENDING, PLAN_DELETE_POLLEN_ACTIVE, or PLAN_DELETE_DEPENDENCIES_ACTIVE).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '412':
+          description: The plan version changed (PLAN_EDIT_TOKEN_STALE). Reload before retrying.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '428':
+          description: The If-Match header is missing (PLAN_EDIT_TOKEN_REQUIRED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '503':
+          description: Plan-wide evidence of no open provider reservations, or other deletion evidence, is unavailable (PLAN_DELETE_EVIDENCE_UNAVAILABLE). Empty latest/confirmed lookups alone do not authorize deletion.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
   /season-plans/{id}/submit:
     post:
       summary: Submit a draft season plan for approval
@@ -264,6 +331,122 @@ paths:
   /pollen-reservations/{id}/reject:
     post:
       summary: Reject a pollen reservation
+  /reference/calendar-preview:
+    post:
+      summary: Preview Natural Calendar findings without issuing evidence
+      description: Requires an enabled FAIRY_PLANNER. This check is not a cross-plan conflict check, save, or approval. No plan, edit token, lock, receipt, or business write is involved. Keep the MOCK marker visible. Authoritative validation is unchanged.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CalendarPreviewRequest' }
+      responses:
+        '200':
+          description: Empty findings mean no calendar objection; nonempty findings describe objections.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [source, findings]
+                properties:
+                  source: {type: string, enum: [MOCK, PROVIDER]}
+                  findings: {type: array, items: {type: string}}
+        '400':
+          description: Invalid request. Domain validation returns message and a field-keyed errors map.
+        '401':
+          description: Authentication required (UNAUTHENTICATED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '403':
+          description: Access denied (ACCESS_DENIED), or missing/invalid CSRF (CSRF_INVALID).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '503':
+          description: No preview available (REFERENCE_UNAVAILABLE).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CalendarPreviewUnavailable' }
+  /season-plans/{id}/task-creation-options:
+    get:
+      summary: List pinned category codes for task forms
+      description: Requires an enabled TALENT_COORDINATOR. Returns the exact sorted union across all pinned seasons for APPROVED, RITUAL_READY and ACTIVE plans. Task creation remains APPROVED-only. Task edits keep their existing status and category checks. Talent and assignment role are nonblank free text, not category codes.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/UuidId' }
+      responses:
+        '200':
+          description: Categories from the plan's pinned rules.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [categories]
+                properties:
+                  categories: {type: array, uniqueItems: true, items: {type: string}}
+        '400':
+          description: Invalid UUID, plan status or missing rules. Domain validation returns errors.seasonPlanStatus or errors.executionRules.
+        '401':
+          description: Authentication required (UNAUTHENTICATED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '403':
+          description: Enabled account and required role needed (ACCESS_DENIED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '404':
+          description: The plan is missing or deleted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageError' }
+  /me/tasks/open:
+    get:
+      summary: List open work for the current participant
+      description: Requires an enabled linked FAIRY_PARTICIPANT, including a multi-role account. APPROVED, RITUAL_READY or ACTIVE plans and TODO, READY or BLOCKED tasks only. OWN includes only the caller's PROPOSED or CONFIRMED assignments. FREE excludes any task with a non-superseded assignment and returns an empty assignments array. No plan or talent filter. Scope applies before UUID-ordered pagination in one consistent query. Concurrent changes can shift offsets between requests.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          schema: {type: string, enum: [OWN, FREE]}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, maximum: 100000, default: 0}
+      responses:
+        '200':
+          description: Open task page. Add limit to offset for the next page when hasMore is true.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, hasMore]
+                properties:
+                  items: {type: array, maxItems: 100, items: { $ref: '#/components/schemas/OpenTask' }}
+                  hasMore: {type: boolean}
+        '400':
+          description: Invalid or missing scope, or invalid page.
+        '401':
+          description: Authentication required (UNAUTHENTICATED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '403':
+          description: Access denied (ACCESS_DENIED) or no linked profile (PARTICIPANT_REGISTRATION_REQUIRED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
   /season-plans/{id}/tasks:
     get:
       summary: List magic tasks for a season plan
@@ -292,6 +475,50 @@ paths:
                     type: string
                     enum: [ASSIGNEE_ACCOUNT_DISABLED]
                   message: {type: string}
+  /tasks/{taskId}/assignments/{assignmentId}/confirm:
+    post:
+      summary: Confirm own assignment
+      description: Requires an enabled FAIRY_PARTICIPANT linked to the assignee. Send no body. A previously confirmed assignment returns its current snapshot. If the assignment was replaced, reload the OWN list for current proposals.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: assignmentId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: The confirmed assignment snapshot.
+        '400':
+          description: Invalid identifiers or assignment validation failed.
+        '401':
+          description: Authentication required (UNAUTHENTICATED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '403':
+          description: Access denied (ACCESS_DENIED) or invalid CSRF (CSRF_INVALID).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '404':
+          description: The task or assignment is missing.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageError' }
+        '409':
+          description: The caller's assignment was replaced (ASSIGNMENT_SUPERSEDED), even if its task or plan is no longer mutable. No confirmation was recorded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
   /work-participants:
     post:
       summary: Register a work participant
@@ -341,6 +568,204 @@ paths:
                   message: {type: string}
         '503':
           description: WORK_POLICY_UNAVAILABLE (policy participant-provision)
+  /work-participants/profiles/page:
+    get:
+      summary: List linked profiles for the coordinator editor
+      description: Requires an enabled TALENT_COORDINATOR and an approved profile edit policy. Use this endpoint only for the profile directory. It excludes unlinked legacy participants before paging and returns only id, displayName and talents in ascending participant ID order, with talents sorted. Use each id to open the corresponding profile editor and get its ETag. Keep using GET /work-participants for assignment selection; that directory is unchanged.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, maximum: 100000, default: 0}
+      responses:
+        '200':
+          description: A page of linked profiles. An empty array indicates no rows at this offset.
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, displayName, talents]
+                  properties:
+                    id: {type: string}
+                    displayName: {type: string}
+                    talents:
+                      type: array
+                      items: {type: string}
+        '400':
+          description: Invalid paging parameters.
+        '401':
+          description: Authentication required (UNAUTHENTICATED).
+        '403':
+          description: Enabled account and required role needed (ACCESS_DENIED).
+        '503':
+          description: Profile edit policy unavailable (WORK_POLICY_UNAVAILABLE).
+  /work-participants/{id}/profile:
+    get:
+      summary: Read a linked participant profile
+      description: Requires an enabled TALENT_COORDINATOR.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/ParticipantId' }
+      responses:
+        '200': { $ref: '#/components/responses/ParticipantProfile' }
+        '401':
+          description: Authentication required (UNAUTHENTICATED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '403':
+          description: Enabled account and required role needed (ACCESS_DENIED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '404':
+          description: No linked participant profile was found.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageError' }
+    put:
+      summary: Replace editable participant profile facts
+      description: Requires an enabled TALENT_COORDINATOR. Both edit routes use the same profile version. Copy the ETag from the profile read. Writes serialize with assignment changes and cannot invalidate unresolved assignments. Profile facts, the new version and WORK_PARTICIPANT_PROFILE_UPDATED audit commit together. No account link, role or assignment is changed.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/ParticipantId' }
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/StrongIfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ParticipantProfileEdit' }
+      responses:
+        '200': { $ref: '#/components/responses/ParticipantProfile' }
+        '400':
+          description: Invalid fields (message and errors), malformed JSON (PARTICIPANT_INVALID_JSON), or malformed token (PARTICIPANT_EDIT_TOKEN_INVALID).
+        '401':
+          description: Authentication required (UNAUTHENTICATED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '403':
+          description: Access denied (ACCESS_DENIED), or missing/invalid CSRF (CSRF_INVALID).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '404':
+          description: No linked participant profile was found.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageError' }
+        '409':
+          description: Unresolved assignment blocks the edit (PARTICIPANT_ASSIGNMENT_CONFLICT). The edit was not applied.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '412':
+          description: The profile version changed (PARTICIPANT_EDIT_TOKEN_STALE). Reload before retrying.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '415':
+          description: Content type must be application/json.
+        '428':
+          description: The If-Match header is missing (PARTICIPANT_EDIT_TOKEN_REQUIRED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '503':
+          description: Write policy unavailable (WORK_POLICY_UNAVAILABLE).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ParticipantProfileUnavailable' }
+  /me/work-participant:
+    get:
+      summary: Read the current participant profile
+      description: Requires an enabled linked FAIRY_PARTICIPANT, including a multi-role account. The server session determines the profile.
+      security:
+        - sessionCookie: []
+      responses:
+        '200': { $ref: '#/components/responses/ParticipantProfile' }
+        '401':
+          description: Authentication required (UNAUTHENTICATED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '403':
+          description: Enabled account and required role needed (ACCESS_DENIED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '404':
+          description: No linked participant profile was found.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageError' }
+  /me/work-participant/talents:
+    put:
+      summary: Replace only the current participant talents
+      description: Requires an enabled linked FAIRY_PARTICIPANT. The server session determines the profile. Both edit routes use the same profile version. Copy the ETag from the profile read. Writes serialize with assignment changes and cannot invalidate unresolved assignments. Profile facts, the new version and WORK_PARTICIPANT_PROFILE_UPDATED audit commit together. No account link, role or assignment is changed.
+      security:
+        - sessionCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/Csrf' }
+        - { $ref: '#/components/parameters/StrongIfMatch' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ParticipantTalentEdit' }
+      responses:
+        '200': { $ref: '#/components/responses/ParticipantProfile' }
+        '400':
+          description: Invalid fields (message and errors), malformed JSON (PARTICIPANT_INVALID_JSON), or malformed token (PARTICIPANT_EDIT_TOKEN_INVALID).
+        '401':
+          description: Authentication required (UNAUTHENTICATED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '403':
+          description: Access denied (ACCESS_DENIED), or missing/invalid CSRF (CSRF_INVALID).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '404':
+          description: No linked participant profile was found.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageError' }
+        '409':
+          description: Unresolved assignment blocks the edit (PARTICIPANT_ASSIGNMENT_CONFLICT). The edit was not applied.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '412':
+          description: The profile version changed (PARTICIPANT_EDIT_TOKEN_STALE). Reload before retrying.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '415':
+          description: Content type must be application/json.
+        '428':
+          description: The If-Match header is missing (PARTICIPANT_EDIT_TOKEN_REQUIRED).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommandError' }
+        '503':
+          description: Write policy unavailable (WORK_POLICY_UNAVAILABLE).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ParticipantProfileUnavailable' }
   /work-participants/registration/eligible-accounts:
     get:
       summary: List account options for participant registration
@@ -389,7 +814,136 @@ components:
       type: apiKey
       in: cookie
       name: SESSION
+  parameters:
+    UuidId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    ParticipantId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, maxLength: 120}
+    Csrf:
+      name: X-XSRF-TOKEN
+      in: header
+      required: true
+      description: Token from the existing browser CSRF flow.
+      schema: {type: string}
+    StrongIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: 'One strong ETag (a quoted lowercase UUID) copied unchanged from the relevant resource response. Weak tags, wildcard and tag lists are invalid.'
+      schema: {type: string}
+  responses:
+    ParticipantProfile:
+      description: Current linked participant facts, sorted talents and the shared edit version.
+      headers:
+        ETag:
+          description: Strong ETag. Use the complete quoted value for If-Match.
+          schema: {type: string}
+        Cache-Control:
+          schema: {type: string, enum: [no-store]}
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/WorkParticipantFacts' }
   schemas:
+    MessageError:
+      type: object
+      required: [message]
+      properties:
+        message: {type: string}
+    CommandError:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}
+    CalendarPreviewUnavailable:
+      type: object
+      required: [code, message, capability]
+      properties:
+        code: {type: string, enum: [REFERENCE_UNAVAILABLE]}
+        message: {type: string}
+        capability: {type: string, enum: [calendar-provider, calendar-freshness]}
+    ParticipantProfileUnavailable:
+      type: object
+      required: [code, message, policy]
+      properties:
+        code: {type: string, enum: [WORK_POLICY_UNAVAILABLE]}
+        message: {type: string}
+        policy: {type: string, enum: [participant-provision]}
+    LocalInterval:
+      type: object
+      additionalProperties: false
+      required: [start, end]
+      properties:
+        start: {type: string, description: 'ISO local date-time without an offset', example: '2026-01-01T10:00:00'}
+        end: {type: string, description: 'ISO local date-time without an offset, later than start', example: '2026-01-01T11:00:00'}
+    CalendarPreviewRequest:
+      type: object
+      required: [seasonType, targetTerritories, timeWindows, naturalPhenomenonParameters, targetClimateMetrics]
+      properties:
+        seasonType: {type: string, minLength: 1}
+        targetTerritories: {type: array, minItems: 1, items: {type: string, minLength: 1}}
+        timeWindows: {type: array, minItems: 1, items: { $ref: '#/components/schemas/LocalInterval' }}
+        naturalPhenomenonParameters: {type: object, minProperties: 1, additionalProperties: {type: string, minLength: 1}}
+        targetClimateMetrics: {type: object, minProperties: 1, additionalProperties: {type: number, format: double}}
+        schedule:
+          type: object
+          nullable: true
+          required: [seasonPeriod, launchWindow, completionWindow]
+          properties:
+            seasonPeriod: { $ref: '#/components/schemas/LocalInterval' }
+            launchWindow: { $ref: '#/components/schemas/LocalInterval' }
+            completionWindow: { $ref: '#/components/schemas/LocalInterval' }
+    EditableTalents:
+      type: array
+      minItems: 1
+      description: Exact nonblank talent names. Custom names are allowed; duplicate values are stored once.
+      items: {type: string, minLength: 1, maxLength: 120}
+    ParticipantProfileEdit:
+      type: object
+      additionalProperties: false
+      required: [displayName, talents, availability]
+      properties:
+        displayName: {type: string, minLength: 1, description: Nonblank display name.}
+        talents: { $ref: '#/components/schemas/EditableTalents' }
+        availability:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: Distinct availability windows. Use years 1 through 9999 and at most microsecond precision.
+          items: { $ref: '#/components/schemas/LocalInterval' }
+    ParticipantTalentEdit:
+      type: object
+      additionalProperties: false
+      required: [talents]
+      properties:
+        talents: { $ref: '#/components/schemas/EditableTalents' }
+    OpenTask:
+      type: object
+      required: [id, title, requiredTalent, category, status, timeWindow, seasonType, seasonStatus, assignments]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        requiredTalent: {type: string}
+        category: {type: string, nullable: true}
+        status: {type: string, enum: [TODO, READY, BLOCKED]}
+        timeWindow: { $ref: '#/components/schemas/LocalInterval' }
+        seasonType: {type: string}
+        seasonStatus: {type: string, enum: [APPROVED, RITUAL_READY, ACTIVE]}
+        assignments:
+          type: array
+          items:
+            type: object
+            required: [id, role, status]
+            properties:
+              id: {type: string, format: uuid}
+              role: {type: string}
+              status: {type: string, enum: [PROPOSED, CONFIRMED]}
     WorkParticipantFacts:
       type: object
       required: [id, displayName, talents, availability]

@@ -165,5 +165,9 @@ function auditComment({ action, comment }) {
   if (action === 'SEASON_CALENDAR_RENEWED' && calendarRenewalComment.test(comment)) {
     return 'Календарное подтверждение заменено.';
   }
+  if (action === 'WORK_PARTICIPANT_PROFILE_UPDATED') {
+    if (comment === 'Participant profile updated') return 'Координатор обновил данные участника.';
+    if (comment === 'Own participant talents updated') return 'Участник обновил свои таланты.';
+  }
   return comment;
 }

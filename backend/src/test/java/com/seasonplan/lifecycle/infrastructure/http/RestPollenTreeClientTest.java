@@ -46,6 +46,12 @@ class RestPollenTreeClientTest {
   }
 
   @Test
+  void draftDeletionClearanceIsUnavailableWithoutAnApprovedRestCapability() {
+    assertThat(tree.draftDeletionClearance(PLAN)).isEmpty();
+    server.verify();
+  }
+
+  @Test
   void capacityUsesSharedCredentialsAndExplicitDto() {
     server
         .expect(requestTo(BASE + "/capacity"))
@@ -149,6 +155,20 @@ class RestPollenTreeClientTest {
     assertThat(tree.findAuthoritativeConfirmedBySeasonPlanId(PLAN)).isEmpty();
     assertThatThrownBy(() -> tree.findAuthoritativeConfirmedBySeasonPlanId(PLAN))
         .isInstanceOf(PollenTreeUnavailableException.class);
+    server.verify();
+  }
+
+  @Test
+  void absentLatestIsIndependentOfExplicitAuthoritativeConfirmationResult() {
+    String planUrl = BASE + "/season-plans/" + PLAN + "/reservations/";
+    server.expect(requestTo(planUrl + "latest")).andRespond(withResourceNotFound());
+    server
+        .expect(requestTo(planUrl + "authoritative"))
+        .andRespond(
+            withSuccess(
+                "{\"authoritativeKnown\":true,\"reservation\":null}", MediaType.APPLICATION_JSON));
+    assertThat(tree.findLatestBySeasonPlanId(PLAN)).isEmpty();
+    assertThat(tree.findAuthoritativeConfirmedBySeasonPlanId(PLAN)).isEmpty();
     server.verify();
   }
 

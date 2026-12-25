@@ -90,10 +90,11 @@ public class JdbcFairyAssignmentRepository implements FairyAssignmentRepository 
   public List<FairyAssignment> findConfirmedByFairyId(String fairyId) {
     return jdbc.query(
         """
-        select *
-          from fairy_assignments
-         where fairy_id = ? and status = 'CONFIRMED'
-         order by created_at, id
+        select a.*
+          from fairy_assignments a join magic_tasks t on t.id = a.magic_task_id
+         where a.fairy_id = ? and a.status = 'CONFIRMED'
+           and t.season_plan_id in (select id from operational_season_plan_ids)
+         order by a.created_at, a.id
         """,
         this::mapAssignment,
         fairyId);

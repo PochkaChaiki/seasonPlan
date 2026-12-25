@@ -3,6 +3,8 @@ package com.seasonplan.reference.application;
 import com.seasonplan.reference.api.CalendarEvidence;
 import com.seasonplan.reference.api.CalendarRequest;
 import com.seasonplan.reference.api.MetricDefinition;
+import com.seasonplan.reference.api.NaturalCalendarValidation.Preview;
+import com.seasonplan.reference.api.NaturalCalendarValidation.PreviewSource;
 import com.seasonplan.reference.api.ReferenceData;
 import com.seasonplan.reference.api.ReferenceUnavailableException;
 import com.seasonplan.reference.application.port.CalendarEvidenceClient;
@@ -35,18 +37,54 @@ public final class ReferenceDataService implements ReferenceData {
   /** Evaluates the supplied facts for reference data. */
   public Receipt evaluate(CalendarRequest request) {
     final String version = policy.version();
-    CalendarEvidence result;
-    try {
-      result = client.evaluate(request);
-    } catch (RuntimeException ex) {
-      throw new ReferenceUnavailableException("calendar-provider");
-    }
+    var result = evaluateProvider(request);
     var now = clock.instant();
     result.requireScope(request, now);
     policy.requireAcceptable(result, now);
     var receipt = new Receipt(UUID.randomUUID(), result, version, now);
     store.insert(receipt);
     return receipt;
+  }
+
+  @Override
+  public Preview preview(CalendarRequest request) {
+    requirePreviewPolicy();
+    var result = evaluateProvider(request);
+    var now = clock.instant();
+    if (result == null) {
+      throw new ReferenceUnavailableException("calendar-provider");
+    }
+    try {
+      result.requireScope(request, now);
+    } catch (IllegalArgumentException ex) {
+      throw new ReferenceUnavailableException("calendar-provider");
+    }
+    try {
+      policy.requireAcceptable(result, now);
+    } catch (RuntimeException ex) {
+      throw new ReferenceUnavailableException("calendar-freshness");
+    }
+    return new Preview(PreviewSource.PROVIDER, result.findings());
+  }
+
+  private void requirePreviewPolicy() {
+    String version;
+    try {
+      version = policy.version();
+    } catch (RuntimeException ex) {
+      throw new ReferenceUnavailableException("calendar-freshness");
+    }
+    if (version == null || version.isBlank()) {
+      throw new ReferenceUnavailableException("calendar-freshness");
+    }
+  }
+
+  private CalendarEvidence evaluateProvider(CalendarRequest request) {
+    try {
+      return client.evaluate(request);
+    } catch (RuntimeException ex) {
+      throw new ReferenceUnavailableException("calendar-provider");
+    }
   }
 
   /** Validates the reference data. */

@@ -13,7 +13,7 @@ import { planPath, planId, taskId, actorId } from './synthetic-api.mjs';
 // Read-only directory/task/incident/participant searches have length caps or fixed
 // options, not a save operation. Interval filters and notification navigation are below.
 // Execution history and condition-evidence reread are explicit UI/API residuals.
-const selects = new Set(['Тип сезона', 'Статус задачи', 'Исполнитель назначения', 'Статус назначения',
+const selects = new Set(['Тип сезона', 'Статус задачи', 'Категория задачи', 'Требуемый талант', 'Исполнитель назначения', 'Статус назначения',
   'Учётная запись участника', 'Новая тяжесть', 'Связанный инцидент', 'Новый статус коррекции', 'Метрика наблюдения', 'Событие выполнения']);
 const textareas = new Set(['Целевые территории', 'Описание задачи', 'Наблюдения источника (JSON)',
   'Комментарий к решению', 'Данные события', 'Причина отказа', 'Результат выполнения']);
@@ -40,13 +40,20 @@ const label = (page, name) => selects.has(name) ? page.getByRole('combobox', { n
 async function fill(page, values) {
   for (const [name, value] of Object.entries(values)) {
     if (Object.hasOwn(periodFields, name)) { for (const [field, part] of dateParts(page, name, value)) await field.fill(part); }
+    else if (name === 'Таланты участника') {
+      for (const talent of value) await label(page, 'Добавить талант').selectOption(talent);
+    } else if (selects.has(name)) await label(page, name).selectOption(value);
     else await label(page, name).fill(value);
   }
 }
 async function retained(page, values) {
   for (const [name, value] of Object.entries(values)) {
     if (Object.hasOwn(periodFields, name)) { for (const [field, part] of dateParts(page, name, value)) await expect(field).toHaveValue(part); }
-    else await expect(label(page, name)).toHaveValue(value);
+    else if (name === 'Таланты участника') {
+      const talents = page.getByRole('list', { name });
+      await expect(talents.getByRole('listitem')).toHaveCount(value.length);
+      for (const talent of value) await expect(talents.getByRole('button', { name: `Удалить талант: ${talent}` })).toBeVisible();
+    } else await expect(label(page, name)).toHaveValue(value);
   }
 }
 async function invalidRequired(page, name) {
@@ -221,7 +228,7 @@ for (const mode of ['create', 'edit']) {
       formatDateTime(body.timeWindow.start), formatDateTime(body.timeWindow.end)]) await expect(row).toContainText(value);
     await expect(row).not.toContainText(saved.id);
     await page.getByRole('button', { name: `Изменить ${body.title}`, exact: true }).click();
-    await retained(page, { ...valid, 'Название задачи': body.title, 'Статус задачи': body.status, 'Категория задачи': 'Погода', 'Требуемый талант': 'Рост' });
+    await retained(page, { ...valid, 'Название задачи': body.title, 'Статус задачи': body.status, 'Категория задачи': 'WEATHER', 'Требуемый талант': 'GROWTH' });
     await trace(api, `task ${mode}; row and reopened editor`);
   });
 }
@@ -231,7 +238,7 @@ test('§5.2.4/7 task server rejection is a request, not a persisted write; corre
   await page.goto(`${planPath}/tasks`);
   await page.getByRole('button', { name: `Изменить ${api.fixtures.task.title}`, exact: true }).click();
   const before = { 'Название задачи': api.fixtures.task.title, 'Описание задачи': api.fixtures.task.description,
-    'Категория задачи': 'Погода', 'Требуемый талант': 'Рост',
+    'Категория задачи': 'WEATHER', 'Требуемый талант': 'GROWTH',
     'Начало задачи': api.fixtures.task.timeWindow.start, 'Статус задачи': 'READY' };
   await fill(page, { 'Окончание задачи': '2027-03-02T13:00:00' });
   api.rejectNext(`/tasks/${taskId}`, 'timeWindow', 'Начало должно быть раньше окончания.');
@@ -274,10 +281,10 @@ test('§5.2.4/4,7 participant provision: required name, retained availability/ta
   await page.getByRole('button', { name: 'Добавить участника', exact: true }).click();
   await expect(label(page, 'Учётная запись участника')).toBeFocused();
   await label(page, 'Учётная запись участника').selectOption(eligibleAccount.id);
-  const valid = { 'Таланты участника': 'GROWTH, WATER', 'Имя участника': '', 'Доступен с': '2027-03-01T12:00:00', 'Доступен до': '2027-03-03T12:00:00' };
+  const valid = { 'Таланты участника': ['GROWTH', 'WATER'], 'Имя участника': '', 'Доступен с': '2027-03-01T12:00:00', 'Доступен до': '2027-03-03T12:00:00' };
   await fill(page, valid);
   await page.getByRole('button', { name: 'Сохранить участника', exact: true }).click();
-  await invalidRequired(page, 'Имя участника'); await noWrites(api); await retained(page, { ...valid, 'Учётная запись участника': eligibleAccount.id });
+  await invalidRequired(page, 'Имя участника'); await noWrites(api); await retained(page, { ...valid, 'Таланты участника': ['Рост', 'Вода'], 'Учётная запись участника': eligibleAccount.id });
   await label(page, 'Имя участника').fill('Новая синтетическая фея');
   const body = await submit(page, api, 'Сохранить участника');
   expect(body).toEqual({ accountId: eligibleAccount.id, participant: { id: expect.stringMatching(/^[a-f0-9-]{36}$/), displayName: 'Новая синтетическая фея',

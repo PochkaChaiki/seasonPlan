@@ -27,6 +27,11 @@ public interface ResourceEvidenceSource {
   /** Returns the latest pollen reservation evidence for the plan. */
   Optional<Reservation> latestFor(UUID planId);
 
+  /** True for plan-wide clearance, false for open agreements, empty for unavailable proof. */
+  default Optional<Boolean> draftDeletionClearance(UUID planId) {
+    return Optional.empty();
+  }
+
   /** Returns confirmed pollen reservation evidence for the plan. */
   Optional<Reservation> confirmedFor(UUID planId);
 }

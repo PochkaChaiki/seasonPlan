@@ -73,6 +73,11 @@ public final class PersistentFakePollenTreeClient implements PollenTreeClient {
   }
 
   @Override
+  public Optional<CancellationClearance> draftDeletionClearance(UUID planId) {
+    return store.read(engine -> engine.draftDeletionClearance(planId));
+  }
+
+  @Override
   public Optional<PollenReservation> lookupRequest(UUID providerRequestId) {
     return store.read(engine -> engine.lookupRequest(providerRequestId));
   }

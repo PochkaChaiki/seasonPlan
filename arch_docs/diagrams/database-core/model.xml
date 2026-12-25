@@ -1,0 +1,350 @@
+<?xml version='1.0' encoding='utf-8'?>
+<project name="SeasonPlan — основные таблицы">
+  <diagram id="database-core-erd" name="ERD · Основные сущности SeasonPlan" kind="er" view="logical-data" notes="Жёлтый ключ — PK (первичный ключ); зелёная стрелка — FK (внешний ключ); U — уникальность столбца; N — допустим NULL.&#10;Участники работ → Назначения исполнителей: связь предметной области без FK." width="1676" height="1482">
+    <node id="pollen_operations" name="Операции с резервом пыльцы" x="48" y="112" w="310" h="230">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="material_revision" type="bigint" ddl="material_revision bigint NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="payload" type="jsonb" ddl="payload jsonb NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="state" type="text" ddl="state text NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="receipt" type="jsonb" ddl="receipt jsonb" nullable="true" pk="false" unique="false" />
+      <column name="denial_field" type="text" ddl="denial_field text" nullable="true" pk="false" unique="false" />
+      <column name="created_at" type="timestamp with time zone" ddl="created_at timestamp with time zone NOT NULL" nullable="false" pk="false" unique="false" />
+    </node>
+    <node id="pollen_reservation_bindings" name="Привязки резервов пыльцы" x="48" y="392" w="310" h="142">
+      <column name="reservation_id" type="uuid" ddl="reservation_id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="material_revision" type="bigint" ddl="material_revision bigint NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="request_operation_id" type="uuid" ddl="request_operation_id uuid NOT NULL" nullable="false" pk="false" unique="true" />
+    </node>
+    <node id="pollen_consumption_operations" name="Операции расхода пыльцы" x="48" y="584" w="310" h="186">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="material_revision" type="bigint" ddl="material_revision bigint NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="intent" type="jsonb" ddl="intent jsonb NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="state" type="text" ddl="state text NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="receipt" type="jsonb" ddl="receipt jsonb" nullable="true" pk="false" unique="false" />
+    </node>
+    <node id="climate_metrics" name="Измерения климата" x="48" y="820" w="310" h="406">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid" nullable="true" pk="false" unique="false" />
+      <column name="metric_key" type="character varying(120)" ddl="metric_key character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="metric_value" type="numeric" ddl="metric_value numeric NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="unit" type="character varying(40)" ddl="unit character varying(40) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="source" type="character varying(120)" ddl="source character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="measured_at" type="timestamp with time zone" ddl="measured_at timestamp with time zone NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="received_at" type="timestamp with time zone" ddl="received_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="canonical" type="boolean" ddl="canonical boolean" nullable="true" pk="false" unique="false" />
+      <column name="source_event_id" type="text" ddl="source_event_id text" nullable="true" pk="false" unique="false" />
+      <column name="target_value" type="numeric" ddl="target_value numeric" nullable="true" pk="false" unique="false" />
+      <column name="tolerance" type="numeric" ddl="tolerance numeric" nullable="true" pk="false" unique="false" />
+      <column name="assessment_score" type="numeric" ddl="assessment_score numeric" nullable="true" pk="false" unique="false" />
+      <column name="assessment_deviating" type="boolean" ddl="assessment_deviating boolean" nullable="true" pk="false" unique="false" />
+      <column name="assessment_critical" type="boolean" ddl="assessment_critical boolean" nullable="true" pk="false" unique="false" />
+      <column name="recorded_transaction" type="xid8" ddl="recorded_transaction xid8 DEFAULT pg_current_xact_id()" nullable="true" pk="false" unique="false" />
+    </node>
+    <node id="season_plan_material_revisions" name="Редакции параметров плана сезона" x="466" y="372" w="340" h="120">
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="material_revision" type="bigint" ddl="material_revision bigint NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="snapshot" type="jsonb" ddl="snapshot jsonb NOT NULL" nullable="false" pk="false" unique="false" />
+    </node>
+    <node id="season_plans" name="Планы сезона" x="466" y="548" w="340" h="428">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_type" type="character varying(80)" ddl="season_type character varying(80) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="status" type="character varying(32)" ddl="status character varying(32) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="approval_comment" type="text" ddl="approval_comment text" nullable="true" pk="false" unique="false" />
+      <column name="natural_phenomenon_parameters" type="jsonb" ddl="natural_phenomenon_parameters jsonb NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="target_climate_metrics" type="jsonb" ddl="target_climate_metrics jsonb NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="created_by" type="character varying(120)" ddl="created_by character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="updated_by" type="character varying(120)" ddl="updated_by character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="created_at" type="timestamp with time zone" ddl="created_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="updated_at" type="timestamp with time zone" ddl="updated_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="approval_conditions" type="jsonb" ddl="approval_conditions jsonb NOT NULL DEFAULT '[]'::jsonb" nullable="false" pk="false" unique="false" />
+      <column name="execution_rules" type="jsonb" ddl="execution_rules jsonb" nullable="true" pk="false" unique="false" />
+      <column name="material_revision" type="bigint" ddl="material_revision bigint NOT NULL DEFAULT 0" nullable="false" pk="false" unique="false" />
+      <column name="material_revision_actor" type="text" ddl="material_revision_actor text NOT NULL DEFAULT 'system:migration'::text" nullable="false" pk="false" unique="false" />
+      <column name="material_revision_at" type="timestamp with time zone" ddl="material_revision_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()" nullable="false" pk="false" unique="false" />
+      <column name="material_revision_reason" type="text" ddl="material_revision_reason text NOT NULL DEFAULT 'LEGACY_BASELINE'::text" nullable="false" pk="false" unique="false" />
+      <column name="edit_version" type="uuid" ddl="edit_version uuid NOT NULL DEFAULT gen_random_uuid()" nullable="false" pk="false" unique="false" />
+    </node>
+    <node id="season_report_versions" name="Версии отчётов о сезоне" x="466" y="1030" w="340" h="208">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="version" type="integer" ddl="version integer NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="title" type="text" ddl="title text NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="status" type="text" ddl="status text NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_type" type="text" ddl="season_type text NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="payload" type="jsonb" ddl="payload jsonb NOT NULL" nullable="false" pk="false" unique="false" />
+    </node>
+    <node id="magic_tasks" name="Магические задачи" x="922" y="112" w="300" h="340">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="title" type="character varying(240)" ddl="title character varying(240) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="description" type="text" ddl="description text" nullable="true" pk="false" unique="false" />
+      <column name="required_talent" type="character varying(120)" ddl="required_talent character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="starts_at" type="timestamp with time zone" ddl="starts_at timestamp with time zone NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="ends_at" type="timestamp with time zone" ddl="ends_at timestamp with time zone NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="status" type="character varying(32)" ddl="status character varying(32) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="created_by" type="character varying(120)" ddl="created_by character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="updated_by" type="character varying(120)" ddl="updated_by character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="created_at" type="timestamp with time zone" ddl="created_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="updated_at" type="timestamp with time zone" ddl="updated_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="category" type="text" ddl="category text" nullable="true" pk="false" unique="false" />
+    </node>
+    <node id="magic_incidents" name="Магические инциденты" x="922" y="588" w="300" h="362">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="severity" type="character varying(32)" ddl="severity character varying(32) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="status" type="character varying(32)" ddl="status character varying(32) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="title" type="character varying(240)" ddl="title character varying(240)" nullable="true" pk="false" unique="false" />
+      <column name="description" type="text" ddl="description text" nullable="true" pk="false" unique="false" />
+      <column name="opened_by" type="character varying(120)" ddl="opened_by character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="closed_by" type="character varying(120)" ddl="closed_by character varying(120)" nullable="true" pk="false" unique="false" />
+      <column name="opened_at" type="timestamp with time zone" ddl="opened_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="closed_at" type="timestamp with time zone" ddl="closed_at timestamp with time zone" nullable="true" pk="false" unique="false" />
+      <column name="canonical" type="boolean" ddl="canonical boolean" nullable="true" pk="false" unique="false" />
+      <column name="incident_type" type="text" ddl="incident_type text" nullable="true" pk="false" unique="false" />
+      <column name="cause" type="text" ddl="cause text" nullable="true" pk="false" unique="false" />
+      <column name="consequences" type="text" ddl="consequences text" nullable="true" pk="false" unique="false" />
+    </node>
+    <node id="ritual_sessions" name="Сессии ритуала" x="922" y="998" w="300" h="384">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="validation_status" type="character varying(32)" ddl="validation_status character varying(32) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="validation_result" type="jsonb" ddl="validation_result jsonb NOT NULL DEFAULT '{}'::jsonb" nullable="false" pk="false" unique="false" />
+      <column name="started_at" type="timestamp with time zone" ddl="started_at timestamp with time zone" nullable="true" pk="false" unique="false" />
+      <column name="completed_at" type="timestamp with time zone" ddl="completed_at timestamp with time zone" nullable="true" pk="false" unique="false" />
+      <column name="created_at" type="timestamp with time zone" ddl="created_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="canonical" type="boolean" ddl="canonical boolean" nullable="true" pk="false" unique="false" />
+      <column name="attempt" type="integer" ddl="attempt integer" nullable="true" pk="false" unique="false" />
+      <column name="starter" type="text" ddl="starter text" nullable="true" pk="false" unique="false" />
+      <column name="result" type="text" ddl="result text" nullable="true" pk="false" unique="false" />
+      <column name="failure_code" type="text" ddl="failure_code text" nullable="true" pk="false" unique="false" />
+      <column name="failure_message" type="text" ddl="failure_message text" nullable="true" pk="false" unique="false" />
+      <column name="participants_sealed" type="boolean" ddl="participants_sealed boolean NOT NULL DEFAULT false" nullable="false" pk="false" unique="false" />
+      <column name="recorded_transaction" type="xid8" ddl="recorded_transaction xid8 DEFAULT pg_current_xact_id()" nullable="true" pk="false" unique="false" />
+    </node>
+    <node id="work_participants" name="Участники работ" x="1318" y="112" w="310" h="98">
+      <column name="id" type="text" ddl="id text NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="display_name" type="text" ddl="display_name text NOT NULL" nullable="false" pk="false" unique="false" />
+    </node>
+    <node id="fairy_assignments" name="Назначения исполнителей" x="1318" y="248" w="310" h="296">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="magic_task_id" type="uuid" ddl="magic_task_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="fairy_id" type="character varying(120)" ddl="fairy_id character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="role" type="character varying(120)" ddl="role character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="talent" type="character varying(120)" ddl="talent character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="status" type="character varying(32)" ddl="status character varying(32) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="created_by" type="character varying(120)" ddl="created_by character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="updated_by" type="character varying(120)" ddl="updated_by character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="created_at" type="timestamp with time zone" ddl="created_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="updated_at" type="timestamp with time zone" ddl="updated_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="confirmed_at" type="timestamp with time zone" ddl="confirmed_at timestamp with time zone" nullable="true" pk="false" unique="false" />
+    </node>
+    <node id="correction_actions" name="Корректирующие действия" x="1318" y="602" w="310" h="384">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="magic_incident_id" type="uuid" ddl="magic_incident_id uuid" nullable="true" pk="false" unique="false" />
+      <column name="action_type" type="character varying(120)" ddl="action_type character varying(120)" nullable="true" pk="false" unique="false" />
+      <column name="description" type="text" ddl="description text NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="status" type="character varying(32)" ddl="status character varying(32) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="assigned_to" type="character varying(120)" ddl="assigned_to character varying(120)" nullable="true" pk="false" unique="false" />
+      <column name="due_at" type="timestamp with time zone" ddl="due_at timestamp with time zone" nullable="true" pk="false" unique="false" />
+      <column name="completed_at" type="timestamp with time zone" ddl="completed_at timestamp with time zone" nullable="true" pk="false" unique="false" />
+      <column name="created_by" type="character varying(120)" ddl="created_by character varying(120)" nullable="true" pk="false" unique="false" />
+      <column name="created_at" type="timestamp with time zone" ddl="created_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="updated_at" type="timestamp with time zone" ddl="updated_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="canonical" type="boolean" ddl="canonical boolean" nullable="true" pk="false" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid" nullable="true" pk="false" unique="false" />
+      <column name="deduplication_key" type="text" ddl="deduplication_key text" nullable="true" pk="false" unique="false" />
+      <column name="cancellation_reason" type="text" ddl="cancellation_reason text" nullable="true" pk="false" unique="false" />
+    </node>
+    <edge id="database-core-erd:season_plan_material_revisions:season_plan_material_revisions_season_plan_id_fkey" from="season_plans" to="season_plan_material_revisions" kind="fk" name="" fm="1" tm="0..*" parentColumn="id" childColumn="season_plan_id" constraintName="season_plan_material_revisions_season_plan_id_fkey" ddl="FOREIGN KEY (season_plan_id) REFERENCES season_plans(id)" points="636,548;636,492" />
+    <edge id="database-core-erd:pollen_operations:pollen_operations_season_plan_id_material_revision_fkey" from="season_plan_material_revisions" to="pollen_operations" kind="fk" name="" fm="1" tm="0..*" parentColumn="season_plan_id,material_revision" childColumn="season_plan_id,material_revision" constraintName="pollen_operations_season_plan_id_material_revision_fkey" ddl="FOREIGN KEY (season_plan_id, material_revision) REFERENCES season_plan_material_revisions(season_plan_id, material_revision)" points="466,402;410,402;410,290;358,290" />
+    <edge id="database-core-erd:pollen_reservation_bindings:pollen_reservation_bindings_season_plan_id_material_revisi_fkey" from="season_plan_material_revisions" to="pollen_reservation_bindings" kind="fk" name="" fm="1" tm="0..*" parentColumn="season_plan_id,material_revision" childColumn="season_plan_id,material_revision" constraintName="pollen_reservation_bindings_season_plan_id_material_revisi_fkey" ddl="FOREIGN KEY (season_plan_id, material_revision) REFERENCES season_plan_material_revisions(season_plan_id, material_revision)" points="466,444;358,444" />
+    <edge id="database-core-erd:pollen_consumption_operations:pollen_consumption_operations_season_plan_id_material_revi_fkey" from="season_plan_material_revisions" to="pollen_consumption_operations" kind="fk" name="" fm="1" tm="0..*" parentColumn="season_plan_id,material_revision" childColumn="season_plan_id,material_revision" constraintName="pollen_consumption_operations_season_plan_id_material_revi_fkey" ddl="FOREIGN KEY (season_plan_id, material_revision) REFERENCES season_plan_material_revisions(season_plan_id, material_revision)" points="466,468;410,468;410,652;358,652" />
+    <edge id="database-core-erd:pollen_reservation_bindings:pollen_reservation_bindings_request_operation_id_fkey" from="pollen_operations" to="pollen_reservation_bindings" kind="fk" name="" fm="1" tm="0..1" parentColumn="id" childColumn="request_operation_id" constraintName="pollen_reservation_bindings_request_operation_id_fkey" ddl="FOREIGN KEY (request_operation_id) REFERENCES pollen_operations(id)" points="203,342;203,392" />
+    <edge id="database-core-erd:magic_tasks:magic_tasks_season_plan_id_fkey" from="season_plans" to="magic_tasks" kind="fk" name="" fm="1" tm="0..*" parentColumn="id" childColumn="season_plan_id" constraintName="magic_tasks_season_plan_id_fkey" ddl="FOREIGN KEY (season_plan_id) REFERENCES season_plans(id) ON DELETE CASCADE" points="806,614;844,614;844,370;922,370" />
+    <edge id="database-core-erd:fairy_assignments:fairy_assignments_magic_task_id_fkey" from="magic_tasks" to="fairy_assignments" kind="fk" name="" fm="1" tm="0..*" parentColumn="id" childColumn="magic_task_id" constraintName="fairy_assignments_magic_task_id_fkey" ddl="FOREIGN KEY (magic_task_id) REFERENCES magic_tasks(id) ON DELETE CASCADE" points="1222,342;1318,342" />
+    <edge id="database-core-erd:conceptual-participant-assignment" kind="fk" from="work_participants" to="fairy_assignments" fm="1" tm="0..*" name="" points="1473,210;1473,248" />
+    <edge id="database-core-erd:magic_incidents:magic_incidents_season_plan_id_fkey" from="season_plans" to="magic_incidents" kind="fk" name="" fm="1" tm="0..*" parentColumn="id" childColumn="season_plan_id" constraintName="magic_incidents_season_plan_id_fkey" ddl="FOREIGN KEY (season_plan_id) REFERENCES season_plans(id) ON DELETE RESTRICT" points="806,770;922,770" />
+    <edge id="database-core-erd:correction_actions:correction_actions_season_plan_id_fkey" from="season_plans" to="correction_actions" kind="fk" name="" fm="0..1" tm="0..*" parentColumn="id" childColumn="season_plan_id" constraintName="correction_actions_season_plan_id_fkey" ddl="FOREIGN KEY (season_plan_id) REFERENCES season_plans(id) ON DELETE RESTRICT" points="806,680;884,680;884,562;1473,562;1473,602" />
+    <edge id="database-core-erd:correction_actions:correction_actions_incident_plan_fk" from="magic_incidents" to="correction_actions" kind="fk" name="" fm="0..1" tm="0..*" parentColumn="id,season_plan_id" childColumn="magic_incident_id,season_plan_id" constraintName="correction_actions_incident_plan_fk" ddl="FOREIGN KEY (magic_incident_id, season_plan_id) REFERENCES magic_incidents(id, season_plan_id)" points="1222,692;1318,692" />
+    <edge id="database-core-erd:correction_actions:correction_actions_magic_incident_id_fkey" from="magic_incidents" to="correction_actions" kind="fk" name="" fm="0..1" tm="0..*" parentColumn="id" childColumn="magic_incident_id" constraintName="correction_actions_magic_incident_id_fkey" ddl="FOREIGN KEY (magic_incident_id) REFERENCES magic_incidents(id) ON DELETE CASCADE" points="1222,800;1318,800" />
+    <edge id="database-core-erd:ritual_sessions:ritual_sessions_season_plan_id_fkey" from="season_plans" to="ritual_sessions" kind="fk" name="" fm="1" tm="0..*" parentColumn="id" childColumn="season_plan_id" constraintName="ritual_sessions_season_plan_id_fkey" ddl="FOREIGN KEY (season_plan_id) REFERENCES season_plans(id) ON DELETE RESTRICT" points="806,922;856,922;856,1092;922,1092" />
+    <edge id="database-core-erd:climate_metrics:climate_metrics_season_plan_id_fkey" from="season_plans" to="climate_metrics" kind="fk" name="" fm="0..1" tm="0..*" parentColumn="id" childColumn="season_plan_id" constraintName="climate_metrics_season_plan_id_fkey" ddl="FOREIGN KEY (season_plan_id) REFERENCES season_plans(id) ON DELETE CASCADE" points="466,886;358,886" />
+    <edge id="database-core-erd:season_report_versions:season_report_versions_season_plan_id_fkey" from="season_plans" to="season_report_versions" kind="fk" name="" fm="1" tm="0..*" parentColumn="id" childColumn="season_plan_id" constraintName="season_report_versions_season_plan_id_fkey" ddl="FOREIGN KEY (season_plan_id) REFERENCES season_plans(id) ON DELETE RESTRICT" points="636,976;636,1030" />
+  </diagram>
+  <diagram id="database-core-physical" name="Physical · Основные таблицы PostgreSQL 14" kind="er" view="physical" notes="Жёлтый ключ — PK (первичный ключ); зелёная стрелка — FK (внешний ключ); U — уникальность столбца; N — допустим NULL.&#10;Показаны 14 внешних ключей в пределах схемы." width="2156" height="1482">
+    <node id="pollen_operations" name="pollen_operations" x="48" y="112" w="414" h="230">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="material_revision" type="bigint" ddl="material_revision bigint NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="payload" type="jsonb" ddl="payload jsonb NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="state" type="text" ddl="state text NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="receipt" type="jsonb" ddl="receipt jsonb" nullable="true" pk="false" unique="false" />
+      <column name="denial_field" type="text" ddl="denial_field text" nullable="true" pk="false" unique="false" />
+      <column name="created_at" type="timestamp with time zone" ddl="created_at timestamp with time zone NOT NULL" nullable="false" pk="false" unique="false" />
+    </node>
+    <node id="pollen_reservation_bindings" name="pollen_reservation_bindings" x="48" y="392" w="414" h="142">
+      <column name="reservation_id" type="uuid" ddl="reservation_id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="material_revision" type="bigint" ddl="material_revision bigint NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="request_operation_id" type="uuid" ddl="request_operation_id uuid NOT NULL" nullable="false" pk="false" unique="true" />
+    </node>
+    <node id="pollen_consumption_operations" name="pollen_consumption_operations" x="48" y="584" w="414" h="186">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="material_revision" type="bigint" ddl="material_revision bigint NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="intent" type="jsonb" ddl="intent jsonb NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="state" type="text" ddl="state text NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="receipt" type="jsonb" ddl="receipt jsonb" nullable="true" pk="false" unique="false" />
+    </node>
+    <node id="climate_metrics" name="climate_metrics" x="48" y="820" w="414" h="406">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid" nullable="true" pk="false" unique="false" />
+      <column name="metric_key" type="character varying(120)" ddl="metric_key character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="metric_value" type="numeric" ddl="metric_value numeric NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="unit" type="character varying(40)" ddl="unit character varying(40) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="source" type="character varying(120)" ddl="source character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="measured_at" type="timestamp with time zone" ddl="measured_at timestamp with time zone NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="received_at" type="timestamp with time zone" ddl="received_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="canonical" type="boolean" ddl="canonical boolean" nullable="true" pk="false" unique="false" />
+      <column name="source_event_id" type="text" ddl="source_event_id text" nullable="true" pk="false" unique="false" />
+      <column name="target_value" type="numeric" ddl="target_value numeric" nullable="true" pk="false" unique="false" />
+      <column name="tolerance" type="numeric" ddl="tolerance numeric" nullable="true" pk="false" unique="false" />
+      <column name="assessment_score" type="numeric" ddl="assessment_score numeric" nullable="true" pk="false" unique="false" />
+      <column name="assessment_deviating" type="boolean" ddl="assessment_deviating boolean" nullable="true" pk="false" unique="false" />
+      <column name="assessment_critical" type="boolean" ddl="assessment_critical boolean" nullable="true" pk="false" unique="false" />
+      <column name="recorded_transaction" type="xid8" ddl="recorded_transaction xid8 DEFAULT pg_current_xact_id()" nullable="true" pk="false" unique="false" />
+    </node>
+    <node id="season_plan_material_revisions" name="season_plan_material_revisions" x="570" y="372" w="464" h="120">
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="material_revision" type="bigint" ddl="material_revision bigint NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="snapshot" type="jsonb" ddl="snapshot jsonb NOT NULL" nullable="false" pk="false" unique="false" />
+    </node>
+    <node id="season_plans" name="season_plans" x="570" y="548" w="464" h="428">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_type" type="character varying(80)" ddl="season_type character varying(80) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="status" type="character varying(32)" ddl="status character varying(32) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="approval_comment" type="text" ddl="approval_comment text" nullable="true" pk="false" unique="false" />
+      <column name="natural_phenomenon_parameters" type="jsonb" ddl="natural_phenomenon_parameters jsonb NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="target_climate_metrics" type="jsonb" ddl="target_climate_metrics jsonb NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="created_by" type="character varying(120)" ddl="created_by character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="updated_by" type="character varying(120)" ddl="updated_by character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="created_at" type="timestamp with time zone" ddl="created_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="updated_at" type="timestamp with time zone" ddl="updated_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="approval_conditions" type="jsonb" ddl="approval_conditions jsonb NOT NULL DEFAULT '[]'::jsonb" nullable="false" pk="false" unique="false" />
+      <column name="execution_rules" type="jsonb" ddl="execution_rules jsonb" nullable="true" pk="false" unique="false" />
+      <column name="material_revision" type="bigint" ddl="material_revision bigint NOT NULL DEFAULT 0" nullable="false" pk="false" unique="false" />
+      <column name="material_revision_actor" type="text" ddl="material_revision_actor text NOT NULL DEFAULT 'system:migration'::text" nullable="false" pk="false" unique="false" />
+      <column name="material_revision_at" type="timestamp with time zone" ddl="material_revision_at timestamp with time zone NOT NULL DEFAULT clock_timestamp()" nullable="false" pk="false" unique="false" />
+      <column name="material_revision_reason" type="text" ddl="material_revision_reason text NOT NULL DEFAULT 'LEGACY_BASELINE'::text" nullable="false" pk="false" unique="false" />
+      <column name="edit_version" type="uuid" ddl="edit_version uuid NOT NULL DEFAULT gen_random_uuid()" nullable="false" pk="false" unique="false" />
+    </node>
+    <node id="season_report_versions" name="season_report_versions" x="570" y="1030" w="464" h="208">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="version" type="integer" ddl="version integer NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="title" type="text" ddl="title text NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="status" type="text" ddl="status text NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_type" type="text" ddl="season_type text NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="payload" type="jsonb" ddl="payload jsonb NOT NULL" nullable="false" pk="false" unique="false" />
+    </node>
+    <node id="magic_tasks" name="magic_tasks" x="1150" y="112" w="432" h="340">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="title" type="character varying(240)" ddl="title character varying(240) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="description" type="text" ddl="description text" nullable="true" pk="false" unique="false" />
+      <column name="required_talent" type="character varying(120)" ddl="required_talent character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="starts_at" type="timestamp with time zone" ddl="starts_at timestamp with time zone NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="ends_at" type="timestamp with time zone" ddl="ends_at timestamp with time zone NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="status" type="character varying(32)" ddl="status character varying(32) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="created_by" type="character varying(120)" ddl="created_by character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="updated_by" type="character varying(120)" ddl="updated_by character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="created_at" type="timestamp with time zone" ddl="created_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="updated_at" type="timestamp with time zone" ddl="updated_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="category" type="text" ddl="category text" nullable="true" pk="false" unique="false" />
+    </node>
+    <node id="magic_incidents" name="magic_incidents" x="1150" y="588" w="432" h="362">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="severity" type="character varying(32)" ddl="severity character varying(32) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="status" type="character varying(32)" ddl="status character varying(32) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="title" type="character varying(240)" ddl="title character varying(240)" nullable="true" pk="false" unique="false" />
+      <column name="description" type="text" ddl="description text" nullable="true" pk="false" unique="false" />
+      <column name="opened_by" type="character varying(120)" ddl="opened_by character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="closed_by" type="character varying(120)" ddl="closed_by character varying(120)" nullable="true" pk="false" unique="false" />
+      <column name="opened_at" type="timestamp with time zone" ddl="opened_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="closed_at" type="timestamp with time zone" ddl="closed_at timestamp with time zone" nullable="true" pk="false" unique="false" />
+      <column name="canonical" type="boolean" ddl="canonical boolean" nullable="true" pk="false" unique="false" />
+      <column name="incident_type" type="text" ddl="incident_type text" nullable="true" pk="false" unique="false" />
+      <column name="cause" type="text" ddl="cause text" nullable="true" pk="false" unique="false" />
+      <column name="consequences" type="text" ddl="consequences text" nullable="true" pk="false" unique="false" />
+    </node>
+    <node id="ritual_sessions" name="ritual_sessions" x="1150" y="998" w="432" h="384">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="validation_status" type="character varying(32)" ddl="validation_status character varying(32) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="validation_result" type="jsonb" ddl="validation_result jsonb NOT NULL DEFAULT '{}'::jsonb" nullable="false" pk="false" unique="false" />
+      <column name="started_at" type="timestamp with time zone" ddl="started_at timestamp with time zone" nullable="true" pk="false" unique="false" />
+      <column name="completed_at" type="timestamp with time zone" ddl="completed_at timestamp with time zone" nullable="true" pk="false" unique="false" />
+      <column name="created_at" type="timestamp with time zone" ddl="created_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="canonical" type="boolean" ddl="canonical boolean" nullable="true" pk="false" unique="false" />
+      <column name="attempt" type="integer" ddl="attempt integer" nullable="true" pk="false" unique="false" />
+      <column name="starter" type="text" ddl="starter text" nullable="true" pk="false" unique="false" />
+      <column name="result" type="text" ddl="result text" nullable="true" pk="false" unique="false" />
+      <column name="failure_code" type="text" ddl="failure_code text" nullable="true" pk="false" unique="false" />
+      <column name="failure_message" type="text" ddl="failure_message text" nullable="true" pk="false" unique="false" />
+      <column name="participants_sealed" type="boolean" ddl="participants_sealed boolean NOT NULL DEFAULT false" nullable="false" pk="false" unique="false" />
+      <column name="recorded_transaction" type="xid8" ddl="recorded_transaction xid8 DEFAULT pg_current_xact_id()" nullable="true" pk="false" unique="false" />
+    </node>
+    <node id="work_participants" name="work_participants" x="1678" y="112" w="430" h="98">
+      <column name="id" type="text" ddl="id text NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="display_name" type="text" ddl="display_name text NOT NULL" nullable="false" pk="false" unique="false" />
+    </node>
+    <node id="fairy_assignments" name="fairy_assignments" x="1678" y="248" w="430" h="296">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="magic_task_id" type="uuid" ddl="magic_task_id uuid NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="fairy_id" type="character varying(120)" ddl="fairy_id character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="role" type="character varying(120)" ddl="role character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="talent" type="character varying(120)" ddl="talent character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="status" type="character varying(32)" ddl="status character varying(32) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="created_by" type="character varying(120)" ddl="created_by character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="updated_by" type="character varying(120)" ddl="updated_by character varying(120) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="created_at" type="timestamp with time zone" ddl="created_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="updated_at" type="timestamp with time zone" ddl="updated_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="confirmed_at" type="timestamp with time zone" ddl="confirmed_at timestamp with time zone" nullable="true" pk="false" unique="false" />
+    </node>
+    <node id="correction_actions" name="correction_actions" x="1678" y="602" w="430" h="384">
+      <column name="id" type="uuid" ddl="id uuid NOT NULL" nullable="false" pk="true" unique="false" />
+      <column name="magic_incident_id" type="uuid" ddl="magic_incident_id uuid" nullable="true" pk="false" unique="false" />
+      <column name="action_type" type="character varying(120)" ddl="action_type character varying(120)" nullable="true" pk="false" unique="false" />
+      <column name="description" type="text" ddl="description text NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="status" type="character varying(32)" ddl="status character varying(32) NOT NULL" nullable="false" pk="false" unique="false" />
+      <column name="assigned_to" type="character varying(120)" ddl="assigned_to character varying(120)" nullable="true" pk="false" unique="false" />
+      <column name="due_at" type="timestamp with time zone" ddl="due_at timestamp with time zone" nullable="true" pk="false" unique="false" />
+      <column name="completed_at" type="timestamp with time zone" ddl="completed_at timestamp with time zone" nullable="true" pk="false" unique="false" />
+      <column name="created_by" type="character varying(120)" ddl="created_by character varying(120)" nullable="true" pk="false" unique="false" />
+      <column name="created_at" type="timestamp with time zone" ddl="created_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="updated_at" type="timestamp with time zone" ddl="updated_at timestamp with time zone NOT NULL DEFAULT now()" nullable="false" pk="false" unique="false" />
+      <column name="canonical" type="boolean" ddl="canonical boolean" nullable="true" pk="false" unique="false" />
+      <column name="season_plan_id" type="uuid" ddl="season_plan_id uuid" nullable="true" pk="false" unique="false" />
+      <column name="deduplication_key" type="text" ddl="deduplication_key text" nullable="true" pk="false" unique="false" />
+      <column name="cancellation_reason" type="text" ddl="cancellation_reason text" nullable="true" pk="false" unique="false" />
+    </node>
+    <edge id="database-core-physical:season_plan_material_revisions:season_plan_material_revisions_season_plan_id_fkey" from="season_plans" to="season_plan_material_revisions" kind="fk" name="" fm="1" tm="0..*" parentColumn="id" childColumn="season_plan_id" constraintName="season_plan_material_revisions_season_plan_id_fkey" ddl="FOREIGN KEY (season_plan_id) REFERENCES season_plans(id)" points="802,548;802,492" />
+    <edge id="database-core-physical:pollen_operations:pollen_operations_season_plan_id_material_revision_fkey" from="season_plan_material_revisions" to="pollen_operations" kind="fk" name="" fm="1" tm="0..*" parentColumn="season_plan_id,material_revision" childColumn="season_plan_id,material_revision" constraintName="pollen_operations_season_plan_id_material_revision_fkey" ddl="FOREIGN KEY (season_plan_id, material_revision) REFERENCES season_plan_material_revisions(season_plan_id, material_revision)" points="570,402;514,402;514,290;462,290" />
+    <edge id="database-core-physical:pollen_reservation_bindings:pollen_reservation_bindings_season_plan_id_material_revisi_fkey" from="season_plan_material_revisions" to="pollen_reservation_bindings" kind="fk" name="" fm="1" tm="0..*" parentColumn="season_plan_id,material_revision" childColumn="season_plan_id,material_revision" constraintName="pollen_reservation_bindings_season_plan_id_material_revisi_fkey" ddl="FOREIGN KEY (season_plan_id, material_revision) REFERENCES season_plan_material_revisions(season_plan_id, material_revision)" points="570,444;462,444" />
+    <edge id="database-core-physical:pollen_consumption_operations:pollen_consumption_operations_season_plan_id_material_revi_fkey" from="season_plan_material_revisions" to="pollen_consumption_operations" kind="fk" name="" fm="1" tm="0..*" parentColumn="season_plan_id,material_revision" childColumn="season_plan_id,material_revision" constraintName="pollen_consumption_operations_season_plan_id_material_revi_fkey" ddl="FOREIGN KEY (season_plan_id, material_revision) REFERENCES season_plan_material_revisions(season_plan_id, material_revision)" points="570,468;514,468;514,652;462,652" />
+    <edge id="database-core-physical:pollen_reservation_bindings:pollen_reservation_bindings_request_operation_id_fkey" from="pollen_operations" to="pollen_reservation_bindings" kind="fk" name="" fm="1" tm="0..1" parentColumn="id" childColumn="request_operation_id" constraintName="pollen_reservation_bindings_request_operation_id_fkey" ddl="FOREIGN KEY (request_operation_id) REFERENCES pollen_operations(id)" points="255,342;255,392" />
+    <edge id="database-core-physical:magic_tasks:magic_tasks_season_plan_id_fkey" from="season_plans" to="magic_tasks" kind="fk" name="" fm="1" tm="0..*" parentColumn="id" childColumn="season_plan_id" constraintName="magic_tasks_season_plan_id_fkey" ddl="FOREIGN KEY (season_plan_id) REFERENCES season_plans(id) ON DELETE CASCADE" points="1034,614;1072,614;1072,370;1150,370" />
+    <edge id="database-core-physical:fairy_assignments:fairy_assignments_magic_task_id_fkey" from="magic_tasks" to="fairy_assignments" kind="fk" name="" fm="1" tm="0..*" parentColumn="id" childColumn="magic_task_id" constraintName="fairy_assignments_magic_task_id_fkey" ddl="FOREIGN KEY (magic_task_id) REFERENCES magic_tasks(id) ON DELETE CASCADE" points="1582,342;1678,342" />
+    <edge id="database-core-physical:magic_incidents:magic_incidents_season_plan_id_fkey" from="season_plans" to="magic_incidents" kind="fk" name="" fm="1" tm="0..*" parentColumn="id" childColumn="season_plan_id" constraintName="magic_incidents_season_plan_id_fkey" ddl="FOREIGN KEY (season_plan_id) REFERENCES season_plans(id) ON DELETE RESTRICT" points="1034,770;1150,770" />
+    <edge id="database-core-physical:correction_actions:correction_actions_season_plan_id_fkey" from="season_plans" to="correction_actions" kind="fk" name="" fm="0..1" tm="0..*" parentColumn="id" childColumn="season_plan_id" constraintName="correction_actions_season_plan_id_fkey" ddl="FOREIGN KEY (season_plan_id) REFERENCES season_plans(id) ON DELETE RESTRICT" points="1034,680;1112,680;1112,562;1893,562;1893,602" />
+    <edge id="database-core-physical:correction_actions:correction_actions_incident_plan_fk" from="magic_incidents" to="correction_actions" kind="fk" name="" fm="0..1" tm="0..*" parentColumn="id,season_plan_id" childColumn="magic_incident_id,season_plan_id" constraintName="correction_actions_incident_plan_fk" ddl="FOREIGN KEY (magic_incident_id, season_plan_id) REFERENCES magic_incidents(id, season_plan_id)" points="1582,692;1678,692" />
+    <edge id="database-core-physical:correction_actions:correction_actions_magic_incident_id_fkey" from="magic_incidents" to="correction_actions" kind="fk" name="" fm="0..1" tm="0..*" parentColumn="id" childColumn="magic_incident_id" constraintName="correction_actions_magic_incident_id_fkey" ddl="FOREIGN KEY (magic_incident_id) REFERENCES magic_incidents(id) ON DELETE CASCADE" points="1582,800;1678,800" />
+    <edge id="database-core-physical:ritual_sessions:ritual_sessions_season_plan_id_fkey" from="season_plans" to="ritual_sessions" kind="fk" name="" fm="1" tm="0..*" parentColumn="id" childColumn="season_plan_id" constraintName="ritual_sessions_season_plan_id_fkey" ddl="FOREIGN KEY (season_plan_id) REFERENCES season_plans(id) ON DELETE RESTRICT" points="1034,922;1084,922;1084,1092;1150,1092" />
+    <edge id="database-core-physical:climate_metrics:climate_metrics_season_plan_id_fkey" from="season_plans" to="climate_metrics" kind="fk" name="" fm="0..1" tm="0..*" parentColumn="id" childColumn="season_plan_id" constraintName="climate_metrics_season_plan_id_fkey" ddl="FOREIGN KEY (season_plan_id) REFERENCES season_plans(id) ON DELETE CASCADE" points="570,886;462,886" />
+    <edge id="database-core-physical:season_report_versions:season_report_versions_season_plan_id_fkey" from="season_plans" to="season_report_versions" kind="fk" name="" fm="1" tm="0..*" parentColumn="id" childColumn="season_plan_id" constraintName="season_report_versions_season_plan_id_fkey" ddl="FOREIGN KEY (season_plan_id) REFERENCES season_plans(id) ON DELETE RESTRICT" points="802,976;802,1030" />
+  </diagram>
+</project>

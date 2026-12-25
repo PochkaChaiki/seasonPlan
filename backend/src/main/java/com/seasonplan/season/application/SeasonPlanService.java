@@ -347,9 +347,26 @@ public class SeasonPlanService implements com.seasonplan.season.api.ReservationR
 
   /** Reviews the history. */
   public List<AuditLogEntry> reviewHistory(UUID id, CurrentActor actor) {
-    SeasonPlan plan = get(id);
-    LifecycleAccessPolicy.requireReviewHistory(actor, plan.createdBy());
+    requireHistoryAccess(id, actor);
     return audit.entriesFor(id);
+  }
+
+  /** Returns material evidence for a caller with review history access. */
+  public List<com.seasonplan.season.domain.MaterialRevision> materialHistory(
+      UUID id, CurrentActor actor) {
+    requireHistoryAccess(id, actor);
+    return plans.materialHistory(id);
+  }
+
+  private void requireHistoryAccess(UUID id, CurrentActor actor) {
+    String creator =
+        plans
+            .findHistoryCreator(id)
+            .orElseThrow(
+                () ->
+                    new com.seasonplan.shared.application.NotFoundException(
+                        "season plan not found: " + id));
+    LifecycleAccessPolicy.requireReviewHistory(actor, creator);
   }
 
   /** Calculates the checklist. */

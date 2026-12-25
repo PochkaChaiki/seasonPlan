@@ -25,6 +25,11 @@ public final class PollenResourceEvidenceSource implements ResourceEvidenceSourc
     return pollen.findAuthoritativeConfirmedBySeasonPlanId(planId).map(this::facts);
   }
 
+  @Override
+  public Optional<Boolean> draftDeletionClearance(UUID planId) {
+    return pollen.draftDeletionClearance(planId);
+  }
+
   private Reservation facts(ReservationFacts source) {
     return new Reservation(
         source.id(),

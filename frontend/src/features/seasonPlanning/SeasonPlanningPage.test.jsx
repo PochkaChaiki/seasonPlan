@@ -1,10 +1,11 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { lifecycleApi } from '../../api/lifecycleApi.js';
+import { lifecycleApi, setCsrfToken } from '../../api/lifecycleApi.js';
 import SeasonPlanningPage from './SeasonPlanningPage.jsx';
+import { readFileSync } from 'node:fs';
 
 const actor = { id: 'planner', roles: ['FAIRY_PLANNER'] };
 const interval = { start: '2027-03-01T09:00:00', end: '2027-03-05T18:00:00' };
@@ -22,15 +23,17 @@ const draft = {
 function revision(materialSchedule = schedule) {
   return { seasonPlanId: 'draft', stamp: { number: 2, reason: 'EDIT', actorId: 'planner', capturedAt: '2026-01-01T00:00:00Z' }, material: { ...draft, schedule: materialSchedule } };
 }
-function mockApi({ plan = draft, history = [revision()], patch, create, submit, preview, templates, copy } = {}) {
+function mockApi({ plan = draft, history = [revision()], patch, create, submit, preview, templates, copy, deletion } = {}) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
     const path = String(url).replace('/api', '');
     if (path === '/season-plans/draft' && options.method === 'GET') return Response.json(plan, { headers: { ETag: '"original"' } });
     if (path === '/season-plans/draft/material-history') return history instanceof Response ? history.clone() : Response.json(history);
+    if (path === '/season-plans/draft' && options.method === 'DELETE') return deletion ?? new Response(null, { status: 204 });
     if (options.method === 'PATCH') return patch ?? Response.json(plan, { headers: { ETag: '"updated"' } });
     if (path === '/season-plans' && options.method === 'POST') return create ?? Response.json(draft, { headers: { ETag: '"created"' } });
     if (path.endsWith('/submit')) return submit ?? Response.json({ ...draft, status: 'SUBMITTED' });
-    if (path === '/reference/calendar-validations') return Response.json(preview ?? { evidence: { ruleVersion: 'calendar-v1', findings: ['window is closed'] } });
+    if (path === '/reference/calendar-preview') return preview instanceof Response ? preview.clone()
+      : Response.json(preview ?? { source: 'MOCK', findings: ['window is closed'] });
     if (path === '/season-plans/template-search') return templates ?? Response.json({ policyVersion: 'similarity-v1', candidates: [{ archivedPlanId: 'archive', parameters: { ...draft, schedule } }] });
     if (path === '/season-plans/archive/copy-draft') return copy ?? Response.json(draft, { headers: { ETag: '"copy"' } });
     return Response.json({ message: `Unexpected request ${path}` }, { status: 404 });
@@ -38,6 +41,7 @@ function mockApi({ plan = draft, history = [revision()], patch, create, submit, 
 }
 function renderPage(path = '/season-plans/new', currentActor = actor) {
   return render(<MemoryRouter initialEntries={[path]}><Routes>
+    <Route path="/" element={<h1>Управление сезонами</h1>} />
     <Route path="/season-plans/new" element={<SeasonPlanningPage currentActor={currentActor} />} />
     <Route path="/season-plans/:id/edit" element={<SeasonPlanningPage currentActor={currentActor} />} />
   </Routes></MemoryRouter>);
@@ -48,7 +52,7 @@ const requests = (fetch, method) => fetch.mock.calls.filter(([, options]) => opt
 
 describe('SeasonPlanningPage', () => {
   beforeEach(() => { sessionStorage.clear(); vi.restoreAllMocks(); });
-  afterEach(cleanup);
+  afterEach(() => { cleanup(); setCsrfToken(null); });
 
   it('starts new without reading prior-account cached plans or fetching them', async () => {
     sessionStorage.setItem('seasonPlan.workflow', JSON.stringify({ latestPlan: { ...draft, targetTerritories: ['PRIVATE OLD ACCOUNT'] } }));
@@ -185,14 +189,14 @@ describe('SeasonPlanningPage', () => {
   });
 
   it('starts in Russian and explains a calendar rejection without showing technical evidence', async () => {
-    const fetch = mockApi({ preview: { evidence: { ruleVersion: 'calendar-v1', findings: ['natural calendar rules reject this season plan'] } } });
+    const fetch = mockApi({ preview: { source: 'PROVIDER', findings: ['natural calendar rules reject this season plan'] } });
     renderPage();
     const user = userEvent.setup();
     expect(screen.getByLabelText('Целевые территории')).toHaveValue('Северный лес, Центральная долина');
     await user.click(button('Проверить календарь'));
     expect(await screen.findByText('Календарь отклонил план. Проверьте даты и параметры явлений.')).toBeInTheDocument();
     expect(screen.queryByText(/calendar-v1|natural calendar/)).not.toBeInTheDocument();
-    expect(requests(fetch, 'POST').map(([url]) => url)).toEqual(['/api/reference/calendar-validations']);
+    expect(requests(fetch, 'POST').map(([url]) => url)).toEqual(['/api/reference/calendar-preview']);
   });
 
   it('saves after removing added rows without changing the remaining period or metrics', async () => {
@@ -337,8 +341,204 @@ describe('SeasonPlanningPage', () => {
     renderPage();
     await userEvent.click(button('Проверить календарь'));
     expect(await screen.findByText('Календарь нашёл ограничения. Проверьте окна проведения и повторите проверку.')).toBeInTheDocument();
-    expect(requests(fetch, 'POST').map(([url]) => url)).toEqual(['/api/reference/calendar-validations']);
+    expect(requests(fetch, 'POST').map(([url]) => url)).toEqual(['/api/reference/calendar-preview']);
     expect(button('Отправить на согласование')).toBeDisabled();
+  });
+
+
+  it('explains reload, reports unchanged, and installs an updated snapshot and ETag', async () => {
+    const fetch = mockApi();
+    const user = userEvent.setup();
+    renderPage('/season-plans/draft/edit');
+    await screen.findByDisplayValue('Original');
+    const reload = button('Перечитать план');
+    expect(reload).toHaveAccessibleDescription(/с сервера/);
+    await user.click(reload);
+    expect(await screen.findByText('План на сервере не изменился.')).toBeInTheDocument();
+    const newer = { ...draft, targetTerritories: ['Новый лес'] };
+    fetch.mockResolvedValueOnce(Response.json(newer, { headers: { ETag: '"newer"' } }))
+      .mockResolvedValueOnce(Response.json([{ ...revision(), material: { ...newer, schedule } }]))
+      .mockResolvedValueOnce(Response.json(newer, { headers: { ETag: '"newer"' } }));
+    await user.click(reload);
+    expect(await screen.findByText('Загружена актуальная версия плана.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Целевые территории')).toHaveValue('Новый лес');
+    await user.click(button('Обновить текущий черновик'));
+    expect(requests(fetch, 'PATCH')[0][1].headers['If-Match']).toBe('"newer"');
+  });
+
+  it('confirms reload even for an incomplete date; cancels silently and keeps all edits until a successful read', async () => {
+    const fetch = mockApi();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    const user = userEvent.setup();
+    renderPage('/season-plans/draft/edit');
+    await screen.findByDisplayValue('Original');
+    const dateField = () => date('Окно запуска', 'Начало');
+    await user.clear(dateField());
+    expect(button('Удалить черновик')).toBeDisabled();
+    const reload = button('Перечитать план');
+    const calls = fetch.mock.calls.length;
+    await user.click(reload);
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/несохранённые изменения/i));
+    expect(fetch.mock.calls).toHaveLength(calls);
+    expect(dateField()).toHaveValue('');
+    await user.click(button('Добавить окно'));
+    fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await user.click(reload);
+    expect(await screen.findByText('Не удалось перечитать план. Правки остались в форме.')).toHaveAttribute('role', 'alert');
+    expect(dateField()).toHaveValue('');
+    expect(screen.getByRole('group', { name: 'Окно 2' })).toBeInTheDocument();
+    await user.click(reload);
+    expect(await screen.findByText('План перечитан. Несохранённые изменения отброшены.')).toBeInTheDocument();
+    expect(dateField()).toHaveValue('01.03.2027');
+    expect(screen.queryByRole('group', { name: 'Окно 2' })).not.toBeInTheDocument();
+    expect(button('Удалить черновик')).toBeEnabled();
+  });
+
+  it.each([
+    [{ source: 'MOCK', findings: [] }, 'Источник: учебный календарь (имитация).', 'Календарных ограничений не найдено.'],
+    [{ source: 'PROVIDER', findings: ['raw finding'] }, 'Источник: поставщик Природного календаря.', /Календарь нашёл ограничения/],
+    [{ source: 'unknown', findings: [] }, null, /Результат проверки недоступен/],
+    [new Response(JSON.stringify({ code: 'REFERENCE_UNAVAILABLE', capability: 'calendar-freshness' }), { status: 503 }), null, /Результат проверки недоступен/]
+  ])('renders calendar source and a distinct outcome without presenting approval', async (preview, source, outcome) => {
+    const fetch = mockApi({ preview });
+    const user = userEvent.setup();
+    renderPage('/season-plans/draft/edit');
+    await screen.findByDisplayValue('Original');
+    await user.click(button('Проверить календарь'));
+    expect(await screen.findByText(outcome)).toBeInTheDocument();
+    if (source) expect(screen.getByText(source)).toBeInTheDocument();
+    expect(screen.getByText(/не заменяет проверку при сохранении и отправке/)).toBeInTheDocument();
+    expect(screen.queryByText(/raw finding|calendar-freshness|REFERENCE_UNAVAILABLE/)).not.toBeInTheDocument();
+    expect(requests(fetch, 'POST')).toHaveLength(1);
+    expect(button('Отправить на согласование')).toBeEnabled();
+  });
+
+  it.each(['date', 'reload', 'save', 'submit'])('ignores a pending preview after %s', async transition => {
+    const fetch = mockApi();
+    const user = userEvent.setup();
+    renderPage('/season-plans/draft/edit');
+    await screen.findByDisplayValue('Original');
+    const pending = Promise.withResolvers();
+    fetch.mockReturnValueOnce(pending.promise);
+    await user.click(button('Проверить календарь'));
+    expect(button('Проверить календарь')).toBeDisabled();
+    if (transition === 'date') await user.clear(date('Окно запуска', 'Начало'));
+    else await user.click(button({ reload: 'Перечитать план', save: 'Обновить текущий черновик', submit: 'Отправить на согласование' }[transition]));
+    await act(async () => pending.resolve(Response.json({ source: 'MOCK', findings: [] })));
+    expect(screen.queryByText('Календарных ограничений не найдено.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/учебный календарь/)).not.toBeInTheDocument();
+  });
+
+  it('keeps unsaved edits after a stale save and lets the planner cancel the recovery read', async () => {
+    const fetch = mockApi({ patch: Response.json({ code: 'PLAN_EDIT_TOKEN_STALE' }, { status: 412 }) });
+    const user = userEvent.setup();
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    renderPage('/season-plans/draft/edit');
+    await screen.findByDisplayValue('Original');
+    const territory = screen.getByLabelText('Целевые территории');
+    await user.type(territory, ', Долина');
+    await user.click(button('Обновить текущий черновик'));
+    await screen.findByText(/План изменён на сервере/);
+    expect(territory).toHaveValue('Original, Долина');
+    const calls = fetch.mock.calls.length;
+    await user.click(button('Перечитать план'));
+    expect(fetch.mock.calls).toHaveLength(calls);
+    expect(territory).toHaveValue('Original, Долина');
+    await user.click(button('Перечитать план'));
+    expect(await screen.findByText('План перечитан. Несохранённые изменения отброшены.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Целевые территории')).toHaveValue('Original');
+    expect(requests(fetch, 'PATCH')).toHaveLength(1);
+  });
+
+  it('does not replace a new preview or its field state with an older failed preview', async () => {
+    const fetch = mockApi({ preview: { source: 'MOCK', findings: [] } });
+    const user = userEvent.setup();
+    renderPage('/season-plans/draft/edit');
+    await screen.findByDisplayValue('Original');
+    const pending = Promise.withResolvers();
+    fetch.mockReturnValueOnce(pending.promise);
+    await user.click(button('Проверить календарь'));
+    await user.type(screen.getByLabelText('Целевые территории'), ', Долина');
+    await user.click(button('Проверить календарь'));
+    expect(await screen.findByText('Календарных ограничений не найдено.')).toBeInTheDocument();
+    await act(async () => pending.resolve(Response.json({ errors: { targetTerritories: ['old issue'] } }, { status: 400 })));
+    expect(screen.getByText('Календарных ограничений не найдено.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Целевые территории')).not.toHaveAttribute('aria-invalid');
+    expect(requests(fetch, 'POST')).toHaveLength(2);
+  });
+
+  it('separates destructive deletion from save, cancels without requests, and uses one snapshot DELETE before leaving', async () => {
+    const fetch = mockApi({ plan: { ...draft, approvalComment: 'Верните уточнённый план' } });
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    setCsrfToken('synthetic-csrf');
+    renderPage('/season-plans/draft/edit');
+    await screen.findByDisplayValue('Original');
+    const remove = button('Удалить черновик');
+    expect(remove.closest('form')).toBeNull();
+    expect(remove).toHaveAccessibleDescription(/исчезнет из списка/);
+    const calls = fetch.mock.calls.length;
+    await user.click(remove);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls).toHaveLength(calls);
+    const pending = Promise.withResolvers();
+    fetch.mockReturnValueOnce(pending.promise);
+    await user.dblClick(remove);
+    expect(remove).toBeDisabled();
+    expect(requests(fetch, 'DELETE')).toEqual([['/api/season-plans/draft', expect.objectContaining({
+      body: undefined, credentials: 'include', headers: expect.objectContaining({ 'If-Match': '"original"', 'X-XSRF-TOKEN': 'synthetic-csrf' })
+    })]]);
+    await act(async () => pending.resolve(new Response(null, { status: 204 })));
+    expect(await screen.findByRole('heading', { name: 'Управление сезонами' })).toBeInTheDocument();
+  });
+
+  it.each([{ status: 'SUBMITTED' }, { createdBy: 'other' }])('does not expose deletion on a non-owned or non-draft plan', async fields => {
+    mockApi({ plan: { ...draft, ...fields } });
+    renderPage('/season-plans/draft/edit');
+    await screen.findByDisplayValue('Original');
+    expect(screen.queryByRole('button', { name: 'Удалить черновик' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [409, 'PLAN_DELETE_POLLEN_PENDING', /сверьте состояние запроса/],
+    [409, 'PLAN_DELETE_POLLEN_ACTIVE', /закройте действующий резерв/],
+    [409, 'PLAN_DELETE_DEPENDENCIES_ACTIVE', /завершите связанные работы/],
+    [409, 'PLAN_DELETE_NOT_DRAFT', /Удалить можно только черновик/],
+    [503, 'PLAN_DELETE_EVIDENCE_UNAVAILABLE', /Повторите попытку позже/],
+    [412, 'PLAN_EDIT_TOKEN_STALE', /Перечитайте план/],
+    [404, undefined, /планов и проверьте список/]
+  ])('preserves the editor and gives a next step after a refused delete (%s %s)', async (status, code, instruction) => {
+    const fetch = mockApi({ deletion: Response.json({ code, message: 'raw backend error' }, { status }) });
+    const user = userEvent.setup();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPage('/season-plans/draft/edit');
+    await screen.findByDisplayValue('Original');
+    await user.click(button('Удалить черновик'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(instruction);
+    expect(screen.queryByText('raw backend error')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Целевые территории')).toHaveValue('Original');
+    expect(requests(fetch, 'DELETE')).toHaveLength(1);
+    if (status === 412) {
+      expect(button('Удалить черновик')).toBeDisabled();
+      await user.click(button('Перечитать план'));
+      await waitFor(() => expect(button('Удалить черновик')).toBeEnabled());
+    }
+  });
+
+  it('styles destructive controls as a separate wrapping-safe section', async () => {
+    mockApi();
+    renderPage('/season-plans/draft/edit');
+    await screen.findByDisplayValue('Original');
+    const sheet = document.createElement('style');
+    sheet.textContent = readFileSync('src/features/seasonPlanning/seasonPlanning.css', 'utf8');
+    document.head.append(sheet);
+    try {
+      const remove = button('Удалить черновик');
+      const region = within(screen.getByRole('region', { name: 'Удаление черновика' }));
+      expect(region.getByRole('button')).toBe(remove);
+      expect(getComputedStyle(remove).whiteSpace).toBe('normal');
+      expect(getComputedStyle(remove).borderTopColor).toBe('rgb(158, 63, 54)');
+    } finally { sheet.remove(); }
   });
 
   it('searches archived templates and copies only through the server copy command', async () => {

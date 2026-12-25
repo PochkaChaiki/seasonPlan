@@ -155,7 +155,7 @@ class PollenServiceCompositionTest {
               assertThat(plans.calculateChecklist(plan.id())).doesNotContainKey("pollen-confirmed");
               verify(jdbc, times(6))
                   .queryForObject(
-                      "select id from season_plans where id = ? for update",
+                      "select id from season_plans where id = ? and deleted_at is null for update",
                       java.util.UUID.class,
                       plan.id());
               verifyNoMoreInteractions(jdbc);

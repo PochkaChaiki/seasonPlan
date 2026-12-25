@@ -32,7 +32,9 @@ public final class JdbcCommandTransaction implements CommandTransaction {
         status -> {
           try {
             jdbc.queryForObject(
-                "select id from season_plans where id = ? for update", UUID.class, seasonPlanId);
+                "select id from season_plans where id = ? and deleted_at is null for update",
+                UUID.class,
+                seasonPlanId);
           } catch (org.springframework.dao.EmptyResultDataAccessException missing) {
             throw new com.seasonplan.shared.application.NotFoundException(
                 "season plan not found: " + seasonPlanId);

@@ -66,3 +66,20 @@
 .planning-template { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
 .planning-work .note { padding: 0.6rem 0.8rem; border-radius: 0.5rem; }
 .planning-form .sp-date-endpoints { max-inline-size: 33rem; }
+
+.planning-work .planning-delete {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+  border-color: #e0b8b8;
+}
+
+.planning-work .planning-delete-button {
+  justify-self: start;
+  max-inline-size: 100%;
+  white-space: normal;
+  color: #8d291f;
+  border-color: #9e3f36;
+}
+
+.planning-work .planning-delete-button:hover:not(:disabled) { background: #faecec; }

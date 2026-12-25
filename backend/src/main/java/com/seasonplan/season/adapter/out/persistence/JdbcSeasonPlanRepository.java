@@ -50,7 +50,14 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
   @Override
   @Transactional
   public SeasonPlan save(SeasonPlan plan) {
-    jdbc.queryForList("select id from season_plans where id = ? for update", plan.id());
+    if (jdbc.queryForList(
+            "select deleted_at is not null from season_plans where id = ? for update",
+            Boolean.class,
+            plan.id())
+        .contains(Boolean.TRUE)) {
+      throw new com.seasonplan.shared.application.NotFoundException(
+          "season plan not found: " + plan.id());
+    }
     lockSeasonWindows();
     var history = materialHistory(plan.id());
     var revision = plan.currentMaterialRevision();
@@ -195,7 +202,8 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Optional<SeasonPlan> findById(UUID id) {
     List<SeasonPlan> plans =
-        jdbc.query("select * from season_plans where id = ?", this::mapPlan, id);
+        jdbc.query(
+            "select * from season_plans where id = ? and deleted_at is null", this::mapPlan, id);
     if (plans.isEmpty()) {
       return Optional.empty();
     }
@@ -246,12 +254,20 @@ public class JdbcSeasonPlanRepository implements SeasonPlanRepository {
   public List<SeasonPlan> findAll() {
     return jdbc
         .query(
-            "select id from season_plans order by updated_at desc",
+            "select id from season_plans where deleted_at is null order by updated_at desc",
             (rs, rowNum) -> rs.getObject("id", UUID.class))
         .stream()
         .map(this::findById)
         .flatMap(Optional::stream)
         .toList();
+  }
+
+  @Override
+  public Optional<String> findHistoryCreator(UUID id) {
+    return jdbc
+        .queryForList("select created_by from season_plans where id = ?", String.class, id)
+        .stream()
+        .findFirst();
   }
 
   @Override

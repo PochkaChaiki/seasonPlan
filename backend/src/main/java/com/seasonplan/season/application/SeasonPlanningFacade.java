@@ -88,9 +88,7 @@ public final class SeasonPlanningFacade implements SeasonPlanning {
   @Override
   public List<com.seasonplan.season.domain.MaterialRevision> materialHistory(
       UUID id, CurrentActor actor) {
-    com.seasonplan.identity.api.LifecycleAccessPolicy.requireReviewHistory(
-        actor, queries.get(id).createdBy());
-    return queries.materialHistory(id);
+    return List.copyOf(service.materialHistory(id, actor));
   }
 
   @Override

@@ -3,7 +3,7 @@ import { DateCalendar } from './DateCalendar.jsx';
 import { compareDateTimes, editDateTime, formatOffset, localToday, readDateTime, readManualDay } from './dateTime.js';
 import './dateTime.css';
 
-function useDateDraft(value, kind, offset, required, onChange) {
+function useDateDraft(value, kind, offset, required, onChange, onDraftChange) {
   const [stored, setStored] = useState(null);
   const source = readDateTime(value, kind);
   const draft = stored?.value === value && stored.kind === kind ? stored : source;
@@ -15,6 +15,7 @@ function useDateDraft(value, kind, offset, required, onChange) {
     const result = editDateTime(next, { value, kind, offset, required });
     const nextValue = result.error ? value : result.value;
     setStored({ ...next, kind, value: nextValue });
+    onDraftChange?.(Boolean(result.error));
     if (nextValue !== value) onChange(nextValue);
   }
 
@@ -115,12 +116,14 @@ export function DateTimeField({ label, value = '', onChange, kind = 'local', off
   return <DateControl {...{ label, start: draft, kind, required, disabled, invalid }} />;
 }
 
-/** Supply start/end strings; pass required for a closed period. */
+/** Supply start/end strings; onDraftChange reports whether an endpoint edit is not representable on the wire. */
 export function DateTimePeriod({ label, value, onChange, kind = 'local', offset, required, disabled, invalid,
-  startLabel = 'Начало', endLabel = 'Конец' }) {
+  startLabel = 'Начало', endLabel = 'Конец', onDraftChange }) {
   const startValue = value?.start ?? '';
   const endValue = value?.end ?? '';
-  const start = useDateDraft(startValue, kind, offset, required, next => onChange({ ...value, start: next, end: endValue }));
-  const end = useDateDraft(endValue, kind, offset, required, next => onChange({ ...value, start: startValue, end: next }));
+  const start = useDateDraft(startValue, kind, offset, required, next => onChange({ ...value, start: next, end: endValue }),
+    invalidDraft => onDraftChange?.('start', invalidDraft));
+  const end = useDateDraft(endValue, kind, offset, required, next => onChange({ ...value, start: startValue, end: next }),
+    invalidDraft => onDraftChange?.('end', invalidDraft));
   return <DateControl {...{ label, startLabel, endLabel, start, end, kind, required, disabled, invalid }} />;
 }

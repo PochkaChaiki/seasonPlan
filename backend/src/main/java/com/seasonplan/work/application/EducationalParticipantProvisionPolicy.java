@@ -25,6 +25,13 @@ public final class EducationalParticipantProvisionPolicy implements ParticipantP
   }
 
   @Override
+  public void requireSelfTalentEdit(CurrentActor actor) {
+    if (!actor.roles().contains(ActorRole.FAIRY_PARTICIPANT)) {
+      throw new AccessDeniedForRoleException("fairy participant is required");
+    }
+  }
+
+  @Override
   public void requireRegistrationFacts(ParticipantFacts facts, UUID accountId) {
     if (accountId == null) {
       throw new DomainValidationException(Map.of("accountId", List.of("account is required")));

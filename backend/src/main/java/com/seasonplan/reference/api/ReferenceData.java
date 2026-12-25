@@ -35,6 +35,9 @@ public interface ReferenceData {
   /** Evaluates the supplied facts for reference data. */
   Receipt evaluate(CalendarRequest request);
 
+  /** Applies the provider and freshness checks without storing or returning a receipt. */
+  NaturalCalendarValidation.Preview preview(CalendarRequest request);
+
   /** Returns the evidence for reference data. */
   Optional<Receipt> evidence(UUID id);
 

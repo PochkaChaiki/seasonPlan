@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import TalentSelector from './TalentSelector.jsx';
 import { DateTimePeriod } from '../../components/dateTime/DateTimeField.jsx';
 import { tasksApi } from './tasksApi.js';
-import { actionError, localPeriodBody, talentCode } from './workDisplay.js';
+import { actionError, localPeriodBody } from './workDisplay.js';
 
-const emptyForm = { accountId: '', displayName: '', talents: '', availability: { start: '', end: '' } };
+const emptyForm = { accountId: '', displayName: '', talents: [], availability: { start: '', end: '' } };
 const emptyPage = { items: [], hasMore: false };
 
 function registrationError(error) {
@@ -27,7 +29,7 @@ export default function ParticipantProvisionForm({ busy, onBusyChange, onSaved, 
   const [loading, setLoading] = useState(true);
   const [lookupError, setLookupError] = useState(null);
   const [error, setError] = useState(null);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState(null);
   const [periodKey, setPeriodKey] = useState(0);
 
   useEffect(() => {
@@ -51,23 +53,24 @@ export default function ParticipantProvisionForm({ busy, onBusyChange, onSaved, 
   }
   function update(key, value) {
     setForm(previous => ({ ...previous, [key]: value }));
-    setError(null); setSaved(false);
+    setError(null); setSaved(null);
   }
 
   async function submit(event) {
     event.preventDefault();
     if (!form.accountId || loading || busy) return;
-    const talents = [...new Set(form.talents.split(',').map(talentCode).filter(Boolean))];
+    const { talents } = form;
     if (!talents.length) { setError({ errors: { talents: [] } }); return; }
     if (!form.displayName.trim()) { setError({ errors: { displayName: [] } }); return; }
     participantId.current ??= crypto.randomUUID();
-    onBusyChange(true); setError(null); setSaved(false);
+    onBusyChange(true); setError(null); setSaved(null);
     try {
-      await tasksApi.provision({ accountId: form.accountId, participant: {
+      const participant = await tasksApi.provision({ accountId: form.accountId, participant: {
         id: participantId.current, displayName: form.displayName.trim(), talents, availability: [localPeriodBody(form.availability)]
       } });
+      setSaved(participant.id ?? participantId.current);
       participantId.current = null;
-      setForm(emptyForm); setPeriodKey(value => value + 1); setSaved(true);
+      setForm(emptyForm); setPeriodKey(value => value + 1);
       refresh(0); onSaved();
     } catch (error) {
       setError(error);
@@ -96,7 +99,7 @@ export default function ParticipantProvisionForm({ busy, onBusyChange, onSaved, 
           aria-invalid={Boolean(accountError) || undefined} aria-describedby={`${id}-account-note`} onChange={event => {
             const selected = accountPage.items.find(account => account.id === event.target.value);
             setForm(previous => ({ ...previous, accountId: selected?.id ?? '', displayName: selected?.displayName ?? '' }));
-            setError(null); setSaved(false);
+            setError(null); setSaved(null);
           }}>
           <option value="">Выберите учётную запись</option>
           {accountPage.items.map(account => <option key={account.id} value={account.id}>{account.displayName}</option>)}
@@ -114,12 +117,12 @@ export default function ParticipantProvisionForm({ busy, onBusyChange, onSaved, 
         </div>}
       </div>
       <label className="field">Имя участника<input required {...fieldProps('displayName')} value={form.displayName} onChange={event => update('displayName', event.target.value)} />{feedback('displayName')}</label>
-      <label className="field">Таланты участника<input required placeholder="Например, Ветер, Вода" {...fieldProps('talents')} value={form.talents} onChange={event => update('talents', event.target.value)} />{feedback('talents')}</label>
+      <div><TalentSelector multiple label="Таланты участника" {...fieldProps('talents')} value={form.talents} onChange={value => update('talents', value)} />{feedback('talents')}</div>
     </div>
     <DateTimePeriod key={periodKey} label="Доступность участника" value={form.availability} onChange={value => update('availability', value)} required invalid={Boolean(fieldMessages.availability)} />
     {feedback('availability')}
     {error && !hasFieldMessage && <p role="alert" className="work-field-error">{registrationError(error)}</p>}
-    {saved && <p role="status">Участник добавлен</p>}
+    {saved && <div><p role="status">Участник добавлен</p><Link to={`/participants/${encodeURIComponent(saved)}`}>Открыть данные участника</Link></div>}
     <div className="button-row work-actions">
       <button className="primary" disabled={busy || loading || !form.accountId}>Сохранить участника</button>
       <button type="button" disabled={busy} onClick={onClose}>Закрыть данные участника</button>

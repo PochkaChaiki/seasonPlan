@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /** Task, talent, participation and scheduling rules, evaluated only from supplied facts. */
 public final class TaskPreparationPolicy {
@@ -21,10 +22,7 @@ public final class TaskPreparationPolicy {
     if (creating && status != SeasonPlanStatus.APPROVED) {
       reject("seasonPlanStatus", "tasks can only be created for APPROVED plans");
     }
-    if (!creating
-        && !EnumSet.of(
-                SeasonPlanStatus.APPROVED, SeasonPlanStatus.RITUAL_READY, SeasonPlanStatus.ACTIVE)
-            .contains(status)) {
+    if (!creating && !allowsTaskEditing(status)) {
       reject("status", "operation is not allowed in " + status);
     }
   }
@@ -34,6 +32,16 @@ public final class TaskPreparationPolicy {
     if (status != SeasonPlanStatus.ACTIVE) {
       reject("status", "task completion requires an ACTIVE season");
     }
+  }
+
+  /** Lists category codes across the pinned seasons when task forms are available. */
+  public static List<String> categoriesForTaskForms(
+      SeasonPlanStatus status, ExecutionRuleSnapshot rules) {
+    if (!allowsTaskEditing(status)) {
+      reject("seasonPlanStatus", "task options require an APPROVED, RITUAL_READY or ACTIVE plan");
+    }
+    requireRules(rules);
+    return pinnedCategories(rules).distinct().sorted().toList();
   }
 
   /** Validates the creation. */
@@ -189,6 +197,12 @@ public final class TaskPreparationPolicy {
     }
   }
 
+  private static boolean allowsTaskEditing(SeasonPlanStatus status) {
+    return EnumSet.of(
+            SeasonPlanStatus.APPROVED, SeasonPlanStatus.RITUAL_READY, SeasonPlanStatus.ACTIVE)
+        .contains(status);
+  }
+
   private static void requireMutable(MagicTask task) {
     if (task.status() == MagicTaskStatus.COMPLETED || task.status() == MagicTaskStatus.CANCELLED) {
       reject("task", "terminal task is immutable");
@@ -211,10 +225,13 @@ public final class TaskPreparationPolicy {
       }
       return;
     }
-    if (rules.seasons().values().stream()
-        .noneMatch(season -> season.categories().contains(task.category()))) {
+    if (pinnedCategories(rules).noneMatch(task.category()::equals)) {
       reject("category", "task category is not in the pinned catalog");
     }
+  }
+
+  private static Stream<String> pinnedCategories(ExecutionRuleSnapshot rules) {
+    return rules.seasons().values().stream().flatMap(season -> season.categories().stream());
   }
 
   private static void validateTask(MagicTask task) {

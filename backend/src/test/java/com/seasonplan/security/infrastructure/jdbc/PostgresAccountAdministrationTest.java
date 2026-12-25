@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -78,6 +79,18 @@ class PostgresAccountAdministrationTest {
     registry.add("spring.datasource.password", () -> "runtime-test-only");
     registry.add("spring.liquibase.user", postgres::getUsername);
     registry.add("spring.liquibase.password", postgres::getPassword);
+    registry.add("seasonplan.incident-rules.version", () -> "draft-test-v1");
+    for (var type : com.seasonplan.response.domain.MagicIncident.Type.values()) {
+      registry.add("seasonplan.incident-rules.severity." + type.name(), () -> "HIGH");
+    }
+    registry.add("seasonplan.execution-rules.version", () -> "draft-test-v1");
+    registry.add("seasonplan.execution-rules.required-events", () -> "LAUNCH_VALIDATED");
+    for (String metric : java.util.List.of("temperature", "humidity", "pollen_density")) {
+      registry.add("seasonplan.execution-rules.metrics." + metric + ".tolerance", () -> "2");
+      registry.add("seasonplan.execution-rules.metrics." + metric + ".owner", () -> "test-owner");
+      registry.add(
+          "seasonplan.execution-rules.metrics." + metric + ".response-seconds", () -> "3600");
+    }
   }
 
   @Autowired LocalUserAdministration service;
@@ -85,6 +98,14 @@ class PostgresAccountAdministrationTest {
   @Autowired AccountTransaction transaction;
   @Autowired JdbcTemplate jdbc;
   @Autowired MockMvc mvc;
+  @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
+  @Autowired com.seasonplan.season.application.SeasonPlanService planning;
+  @Autowired com.seasonplan.pollen.api.PollenOperations pollen;
+  @Autowired com.seasonplan.pollen.application.port.PollenTreeClient provider;
+  @Autowired com.seasonplan.season.api.CommandTransaction seasonCommands;
+
+  @org.springframework.boot.test.mock.mockito.SpyBean
+  com.seasonplan.season.api.ResourceEvidenceSource resources;
 
   private final CurrentActor admin =
       new CurrentActor(UUID.randomUUID(), "test-admin", Set.of(), true);
@@ -363,6 +384,338 @@ class PostgresAccountAdministrationTest {
                 Integer.class,
                 target.id().toString()))
         .isZero();
+  }
+
+  @Test
+  void deletingDraftPreservesHistoryAndReleasesCreatorDeactivationGuard() throws Exception {
+    var planner = plannerPrincipal();
+    UUID draft = plan("DRAFT", planner.userId().toString());
+    String token = editToken(draft);
+    var jobs = new com.seasonplan.monitoring.adapter.out.persistence.JdbcMetricImportJobs(jdbc);
+    UUID sourceJob = UUID.randomUUID();
+    var now = java.time.Instant.now();
+    jobs.ensure(sourceJob, draft, "draft-test", 60, 10, now);
+    mvc.perform(delete("/season-plans/{id}", draft).with(user(planner)).header("If-Match", token))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+    mvc.perform(delete("/season-plans/{id}", draft).with(user(planner)).with(csrf()))
+        .andExpect(status().isPreconditionRequired())
+        .andExpect(jsonPath("$.code").value("PLAN_EDIT_TOKEN_REQUIRED"));
+    mvc.perform(deleteDraft(draft, "W/" + token).with(user(planner)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("PLAN_EDIT_TOKEN_INVALID"));
+    mvc.perform(deleteDraft(draft, token).with(user(adminPrincipal())))
+        .andExpect(status().isForbidden());
+    mvc.perform(deleteDraft(draft, token).with(user(plannerPrincipal())))
+        .andExpect(status().isForbidden());
+    mvc.perform(deleteDraft(draft, "\"" + UUID.randomUUID() + "\"").with(user(planner)))
+        .andExpect(status().isPreconditionFailed())
+        .andExpect(jsonPath("$.code").value("PLAN_EDIT_TOKEN_STALE"));
+    mvc.perform(deleteDraft(draft, token).with(user(planner))).andExpect(status().isNoContent());
+    assertThat(
+            jdbc.queryForObject(
+                "select status from season_plans where id = ?", String.class, draft))
+        .isEqualTo("DRAFT");
+    assertThat(
+            jdbc.queryForObject(
+                "select deleted_at is not null from season_plans where id = ?",
+                Boolean.class,
+                draft))
+        .isTrue();
+    assertThat(jobs.claim(now.plusSeconds(60))).isEmpty();
+    assertThat(jobs.get(sourceJob).planId()).isEqualTo(draft);
+    mvc.perform(post("/season-plans/{id}/submit", draft).with(user(planner)).with(csrf()))
+        .andExpect(status().isNotFound());
+    mvc.perform(get("/season-plans/{id}/ritual-sessions", draft).with(user(planner)))
+        .andExpect(status().isNotFound());
+    mvc.perform(get("/season-plans/{id}", draft).with(user(planner)))
+        .andExpect(status().isNotFound());
+    mvc.perform(get("/season-plans/search?q=" + draft).with(user(planner)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items").isEmpty());
+    mvc.perform(get("/season-plans/{id}/review-history", draft).with(user(planner)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].action").value("SEASON_PLAN_DELETED"));
+    mvc.perform(deactivation(planner.userId()).with(user(adminPrincipal())))
+        .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void deletedDraftCannotStartReservationWork() throws Exception {
+    var planner = plannerPrincipal();
+    var draft = createDraft(planner);
+    mvc.perform(deleteDraft(draft.id(), editToken(draft.id())).with(user(planner)))
+        .andExpect(status().isNoContent());
+    assertThatThrownBy(
+            () -> pollen.requestReservation(draft.id(), 1, ActorRole.POLLEN_GUARDIAN, "guardian"))
+        .isInstanceOf(com.seasonplan.shared.application.NotFoundException.class);
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from pollen_operations where season_plan_id = ?",
+                Integer.class,
+                draft.id()))
+        .isZero();
+  }
+
+  @Test
+  void deletionBlocksSubmittedAndDraftWithUnresolvedReservation() throws Exception {
+    var planner = plannerPrincipal();
+    UUID submitted = plan("SUBMITTED", planner.userId().toString());
+    mvc.perform(deleteDraft(submitted, editToken(submitted)).with(user(planner)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PLAN_DELETE_NOT_DRAFT"));
+    var draft = createDraft(planner);
+    UUID operation = UUID.randomUUID();
+    jdbc.update(
+        """
+        insert into pollen_operations (id, season_plan_id, material_revision, payload, state, created_at)
+        values (?, ?, ?, jsonb_build_object('planId', ?::uuid, 'materialRevision', ?::bigint,
+          'kind', 'REQUEST', 'amount', 1), 'UNKNOWN', now())
+        """,
+        operation,
+        draft.id(),
+        draft.materialRevision(),
+        draft.id(),
+        draft.materialRevision());
+    mvc.perform(deleteDraft(draft.id(), editToken(draft.id())).with(user(planner)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PLAN_DELETE_POLLEN_PENDING"));
+  }
+
+  @Test
+  void deletionBlocksUnresolvedConsumptionAndActiveWork() throws Exception {
+    var planner = plannerPrincipal();
+    var draft = createDraft(planner);
+    UUID operation = UUID.randomUUID();
+    jdbc.update(
+        """
+        insert into pollen_consumption_operations (id, season_plan_id, material_revision, intent, state)
+        values (?, ?, ?, jsonb_build_object('id', ?::uuid, 'planId', ?::uuid,
+          'materialRevision', ?::bigint, 'clientKey', ?::uuid, 'amount', 1, 'actorId', 'guardian',
+          'createdAt', now()::text, 'state', 'UNKNOWN'), 'UNKNOWN')
+        """,
+        operation,
+        draft.id(),
+        draft.materialRevision(),
+        operation,
+        draft.id(),
+        draft.materialRevision(),
+        UUID.randomUUID());
+    mvc.perform(deleteDraft(draft.id(), editToken(draft.id())).with(user(planner)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PLAN_DELETE_POLLEN_PENDING"));
+    UUID anotherDraft = plan("DRAFT", planner.userId().toString());
+    task(anotherDraft);
+    mvc.perform(deleteDraft(anotherDraft, editToken(anotherDraft)).with(user(planner)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PLAN_DELETE_DEPENDENCIES_ACTIVE"));
+  }
+
+  @Test
+  void deletionFindsOlderProviderPendingReservationBehindLatestRejectionWithoutLocalRows()
+      throws Exception {
+    var planner = plannerPrincipal();
+    UUID draft = createDraft(planner).id();
+    final var older = provider.requestReservation(draft, UUID.randomUUID(), 1, "guardian");
+    var newer = provider.requestReservation(draft, UUID.randomUUID(), 1, "guardian");
+    provider.rejectReservation(newer.id(), "Rejected", "guardian");
+    assertThat(provider.findLatestBySeasonPlanId(draft).orElseThrow().id()).isEqualTo(newer.id());
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from pollen_operations where season_plan_id = ?",
+                Integer.class,
+                draft))
+        .isZero();
+    String token = editToken(draft);
+    mvc.perform(deleteDraft(draft, token).with(user(planner)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PLAN_DELETE_POLLEN_ACTIVE"));
+    assertThat(editToken(draft)).isEqualTo(token);
+    assertThat(deletionAuditCount(draft)).isZero();
+    provider.rejectReservation(older.id(), "Rejected", "guardian");
+    mvc.perform(deleteDraft(draft, token).with(user(planner))).andExpect(status().isNoContent());
+  }
+
+  @Test
+  void deletionFailsClosedWithoutTrustworthyProviderReads() throws Exception {
+    var planner = plannerPrincipal();
+    UUID draft = plan("DRAFT", planner.userId().toString());
+    String token = editToken(draft);
+    org.mockito.Mockito.doReturn(java.util.Optional.empty()).when(resources).latestFor(draft);
+    org.mockito.Mockito.doThrow(
+            new com.seasonplan.pollen.api.PollenTreeUnavailableException(
+                "authoritative lookup unavailable"))
+        .when(resources)
+        .confirmedFor(draft);
+    mvc.perform(deleteDraft(draft, token).with(user(planner)))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.code").value("PLAN_DELETE_EVIDENCE_UNAVAILABLE"));
+    assertThat(editToken(draft)).isEqualTo(token);
+    assertThat(deletionAuditCount(draft)).isZero();
+    var confirmation =
+        new com.seasonplan.season.api.ResourceEvidenceSource.Reservation(
+            UUID.randomUUID(),
+            draft,
+            com.seasonplan.season.api.ResourceEvidenceSource.Status.CONFIRMED,
+            null,
+            null,
+            false);
+    org.mockito.Mockito.doReturn(java.util.Optional.of(confirmation))
+        .when(resources)
+        .confirmedFor(draft);
+    mvc.perform(deleteDraft(draft, token).with(user(planner)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PLAN_DELETE_POLLEN_ACTIVE"));
+    org.mockito.Mockito.doReturn(java.util.Optional.empty()).when(resources).confirmedFor(draft);
+    org.mockito.Mockito.doReturn(java.util.Optional.empty())
+        .when(resources)
+        .draftDeletionClearance(draft);
+    mvc.perform(deleteDraft(draft, token).with(user(planner)))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.code").value("PLAN_DELETE_EVIDENCE_UNAVAILABLE"));
+    assertThat(editToken(draft)).isEqualTo(token);
+    assertThat(deletionAuditCount(draft)).isZero();
+    org.mockito.Mockito.doCallRealMethod().when(resources).draftDeletionClearance(draft);
+    mvc.perform(deleteDraft(draft, token).with(user(planner))).andExpect(status().isNoContent());
+  }
+
+  @Test
+  void deleteAndSaveCompareVersionUnderTheSamePlanLock() throws Exception {
+    var planner = plannerPrincipal();
+    var draft = createDraft(planner);
+    String token = editToken(draft.id());
+    var worker = java.util.concurrent.Executors.newSingleThreadExecutor();
+    try {
+      var response =
+          seasonCommands
+              .execute(
+                  draft.id(),
+                  () -> {
+                    var pending =
+                        worker.submit(
+                            () ->
+                                mvc.perform(deleteDraft(draft.id(), token).with(user(planner)))
+                                    .andReturn()
+                                    .getResponse());
+                    assertThatThrownBy(
+                            () -> pending.get(500, java.util.concurrent.TimeUnit.MILLISECONDS))
+                        .isInstanceOf(java.util.concurrent.TimeoutException.class);
+                    planning.updateDraft(
+                        draft.id(),
+                        draft.editVersion(),
+                        com.seasonplan.lifecycle.service.SeasonPlanTestFixture.validPlanDraft(
+                            "planner"),
+                        ActorRole.FAIRY_PLANNER,
+                        planner.userId().toString());
+                    return pending;
+                  })
+              .get(20, java.util.concurrent.TimeUnit.SECONDS);
+      assertThat(response.getStatus()).isEqualTo(412);
+      assertThat(response.getContentAsString()).contains("PLAN_EDIT_TOKEN_STALE");
+      assertThat(deletionAuditCount(draft.id())).isZero();
+    } finally {
+      worker.shutdownNow();
+    }
+  }
+
+  @Test
+  void tombstoneIsAnImmutableDraftMarkerUnderRuntimeRole() {
+    var planner = plannerPrincipal();
+    UUID draft = plan("DRAFT", planner.userId().toString());
+    assertThat(
+            jdbc.queryForObject(
+                "select deleted_at is null from season_plans where id = ?", Boolean.class, draft))
+        .isTrue();
+    assertThatThrownBy(() -> jdbc.update("delete from season_plans where id=?", draft))
+        .rootCause()
+        .isInstanceOfSatisfying(
+            SQLException.class, error -> assertThat(error.getSQLState()).isEqualTo("42501"));
+    UUID submitted = plan("SUBMITTED", planner.userId().toString());
+    assertThatThrownBy(
+            () -> jdbc.update("update season_plans set deleted_at=now() where id=?", submitted))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  void returnedDraftWithRejectedReservationCanBeDeletedAndRollsBackWithAudit() throws Exception {
+    var planner = plannerPrincipal();
+    var draft = createDraft(planner);
+    String creator = planner.userId().toString();
+    planning.submitForApproval(draft.id(), ActorRole.FAIRY_PLANNER, creator);
+    planning.returnForRevision(draft.id(), "Revise it", ActorRole.CHIEF_GUARDIAN, "chief");
+    var reserve = pollen.requestReservation(draft.id(), 1, ActorRole.POLLEN_GUARDIAN, "guardian");
+    var token = editToken(draft.id());
+    mvc.perform(deleteDraft(draft.id(), token).with(user(planner)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("PLAN_DELETE_POLLEN_ACTIVE"));
+    pollen.rejectReservation(reserve.id(), "Denied", ActorRole.POLLEN_GUARDIAN, "guardian");
+    var rollback = new org.springframework.transaction.support.TransactionTemplate(transactions);
+    rollback.executeWithoutResult(
+        state -> {
+          try {
+            mvc.perform(deleteDraft(draft.id(), token).with(user(planner)))
+                .andExpect(status().isNoContent());
+          } catch (Exception error) {
+            throw new IllegalStateException(error);
+          }
+          state.setRollbackOnly();
+        });
+    assertThat(editToken(draft.id())).isEqualTo(token);
+    assertThat(deletionAuditCount(draft.id())).isZero();
+    mvc.perform(deleteDraft(draft.id(), token).with(user(planner)))
+        .andExpect(status().isNoContent());
+    assertThat(deletionAuditCount(draft.id())).isOne();
+    mvc.perform(get("/season-plans/{id}/material-history/page", draft.id()).with(user(planner)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(1));
+    mvc.perform(deleteDraft(draft.id(), token).with(user(planner)))
+        .andExpect(status().isNotFound());
+  }
+
+  private int deletionAuditCount(UUID planId) {
+    return jdbc.queryForObject(
+        "select count(*) from audit_log_entries where season_plan_id=? and action=?",
+        Integer.class,
+        planId,
+        "SEASON_PLAN_DELETED");
+  }
+
+  private com.seasonplan.season.domain.SeasonPlan createDraft(LocalUserDetails planner) {
+    return planning.createDraft(
+        com.seasonplan.lifecycle.service.SeasonPlanTestFixture.validPlanDraft("planner"),
+        ActorRole.FAIRY_PLANNER,
+        planner.userId().toString());
+  }
+
+  private LocalUserDetails plannerPrincipal() {
+    var planner =
+        service.createUser(
+            admin,
+            new LocalUserAdministration.CreateUserCommand(
+                "u-draft-" + UUID.randomUUID(),
+                "Test planner",
+                "test-password",
+                Set.of(ActorRole.FAIRY_PLANNER)));
+    return new LocalUserDetails(
+        planner.id(),
+        planner.username(),
+        "Test planner",
+        "unused",
+        true,
+        false,
+        Set.of(ActorRole.FAIRY_PLANNER));
+  }
+
+  private String editToken(UUID planId) {
+    return "\""
+        + jdbc.queryForObject(
+            "select edit_version from season_plans where id = ?", UUID.class, planId)
+        + "\"";
+  }
+
+  private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder deleteDraft(
+      UUID draft, String token) {
+    return delete("/season-plans/{id}", draft).with(csrf()).header("If-Match", token);
   }
 
   private ManagedUser createUser(String prefix) {

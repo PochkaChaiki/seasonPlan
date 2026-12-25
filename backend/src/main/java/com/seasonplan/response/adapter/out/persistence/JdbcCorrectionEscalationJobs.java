@@ -22,6 +22,7 @@ public final class JdbcCorrectionEscalationJobs implements CorrectionEscalationJ
         "insert into correction_escalation_jobs(subject_id,season_plan_id,"
             + "next_run) select s.id,s.season_plan_id,? from correction_actions "
             + "s join season_plans p on p.id=s.season_plan_id where s.canonical "
+            + "and p.id in (select id from operational_season_plan_ids) "
             + "and s.status not in ('DONE','CANCELLED') and p.status not in "
             + "('COMPLETED','ARCHIVED','CANCELLED') and not exists(select 1 from "
             + "correction_escalation_jobs j where j.subject_id=s.id) order by "
@@ -35,7 +36,9 @@ public final class JdbcCorrectionEscalationJobs implements CorrectionEscalationJ
         .query(
             "with candidate as (select subject_id from "
                 + "correction_escalation_jobs where not finished and next_run<=? and "
-                + "(lease_until is null or lease_until<=?) order by next_run,"
+                + "(lease_until is null or lease_until<=?) "
+                + "and season_plan_id in (select id from operational_season_plan_ids) "
+                + "order by next_run,"
                 + "subject_id for update skip locked limit 1) update "
                 + "correction_escalation_jobs j set claim_token=?,lease_until=?,"
                 + "attempts=attempts+1 from candidate c where "

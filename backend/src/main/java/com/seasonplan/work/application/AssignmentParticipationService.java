@@ -65,7 +65,6 @@ public final class AssignmentParticipationService implements AssignmentParticipa
     return transactions.execute(
         planId,
         () -> {
-          MagicTask task = task(taskId);
           var assignment =
               assignments.findByMagicTaskId(taskId).stream()
                   .filter(a -> a.id().equals(assignmentId))
@@ -75,7 +74,11 @@ public final class AssignmentParticipationService implements AssignmentParticipa
           if (!participant.equals(assignment.fairyId())) {
             throw denied();
           }
+          if (assignment.status() == AssignmentStatus.SUPERSEDED) {
+            throw new AssignmentParticipation.Superseded();
+          }
           var plan = seasons.get(planId);
+          MagicTask task = task(taskId);
           TaskPreparationPolicy.requirePlanStatus(plan.status(), false);
           TaskPreparationPolicy.requireAssignmentMutable(task, plan.executionRules());
           assignments.lockParticipants(List.of(participant));

@@ -48,3 +48,42 @@
 .tasks-workspace td button {
   margin: 3px 4px 3px 0;
 }
+
+.work-shortcuts {
+  margin-block-end: 12px;
+}
+
+.work-shortcuts .back-link {
+  padding: 6px 12px;
+}
+
+.work-shortcuts [aria-current="page"] {
+  text-decoration: underline;
+}
+
+.work-results {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.work-results > li,
+.work-profile,
+.work-talents {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.work-results h2,
+.work-results p {
+  margin: 0;
+}
+
+.work-profile-fields {
+  min-width: 0;
+}
+
+.work-profile input,
+.work-profile select {
+  width: 100%;
+}

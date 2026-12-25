@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import AppShell from '../../components/AppShell.jsx';
 import { formatDateTime } from '../../components/dateTime/dateTime.js';
 import { statusLabel } from '../../components/seasonDisplay.js';
@@ -162,6 +162,7 @@ function TasksWorkspace({ id, coordinator, participant, canReadRequired }) {
         <div className="button-row work-actions">
           {canCreateTask && <button className="primary" disabled={busy} onClick={() => openEditor('task')}>Новая задача</button>}
           <button disabled={busy} onClick={() => openEditor('participant')}>Добавить участника</button>
+          <Link className="back-link" to="/participants">Участники</Link>
           {!canCreateTask && <p>{planReason}</p>}
         </div>
       </>}
@@ -173,7 +174,7 @@ function TasksWorkspace({ id, coordinator, participant, canReadRequired }) {
           return detail && <p key={index}>{detail}</p>;
         })}
       </div>}
-      {activeTaskEditor && canEditTasks && <TaskEditor key={activeTaskEditor.task?.id ?? 'new'} task={activeTaskEditor.task} error={error} busy={busy} onClose={() => openEditor(null)} onSave={body => command(async () => {
+      {activeTaskEditor && canEditTasks && <TaskEditor key={activeTaskEditor.task?.id ?? 'new'} task={activeTaskEditor.task} planId={id} error={error} busy={busy} onClose={() => openEditor(null)} onSave={body => command(async () => {
         if (activeTaskEditor.task) await lifecycleApi.updateTask(activeTaskEditor.task.id, body); else await lifecycleApi.createTask(id, body);
         openEditor(null); setSelected([]); rereadTasks();
       }, activeTaskEditor.task ? 'Задача обновлена' : 'Задача создана')} />}

@@ -2,7 +2,8 @@ import { apiRequest, lifecycleApi } from '../../api/lifecycleApi.js';
 
 export const planningApi = {
   materialHistory: (id) => apiRequest(`/season-plans/${id}/material-history`),
-  previewCalendar: (payload) => apiRequest('/reference/calendar-validations', { method: 'POST', body: payload }),
+  previewCalendar: (payload) => apiRequest('/reference/calendar-preview', { method: 'POST', body: payload }),
+  deleteDraft: (id, editToken) => apiRequest(`/season-plans/${encodeURIComponent(id)}`, { method: 'DELETE', editToken }),
   findTemplates: (payload) => apiRequest('/season-plans/template-search', { method: 'POST', body: payload }),
   copyDraft: (id) => apiRequest(`/season-plans/${id}/copy-draft`, { method: 'POST', planSnapshot: true })
 };

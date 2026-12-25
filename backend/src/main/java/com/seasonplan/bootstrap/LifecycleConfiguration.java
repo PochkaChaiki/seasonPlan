@@ -10,7 +10,9 @@ import com.seasonplan.pollen.application.PollenService;
 import com.seasonplan.pollen.application.port.PollenTreeClient;
 import com.seasonplan.reference.adapter.out.configuration.ConfiguredExecutionRules;
 import com.seasonplan.reference.adapter.out.fake.AllowingNaturalCalendarClient;
+import com.seasonplan.reference.api.CalendarRequest;
 import com.seasonplan.reference.api.NaturalCalendarValidation;
+import com.seasonplan.reference.api.ReferenceUnavailableException;
 import com.seasonplan.reference.application.CalendarValidationService;
 import com.seasonplan.reference.application.port.NaturalCalendarClient;
 import com.seasonplan.response.adapter.out.configuration.ConfiguredIncidentRuleProvider;
@@ -95,13 +97,21 @@ public class LifecycleConfiguration {
     }
     return new NaturalCalendarClient() {
       @Override
-      public java.util.List<String> validate(com.seasonplan.reference.api.CalendarRequest request) {
+      public NaturalCalendarValidation.Preview preview(CalendarRequest request) {
+        String origin = environment.getProperty("seasonplan.calendar.base-url");
+        if (origin == null || origin.isBlank()) {
+          throw new ReferenceUnavailableException("calendar-provider");
+        }
+        return reference.getObject().preview(request);
+      }
+
+      @Override
+      public java.util.List<String> validate(CalendarRequest request) {
         return assess(request).findings();
       }
 
       @Override
-      public NaturalCalendarValidation.Assessment assess(
-          com.seasonplan.reference.api.CalendarRequest request) {
+      public NaturalCalendarValidation.Assessment assess(CalendarRequest request) {
         var receipt = reference.getObject().evaluate(request);
         return new NaturalCalendarValidation.Assessment(receipt.evidence().findings(), receipt);
       }

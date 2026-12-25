@@ -39,14 +39,14 @@ public class JdbcSeasonBrowseQueries implements SeasonBrowseQueries {
 
   @Override
   public Summary getSummary(UUID id) {
-    return jdbc.query(SUMMARY + " where id = ?", this::summary, id).stream()
+    return jdbc.query(SUMMARY + " where id = ? and deleted_at is null", this::summary, id).stream()
         .findFirst()
         .orElseThrow(() -> new NotFoundException("season plan not found: " + id));
   }
 
   @Override
   public QueryPage<Summary> search(Filter filter, CurrentActor actor, QueryPage.Request page) {
-    var query = new JdbcPage(SUMMARY + " where true");
+    var query = new JdbcPage(SUMMARY + " where deleted_at is null");
     var visibility = PlanVisibility.forActor(actor);
     visibility.requireDiscovery();
     if (!visibility.all()) {
@@ -92,7 +92,13 @@ public class JdbcSeasonBrowseQueries implements SeasonBrowseQueries {
   @Override
   public QueryPage<MaterialRevision> materialHistory(
       UUID id, CurrentActor actor, QueryPage.Request page) {
-    LifecycleAccessPolicy.requireReviewHistory(actor, getSummary(id).createdBy());
+    var creator =
+        jdbc
+            .queryForList("select created_by from season_plans where id = ?", String.class, id)
+            .stream()
+            .findFirst()
+            .orElseThrow(() -> new NotFoundException("season plan not found: " + id));
+    LifecycleAccessPolicy.requireReviewHistory(actor, creator);
     return new JdbcPage(
             "select snapshot from season_plan_material_revisions where season_plan_id = ?", id)
         .read(jdbc, (row, index) -> readRevision(row.getString(1)), "material_revision", page);

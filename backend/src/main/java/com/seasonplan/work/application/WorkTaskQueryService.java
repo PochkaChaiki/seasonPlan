@@ -83,6 +83,7 @@ public final class WorkTaskQueryService implements WorkTaskQueries {
       throw participantDenied();
     }
     // The repository applies current-assignment scope before LIMIT/OFFSET and hasMore.
+    browse.getSummary(planId);
     return page(planId, status, talent, participant, page);
   }
 
